@@ -125,6 +125,11 @@ impl Editor {
         self.id.as_deref()
     }
 
+    /// Whether the server holds this alarm and the one that replaces it.
+    pub(crate) fn half_replaced(&self) -> bool {
+        self.copy.is_some()
+    }
+
     /// What the alarm plays, None for the current playlist.
     pub fn url(&self) -> Option<&str> {
         self.base.url.as_deref()
@@ -162,6 +167,16 @@ impl Editor {
             Field::Minute => &mut self.minute,
         };
         *value = (i32::from(*value) + delta % field.span()).rem_euclid(field.span()) as u8;
+        self.failure = None;
+    }
+
+    /// The alarm rings on the next of its days, then turns itself off.
+    pub fn once(&self) -> bool {
+        !self.base.repeat
+    }
+
+    pub fn toggle_once(&mut self) {
+        self.base.repeat = !self.base.repeat;
         self.failure = None;
     }
 
@@ -439,6 +454,21 @@ mod tests {
         assert_eq!(editor.days(), [false, true, true, true, true, false, true]);
         editor.toggle_day(6);
         assert_eq!(editor.days(), [false, true, true, true, true, false, false]);
+    }
+
+    #[test]
+    fn once_is_sent_with_the_days_as_they_are() {
+        let mut editor = Editor::existing(&alarm(), DEFAULT);
+        assert!(!editor.once());
+        editor.toggle_once();
+        assert!(editor.once());
+        let Some(LmsAction::AlarmUpdate { spec, .. }) = editor.action(DEFAULT) else {
+            panic!("an existing alarm is updated");
+        };
+        assert!(!spec.repeat);
+        assert_eq!(spec.days, vec![1, 2, 3, 4, 5]);
+        editor.toggle_once();
+        assert!(!editor.once());
     }
 
     #[test]
@@ -760,13 +790,17 @@ mod tests {
 
     #[test]
     fn any_edit_takes_the_failure_away() {
-        let edits: [fn(&mut Editor) -> bool; 4] = [
+        let edits: [fn(&mut Editor) -> bool; 5] = [
             |e| {
                 e.step(Field::Hour, 1);
                 true
             },
             |e| {
                 e.toggle_day(0);
+                true
+            },
+            |e| {
+                e.toggle_once();
                 true
             },
             |e| e.step_volume(2, DEFAULT),

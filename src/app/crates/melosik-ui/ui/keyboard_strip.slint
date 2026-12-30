@@ -1,0 +1,60 @@
+import { Theme } from "theme.slint";
+import { Tap } from "components.slint";
+import { SearchRow } from "browse.slint";
+
+// Under the keys of a strip: the last searches, or why the text was not taken.
+export component UnderKeys inherits Rectangle {
+    in property <string> label;
+    in property <[SearchRow]> recents;
+    in property <string> error;
+    callback recent(int);
+    if root.error != "": Text {
+        x: Theme.kb-strip-under-x;
+        y: Theme.kb-strip-under-y;
+        width: root.width - 2 * Theme.kb-strip-under-x;
+        height: Theme.lh-body;
+        text: root.error;
+        color: Theme.kb-error;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.error == "" && root.label != "" && root.recents.length > 0: Text {
+        x: Theme.kb-strip-under-x;
+        y: Theme.kb-strip-under-y;
+        width: Theme.kb-strip-chip-x - self.x;
+        height: Theme.lh-body;
+        text: root.label;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.error == "" && root.label != "": Rectangle {
+        for row[i] in root.recents: Tap {
+            x: Theme.kb-strip-chip-x + i * Theme.kb-strip-chip-step;
+            y: Theme.kb-strip-chip-y;
+            width: Theme.kb-strip-chip-w;
+            height: Theme.touch;
+            border-radius: self.height / 2;
+            background: Theme.kb-key;
+            clicked => {
+                root.recent(i);
+            }
+            Text {
+                x: Theme.gap;
+                width: parent.width - 2 * Theme.gap;
+                height: parent.height;
+                text: row.title;
+                color: Theme.fg;
+                font-size: Theme.fs-body;
+                font-weight: 300;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}

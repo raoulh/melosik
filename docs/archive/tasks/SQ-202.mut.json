@@ -1,0 +1,57 @@
+{
+  "task": "SQ-202",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "G1",
+      "file": "src/app/crates/melosik-ui/ui/queue_pane.slint",
+      "old": "property <length> reserve: root.raised ? Theme.touch : 0;",
+      "new": "property <length> reserve: 0;",
+      "why": "The low battery banner covers the bottom of the pane: without the reserve its last row stays under it.",
+      "expect": [
+        "the_last_row_beside_the_track_scrolls_clear_of_the_low_battery_banner"
+      ]
+    },
+    {
+      "id": "G2",
+      "file": "src/app/crates/melosik-ui/src/queue_screen.rs",
+      "old": "if ui.get_queue_beside() && (first >= total || lost) {",
+      "new": "if false {",
+      "why": "A shorter or another queue would leave the list beside the track on its last rows, away from the track.",
+      "expect": [
+        "another_server_shows_its_track_beside_it",
+        "a_shorter_queue_shows_its_track"
+      ]
+    },
+    {
+      "id": "G3",
+      "file": "src/app/crates/melosik-ui/ui/now_playing.slint",
+      "old": "property <bool> drags: (root.wide || root.strip) && root.track.total != \"\";",
+      "new": "property <bool> drags: root.wide && root.track.total != \"\";",
+      "why": "A drag on the waveform would turn the page instead of seeking.",
+      "expect": [
+        "a_drag_on_the_strip_waveform_seeks_and_one_beside_it_turns_the_page"
+      ]
+    },
+    {
+      "id": "G4",
+      "file": "src/app/crates/melosik-ui/src/queue_screen.rs",
+      "old": "if page && ui.get_queue_beside() != s.queue.shown() {",
+      "new": "if page {",
+      "why": "A late change of the pane would enter the queue again and erase a refusal just told.",
+      "expect": [
+        "a_refusal_told_as_the_page_arrives_stays"
+      ]
+    },
+    {
+      "id": "G5",
+      "file": "src/app/crates/melosik-ui/ui/queue_pane.slint",
+      "old": "&& (root.in-view(root.before) || root.in-view(root.followed))",
+      "new": "&& true",
+      "why": "A list that a finger took away would jump back at each new track.",
+      "expect": [
+        "a_list_taken_away_from_the_track_stays_where_the_finger_left_it"
+      ]
+    }
+  ]
+}

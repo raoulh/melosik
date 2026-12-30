@@ -257,6 +257,7 @@ component KeyArea inherits Rectangle {
     property <bool> inside: touch.mouse-x >= 0 && touch.mouse-x <= touch.width
         && touch.mouse-y >= 0 && touch.mouse-y <= touch.height;
     out property <bool> lit: !self.inert && self.inside && (self.holding || touch.pressed);
+    out property <bool> pressed <=> touch.pressed;
     min-width: Theme.touch;
     min-height: Theme.touch;
     touch := TouchArea {
@@ -311,6 +312,8 @@ export component PressLayer inherits Rectangle {
 // background, under its content, in its own shape.
 export component Tap inherits Rectangle {
     callback clicked;
+    // Under a finger, also when inert.
+    out property <bool> pressed: key.pressed;
     out property <float> glow: layer.opacity;
     in property <brush> press-fill: Theme.disc;
     in property <bool> inert;
@@ -746,6 +749,39 @@ export component NearArea inherits Rectangle {
     }
 }
 
+// Tells whether a hand has the list inside, also at rest: a list does not say that it follows a
+// finger. A finger brings the hover with it, but a mouse has it without a press: past the time a
+// row takes to learn of its press, only a press or a scroll counts.
+export component GripArea inherits Rectangle {
+    // Set by the rows.
+    in-out property <bool> pressed;
+    out property <bool> held: touch.has-hover && (self.fresh || self.pressed || self.scrolled);
+    property <bool> fresh;
+    property <bool> scrolled;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    public function scrolls() {
+        root.scrolled = touch.has-hover;
+    }
+    Timer {
+        interval: Theme.near-time;
+        running: root.fresh;
+        triggered => {
+            root.fresh = false;
+        }
+    }
+    touch := TouchArea {
+        changed has-hover => {
+            root.fresh = self.has-hover;
+            if !self.has-hover {
+                root.pressed = false;
+                root.scrolled = false;
+            }
+        }
+        @children
+    }
+}
+
 // The mouse wheel of a desktop, which has no knob.
 export component WheelArea inherits Rectangle {
     callback wheel(length);
@@ -848,10 +884,18 @@ export component Header inherits Rectangle {
     in property <bool> right-dim;
     in property <length> right-w: Theme.hdr-text-w;
     in property <bool> right-small;
+    // A second text key, left of the right one when there is one to read.
+    in property <string> beside-text;
+    in property <bool> beside-dim;
+    in property <length> beside-w: Theme.hdr-text-w;
+    // The width of the keys that the page draws at the left of the right key.
+    in property <length> keys-w;
     callback left-clicked;
     callback right-clicked;
-    property <length> key-w: root.right-button == HeaderRight.none ? 0
-        : root.right-button == HeaderRight.text ? root.right-w : Theme.touch;
+    callback beside-clicked;
+    property <length> beside-room: root.beside-text == "" ? 0 : root.beside-w + Theme.hdr-beside-gap;
+    property <length> key-w: root.keys-w + (root.right-button == HeaderRight.none ? 0
+        : root.right-button == HeaderRight.text ? root.right-w + root.beside-room : Theme.touch);
     // The battery stands between the title and the right key.
     property <bool> narrow: BatteryLook.mark != BatteryMark.none && root.key-w > 0;
     property <length> title-x: !root.centered ? Theme.hdr-t-x
@@ -1005,6 +1049,23 @@ export component Header inherits Rectangle {
             room: root.right-w;
             text: root.right-text;
             opacity: root.right-dim ? Theme.al-off : 1;
+            font-size: Theme.fs-body;
+        }
+    }
+    if root.beside-text != "": Tap {
+        inert: root.beside-dim;
+        border-radius: self.height / 2;
+        x: root.width - Theme.hdr-side - root.key-w;
+        y: 0;
+        width: root.beside-w;
+        height: Theme.touch;
+        clicked => {
+            root.beside-clicked();
+        }
+        HeaderText {
+            room: root.beside-w;
+            text: root.beside-text;
+            opacity: root.beside-dim ? Theme.al-off : 1;
             font-size: Theme.fs-body;
         }
     }
@@ -1259,8 +1320,8 @@ export component PlacedList inherits Flickable {
     public function put(above: length) {
         self.scroll-to({ x: -self.viewport-x, y: above }, ScrollBehavior.instant);
     }
-    // When only the content shrinks, Slint leaves a view beyond its end where it is. A list
-    // that is still within it keeps its glide.
+    // When only the content shrinks, the view keeping its size, Slint leaves it beyond the end
+    // of the list. A list still within it keeps its glide.
     public function keep-in-view() {
         if self.viewport-y < root.scroll-end {
             root.put(-root.scroll-end);
@@ -1277,7 +1338,8 @@ export component RowList inherits PlacedList {
     // Any length that follows the scale: a list keeps its rows in view when the window grows.
     property <length> pitch: Theme.row-h;
     // Rows scrolled past at the scale `placed`: a stored pitch may differ from the computed one.
-    // Kept, as Slint clamps the old scroll to the new list before any handler runs.
+    // Kept, as Slint clamps the old scroll before any handler runs when the view itself changes
+    // size.
     property <float> passed;
     property <float> placed;
     function keep() {
@@ -1449,7 +1511,7 @@ export component Banner inherits Rectangle {
     in property <length> text-y;
     in property <length> text-w: max(Theme.banner-text-w, root.width - Theme.banner-text-x - Theme.banner-text-r);
     in property <length> text-h;
-    // A long title on two lines, in a banner without a subtitle.
+    // A long title on two lines, in a banner without a subtitle or high enough for three lines.
     in property <bool> wrap;
     // Drawn inside a key, which takes the touch and gives its pressed look.
     in property <bool> keyed;

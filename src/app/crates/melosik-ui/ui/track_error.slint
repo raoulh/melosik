@@ -27,6 +27,8 @@ export component TrackErrorBanner inherits Tap {
         text-h: root.column ? Theme.bt-page-text-h : Theme.err-text-h;
         title: root.data.title;
         subtitle: root.data.sub;
+        // Beside the keys of the narrowest strip the French title takes two lines.
+        wrap: Theme.strip;
         keyed: true;
         lit: root.lit;
     }

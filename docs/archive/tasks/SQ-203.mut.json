@@ -1,0 +1,56 @@
+{
+  "task": "SQ-203",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "strip-alarm-keys-narrower-than-their-block",
+      "file": "src/app/crates/melosik-ui/ui/strip_ringing.slint",
+      "old": "    width: Theme.ck-strip-stop-w;",
+      "new": "    width: Theme.ck-strip-stop-w - Theme.gap;",
+      "why": "A sleepy hand at the right of Snooze or Stop finds nothing.",
+      "expect": [
+        "snooze_and_stop_answer_over_their_whole_block_beside_the_time"
+      ]
+    },
+    {
+      "id": "strip-alarm-under-an-open-menu",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "if root.ringing && Theme.strip: RingingStrip {",
+      "new": "if root.ringing && Theme.strip && !root.menu-open: RingingStrip {",
+      "why": "An alarm that rings while the menu is open shows no key to stop it.",
+      "expect": [
+        "an_alarm_takes_the_whole_strip_at_once_whatever_is_open"
+      ]
+    },
+    {
+      "id": "strip-stop-label-moves-with-its-detail",
+      "file": "src/app/crates/melosik-ui/ui/strip_block.slint",
+      "old": "property <length> label-y: (self.height - Theme.lh-label) / 2;",
+      "new": "property <length> label-y: root.detail != \"\" ? Theme.rg-stop-label-y : (self.height - Theme.lh-label) / 2;",
+      "why": "Stop is not at the same place by day and at night.",
+      "expect": [
+        "stop_is_one_block_ringing_and_during_a_snooze"
+      ]
+    },
+    {
+      "id": "strip-passage-ignores-the-snooze",
+      "file": "src/app/crates/melosik-ui/ui/power_motion.slint",
+      "old": "root.width - (root.clock.snoozed ? Theme.ck-strip-stop-right : Theme.ck-strip-cards-w);",
+      "new": "root.width - Theme.ck-strip-cards-w;",
+      "why": "With an alarm snoozed, the time jumps aside when the passage to the Clock ends.",
+      "expect": [
+        "the_time_of_a_snooze_goes_where_the_strip_clock_has_it"
+      ]
+    },
+    {
+      "id": "strip-passage-leaves-the-alarm-under-the-banner",
+      "file": "src/app/crates/melosik-ui/ui/power_motion.slint",
+      "old": "        raised: root.off.banner;\n",
+      "new": "",
+      "why": "On a low battery, the next alarm jumps under the banner when the passage starts or ends.",
+      "expect": [
+        "the_passage_of_the_strip_ends_on_the_views_whatever_they_show"
+      ]
+    }
+  ]
+}

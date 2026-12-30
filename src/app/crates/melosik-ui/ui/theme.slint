@@ -220,6 +220,66 @@ export global Theme {
     out property <length> pl-wide-album-y: 304px * scale;
     out property <length> pl-wide-wave-min: 14px * scale;
     out property <length> pl-wide-wave-max: 52px * scale;
+    // Now playing on a strip: the cover, a column with the rest, the queue at the right.
+    out property <length> pl-strip-menu-x: 12px * scale;
+    out property <length> pl-strip-cover-x: 112px * scale;
+    out property <length> pl-strip-cover-y: 24px * scale;
+    out property <length> pl-strip-cover: 546px * scale;
+    out property <length> pl-strip-x: 690px * scale;
+    out property <length> pl-strip-w: 564px * scale;
+    out property <length> pl-strip-title-y: 28px * scale;
+    out property <length> pl-strip-title-h: 56px * scale;
+    out property <length> pl-strip-artist-y: 84px * scale;
+    out property <length> pl-strip-artist-h: 48px * scale;
+    out property <length> pl-strip-album-y: 132px * scale;
+    out property <length> pl-strip-album-h: 44px * scale;
+    // The touch area of the bar, taller than the waveform.
+    out property <length> pl-strip-bar-x: 702px * scale;
+    out property <length> pl-strip-bar-y: 200px * scale;
+    out property <length> pl-strip-bar-w: 540px * scale;
+    out property <length> pl-strip-wave-max: 72px * scale;
+    out property <length> pl-strip-time-y: 288px * scale;
+    out property <length> pl-strip-time-h: 44px * scale;
+    out property <length> pl-strip-time-w: 100px * scale;
+    out property <length> pl-strip-prev-x: 780px * scale;
+    out property <length> pl-strip-disc-x: 912px * scale;
+    out property <length> pl-strip-next-x: 1076px * scale;
+    out property <length> pl-strip-ctl-y: 360px * scale;
+    out property <length> pl-strip-disc-y: 344px * scale;
+    out property <length> pl-strip-pill-x: 792px * scale;
+    out property <length> pl-strip-pill-y: 486px * scale;
+    out property <color> pl-strip-pill: #ffffff1f;
+    // What the keys rise by when the low battery banner is under them.
+    out property <length> pl-strip-lift: 68px * scale;
+    // The texts closer together, over the raised waveform.
+    out property <length> pl-strip-low-title-y: 4px * scale;
+    out property <length> pl-strip-low-artist-y: 50px * scale;
+    out property <length> pl-strip-low-album-y: 90px * scale;
+    out property <length> pl-strip-low-title-h: 46px * scale;
+    out property <length> pl-strip-low-artist-h: 40px * scale;
+    out property <length> pl-strip-low-album-h: 36px * scale;
+    // Around the banner across the page: two texts over it, the album under it.
+    out property <length> pl-strip-banner-y: 92px * scale;
+    out property <length> pl-strip-over-artist-y: 46px * scale;
+    out property <length> pl-strip-under-album-y: 174px * scale;
+    // Under the banner with the keys raised, there is no room left for the album.
+    out property <length> pl-strip-tight-bar-y: 176px * scale;
+    out property <length> pl-strip-tight-time-y: 250px * scale;
+    out property <length> pl-strip-hold-in: 8px * scale;
+    out property <length> pl-strip-state-y: 88px * scale;
+    out property <length> pl-strip-loading-y: 230px * scale;
+    // The queue beside the track.
+    out property <length> pl-strip-pane-x: 1286px * scale;
+    out property <color> pl-strip-pane: #00000059;
+    out property <color> pl-strip-current: #ffffff24;
+    out property <length> pl-strip-head-y: 28px * scale;
+    out property <length> pl-strip-head-h: 44px * scale;
+    out property <length> pl-strip-list-y: 88px * scale;
+    out property <length> pl-strip-under-banner: 180px * scale;
+    out property <length> pl-strip-mark-top: 4px * scale;
+    // The notices over the queue, when it is narrow: no further left than the keys allow.
+    out property <length> pl-strip-notice-x: 1188px * scale;
+    out property <length> pl-strip-notice-w: 540px * scale;
     out property <length> ovl-y: 548px * scale;
     out property <length> ovl-strip-y: 446px * scale;
     out property <length> ovl-w: 672px * scale;
@@ -274,6 +334,7 @@ export global Theme {
     out property <length> hdr-sub-h: 36px * scale;
     // With a text button on the right: wider than an icon, so the title gives way on both sides.
     out property <length> hdr-text-w: 144px * scale;
+    out property <length> hdr-beside-gap: 8px * scale;
     out property <length> hdr-t-text-x: 160px * scale;
     out property <length> hdr-t-text-w: 400px * scale;
     // The six tiles of the menu.
@@ -533,6 +594,14 @@ export global Theme {
     out property <length> rg-wide-ic-x: 40px * scale;
     out property <length> rg-text-x: 126px * scale;
     out property <length> rg-text-w: 520px * scale;
+    // On a strip the time is beside the two keys, which start `ring-strip-keys-w` before the right
+    // edge, margin included. The key that stops the alarm is where a snooze has it.
+    out property <length> ring-strip-keys-w: 841px * scale;
+    out property <length> ring-strip-source-top: 56px * scale;
+    out property <length> ring-strip-source-h: 44px * scale;
+    out property <length> ring-strip-time-top: 130px * scale;
+    out property <length> ring-strip-date-top: 420px * scale;
+    out property <length> ring-strip-snooze-y: 48px * scale;
 
     // Alarm list.
     // Drawn from the glyph subset of build.rs: digits and the colon only.
@@ -640,6 +709,42 @@ export global Theme {
     out property <length> ed-wide-vol-y: 416px * scale;
     out property <length> ed-wide-row-h: 104px * scale;
     out property <length> ed-wide-banner-y: 532px * scale;
+
+    // The alarm editor on the strip.
+    out property <length> fs-ed-strip-colon: 180px * scale;
+    out property <length> ed-strip-x: 840px * scale;
+    out property <length> ed-strip-r: 16px * scale;
+    out property <length> ed-strip-col-h-x: 56px * scale;
+    out property <length> ed-strip-col-m-x: 408px * scale;
+    out property <length> ed-strip-col-w: 348px * scale;
+    out property <length> ed-strip-key-x: 86px * scale;
+    out property <length> ed-strip-key-w: 176px * scale;
+    out property <length> ed-strip-up-y: 96px * scale;
+    out property <length> ed-strip-down-y: 454px * scale;
+    out property <length> ed-strip-num-y: 208px * scale;
+    out property <length> ed-strip-num-h: 200px * scale;
+    out property <length> ed-strip-colon-x: 372px * scale;
+    out property <length> ed-strip-colon-y: 196px * scale;
+    out property <length> ed-strip-colon-w: 68px * scale;
+    out property <length> ed-strip-colon-h: 180px * scale;
+    out property <length> ed-strip-half-x: 346px * scale;
+    out property <length> ed-strip-half-y: 372px * scale;
+    out property <length> ed-strip-half-w: 120px * scale;
+    out property <length> ed-strip-half-h: 60px * scale;
+    out property <length> ed-strip-days-y: 100px * scale;
+    out property <length> ed-strip-pill-y: 144px * scale;
+    out property <length> ed-strip-pill-w: 132px * scale;
+    out property <length> ed-strip-pill-gap: 16px * scale;
+    out property <length> ed-strip-once-y: 248px * scale;
+    out property <length> ed-strip-src-y: 351px * scale;
+    out property <length> ed-strip-vol-y: 454px * scale;
+    // The three rows above a banner, which starts at 506 for the low battery.
+    out property <length> ed-strip-raised-1-y: 240px * scale;
+    out property <length> ed-strip-raised-2-y: 328px * scale;
+    out property <length> ed-strip-raised-3-y: 416px * scale;
+    out property <length> ed-strip-banner-y: 508px * scale;
+    // "Supprimer le réveil" and the margins of a header key.
+    out property <length> ed-strip-delete-w: 336px * scale;
 
     // Confirmation over a page.
     out property <color> cf-scrim: #0000008c;
@@ -760,6 +865,13 @@ export global Theme {
     out property <length> off-icon: 32px * scale;
     out property <length> off-icon-gap: 12px * scale;
     out property <float> off-alarm-shade: 0.85;
+    // On a strip. The battery line is below the place of the date on the Clock, so that the date
+    // slides over no word; the next alarm rises above the low banner, which takes the bottom.
+    out property <length> off-strip-time-top: 60px * scale;
+    out property <length> off-strip-date-top: 344px * scale;
+    out property <length> off-strip-battery-top: 440px * scale;
+    out property <length> off-strip-alarm-top: 520px * scale;
+    out property <length> off-strip-alarm-low-top: 452px * scale;
 
     // Night: the colors of the clock on black, then its positions.
     out property <color> ng-amber: #b8741a;
@@ -992,6 +1104,35 @@ export global Theme {
     out property <length> kb-wide-recent-y: 94px * scale;
     out property <length> kb-wide-recent-ic: 36px * scale;
     out property <length> kb-wide-recent-x: 92px * scale;
+    // Keyboard of a strip: twenty half columns share the width but for `kb-strip-spare`. The keys
+    // that end the lower rows go up to `kb-strip-x` from the right edge.
+    out property <length> kb-strip-close-x: 16px * scale;
+    out property <length> kb-strip-field-x: 120px * scale;
+    out property <length> kb-strip-field-y: 6px * scale;
+    out property <length> kb-strip-field-h: 76px * scale;
+    out property <length> kb-strip-field-right: 336px * scale;
+    out property <length> kb-strip-pad: 20px * scale;
+    out property <length> kb-strip-line-h: 36px * scale;
+    out property <length> kb-strip-text-h: 46px * scale;
+    // Two lines are a little above the middle: only the second needs room under its letters.
+    out property <length> kb-strip-lines-up: 2px * scale;
+    out property <length> kb-strip-caret-h: 40px * scale;
+    out property <length> kb-strip-eye-right: 424px * scale;
+    out property <length> kb-strip-eye-room: 104px * scale;
+    out property <length> kb-strip-send-right: 316px * scale;
+    out property <length> kb-strip-send-w: 300px * scale;
+    out property <length> kb-strip-x: 9px * scale;
+    out property <length> kb-strip-y: 100px * scale;
+    out property <length> kb-strip-step: 98px * scale;
+    out property <length> kb-strip-gap: 13px * scale;
+    out property <length> kb-strip-spare: 11px * scale;
+    out property <length> kb-strip-radius: 14px * scale;
+    out property <length> kb-strip-under-x: 24px * scale;
+    out property <length> kb-strip-under-y: 512px * scale;
+    out property <length> kb-strip-chip-x: 200px * scale;
+    out property <length> kb-strip-chip-y: 496px * scale;
+    out property <length> kb-strip-chip-w: 300px * scale;
+    out property <length> kb-strip-chip-step: 316px * scale;
 
     // Sheet of an item, over the page.
     out property <color> sh-veil: #00000082;
@@ -1195,4 +1336,80 @@ export global Theme {
     out property <length> bt-choice-y: 104px * scale;
     out property <length> bt-choice-y2: 200px * scale;
     out property <length> bt-choice-h: 96px * scale;
+
+    // The sheets of a strip, against the bottom edge.
+    out property <length> sh-strip-w: 1200px * scale;
+    out property <length> sh-strip-h: 512px * scale;
+    out property <length> sh-strip-head-h: 88px * scale;
+    out property <length> sh-strip-cover: 64px * scale;
+    out property <length> sh-strip-cover-y: 12px * scale;
+    out property <length> sh-strip-title-x: 108px * scale;
+    out property <length> sh-strip-title-y: 8px * scale;
+    out property <length> sh-strip-title-w: 900px * scale;
+    out property <length> sh-strip-sub-y: 52px * scale;
+    out property <length> sh-strip-keys-y: 108px * scale;
+    out property <length> sh-strip-key-w: 368px * scale;
+    out property <length> sh-strip-key-pitch: 392px * scale;
+    out property <length> sh-strip-key-gap: 12px * scale;
+    out property <length> sh-strip-list-y: 260px * scale;
+    // Under the last row of a sheet that does not scroll.
+    out property <length> sh-strip-foot: 46px * scale;
+
+    // The playback modes of a strip: a row for each, its name before its three keys.
+    out property <length> mo-strip-h: 320px * scale;
+    out property <length> mo-strip-label-w: 256px * scale;
+    out property <length> mo-strip-repeat-y: 104px * scale;
+    out property <length> mo-strip-shuffle-y: 208px * scale;
+    out property <length> mo-strip-seg-x: 296px * scale;
+    out property <length> mo-strip-seg-w: 286px * scale;
+    out property <length> mo-strip-seg-pitch: 297px * scale;
+    out property <length> mo-strip-banner-y: 126px * scale;
+
+    // The questions of a strip, over the page or on a page of their own.
+    out property <length> cf-strip-w: 900px * scale;
+    out property <length> cf-strip-h: 350px * scale;
+    out property <length> cf-strip-y: 122px * scale;
+    out property <length> cf-strip-x: 32px * scale;
+    out property <length> cf-strip-title-y: 56px * scale;
+    out property <length> cf-strip-text-y: 122px * scale;
+    out property <length> cf-strip-btn-y: 220px * scale;
+    out property <length> cf-strip-btn-w: 402px * scale;
+    out property <length> cf-strip-btn-h: 96px * scale;
+    out property <length> cf-strip-banner-y: 484px * scale;
+    out property <length> cf-strip-banner-h: 96px * scale;
+    out property <length> cf-strip-banner-icon-y: 24px * scale;
+    out property <length> cf-strip-banner-text-y: 14px * scale;
+    out property <length> cf-strip-banner-text-h: 68px * scale;
+    // The title of a page has a second line, over the first.
+    out property <length> qc-strip-title-y: 4px * scale;
+
+    // The lists of a strip, in two columns: from under the header or from under the banner that
+    // lies there, and the room that the low battery banner takes at the end of the scroll.
+    out property <length> cols-strip-gap: 16px * scale;
+    out property <length> cols-strip-top: 88px * scale;
+    out property <length> cols-strip-banner-top: 176px * scale;
+    out property <length> cols-strip-mark-gap: 4px * scale;
+    out property <length> cols-strip-low: 88px * scale;
+    // What a list says in place of its rows, its key clear of the low battery banner.
+    out property <length> cols-strip-state-top: 148px * scale;
+    out property <length> cols-strip-state-banner-top: 180px * scale;
+    out property <length> cols-strip-wait-top: 330px * scale;
+
+    // The queue on a strip: its mode keys in the header, and the hint of a move, which rises
+    // over the low battery banner.
+    out property <length> q-strip-mode-w: 336px * scale;
+    out property <length> q-strip-hint-y: 494px * scale;
+    out property <length> q-strip-hint-low-y: 414px * scale;
+
+    // The alarms on a strip: the key that adds one in the header, and the notice said in its
+    // place; the banner of a server that is not the one joined, on one line over the list.
+    out property <length> al-strip-add-w: 336px * scale;
+    out property <length> al-strip-notice-w: 672px * scale;
+    out property <length> al-strip-gone-h: 104px * scale;
+    out property <length> al-strip-gone-title-y: 16px * scale;
+    out property <length> al-strip-gone-sub-h: 40px * scale;
+    out property <length> al-strip-gone-sub-y: 52px * scale;
+    out property <length> al-strip-gone-btn-w: 336px * scale;
+    out property <length> al-strip-gone-in: 8px * scale;
+    out property <length> al-strip-gone-list-y: 204px * scale;
 }

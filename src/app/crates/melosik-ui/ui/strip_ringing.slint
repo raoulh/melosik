@@ -1,0 +1,93 @@
+import { Theme } from "theme.slint";
+import { BigTime, TimeSize } from "written_time.slint";
+import { Barrier, MoonIcon, StopIcon, Tap } from "components.slint";
+import { RingingData } from "ringing.slint";
+import { StripBlock } from "strip_block.slint";
+
+component RingKey inherits Tap {
+    width: Theme.ck-strip-stop-w;
+    height: Theme.ck-strip-stop-h;
+    border-radius: Theme.radius;
+    press-fill: Theme.card;
+}
+
+// The ringing alarm on a strip: the time beside its two keys. As the square one, it covers every
+// page and overlay, and the Barrier keeps every touch from the page beneath.
+export component RingingStrip inherits Rectangle {
+    in property <RingingData> data;
+    // The night Clock is underneath, and its color.
+    in property <bool> night;
+    in property <color> tint;
+    callback snooze;
+    callback stop;
+    property <length> time-w: self.width - Theme.ring-strip-keys-w;
+    background: Theme.rg-bg;
+    Barrier { }
+    Text {
+        x: Theme.gap;
+        y: Theme.ring-strip-source-top;
+        width: root.time-w - 2 * Theme.gap;
+        height: Theme.ring-strip-source-h;
+        text: root.data.header;
+        color: root.night ? root.tint : Theme.fg-dim;
+        font-size: Theme.fs-title;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    BigTime {
+        x: 0;
+        y: Theme.ring-strip-time-top;
+        width: root.time-w;
+        height: Theme.ck-strip-time-h;
+        time: root.data.time;
+        size: TimeSize.off;
+        ink: root.night ? root.tint : Theme.fg;
+    }
+    Text {
+        x: 0;
+        y: Theme.ring-strip-date-top;
+        width: root.time-w;
+        height: Theme.lh-artist;
+        text: root.data.date;
+        color: root.night ? root.tint : Theme.fg-dim;
+        font-size: Theme.fs-artist;
+        font-weight: 300;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    RingKey {
+        x: root.width - Theme.ck-strip-stop-right;
+        y: Theme.ring-strip-snooze-y;
+        background: Theme.rg-snooze;
+        clicked => {
+            root.snooze();
+        }
+        StripBlock {
+            label: root.data.snooze;
+            detail: root.data.snooze-detail;
+            MoonIcon {
+                width: 100%;
+                height: 100%;
+                fill: Theme.rg-ink;
+            }
+        }
+    }
+    RingKey {
+        x: root.width - Theme.ck-strip-stop-right;
+        y: Theme.ck-strip-stop-y;
+        background: Theme.rg-stop;
+        clicked => {
+            root.stop();
+        }
+        StripBlock {
+            label: root.data.stop;
+            detail: root.data.stop-detail;
+            StopIcon {
+                width: 100%;
+                height: 100%;
+                fill: Theme.rg-ink;
+            }
+        }
+    }
+}

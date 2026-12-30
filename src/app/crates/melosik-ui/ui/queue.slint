@@ -1,3 +1,4 @@
+import { Columns, ColumnsBanner, ColumnsMark, RowSpot } from "columns.slint";
 import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import {
@@ -166,9 +167,9 @@ component QueueRowView inherits HoldTap {
     }
     if root.data.loaded: Text {
         x: Form.br-lbl-x;
-        y: (root.height - 2 * Theme.lh-body) / 2;
+        y: Theme.strip ? Theme.row-strip-t1-y : (root.height - 2 * Theme.lh-body) / 2;
         width: root.label-w;
-        height: Theme.lh-body;
+        height: Theme.strip ? Theme.row-strip-t1-h : Theme.lh-body;
         text: root.data.title;
         color: root.data.held ? Theme.base : root.data.available ? Theme.fg : Theme.fg-dim;
         font-weight: 600;
@@ -177,9 +178,9 @@ component QueueRowView inherits HoldTap {
     }
     if root.data.loaded: Text {
         x: Form.br-lbl-x;
-        y: root.height / 2;
+        y: Theme.strip ? Theme.row-strip-t2-y : root.height / 2;
         width: root.label-w;
-        height: Theme.lh-body;
+        height: Form.row-t2-h;
         text: root.data.artist;
         color: root.data.held ? Theme.base : Theme.fg-dim;
         font-weight: 300;
@@ -227,6 +228,8 @@ export component QueuePage inherits Rectangle {
     in property <bool> has-backdrop;
     // Opened over another page: Back returns to it; opened from the menu: the menu key.
     in property <bool> over;
+    // The low battery banner lies on the bottom of the page.
+    in property <bool> low;
     // The row moved aside: how much of the key behind it shows, and whether that key takes a
     // press.
     in property <RowSwipeData> swipe;
@@ -257,10 +260,11 @@ export component QueuePage inherits Rectangle {
     callback next-shuffle;
     property <bool> modes: root.data.state == QueueState.ready
         && root.repeat-mode.shown && root.shuffle-mode.shown;
-    property <length> list-y: root.modes ? Theme.mo-list-y : Theme.row-top;
+    property <int> per: Theme.strip ? 2 : 1;
+    property <length> list-y: Theme.strip ? Columns.top(root.data.banner) : root.modes ? Theme.mo-list-y : Theme.row-top;
     property <length> key-w: max(Theme.qu-del-w, key-word.preferred-width + Theme.gap);
     property <bool> wide: self.width > self.height;
-    property <length> mode-w: (root.width - 2 * Theme.gap - Theme.qu-keys-gap) / 2;
+    property <length> mode-w: Theme.strip ? Theme.q-strip-mode-w : (root.width - 2 * Theme.gap - Theme.qu-keys-gap) / 2;
     background: Theme.base;
     clip: true;
     if root.has-backdrop: Image {
@@ -283,24 +287,29 @@ export component QueuePage inherits Rectangle {
         font-weight: 600;
     }
 
-    property <length> pitch: Theme.row-pitch;
-    // Rows scrolled past at the scale `placed`: at another one, the same rows stay in view.
-    // Kept, as Slint clamps the old scroll to the new list before any handler runs.
+    property <length> pitch: Theme.strip ? Form.row-pitch : Theme.row-pitch;
+    // Lines scrolled past at the scale `placed`, with `placed-per` rows each: at another one, the
+    // same rows stay in view.
+    // Kept, as Slint clamps the old scroll before any handler runs when the view itself changes
+    // size.
     property <float> passed;
     property <float> placed;
+    property <int> placed-per;
     function keep() {
-        if root.placed == Theme.scale {
+        if root.placed == Theme.scale && root.placed-per == root.per {
             root.passed = -list.viewport-y / root.pitch;
         }
     }
     function report() {
-        root.scrolled(floor(-list.viewport-y / root.pitch), ceil(list.height / root.pitch) + 1);
+        root.scrolled(floor(-list.viewport-y / root.pitch) * root.per,
+            (ceil(list.height / root.pitch) + 1) * root.per);
     }
     // Kept within the list when it shrinks under the finger.
     function clamp-view() {
-        if root.placed != Theme.scale {
-            list.put(root.passed * root.pitch);
+        if root.placed != Theme.scale || root.placed-per != root.per {
+            list.put(Columns.passed-at(root.passed, root.placed-per, root.per) * root.pitch);
             root.placed = Theme.scale;
+            root.placed-per = root.per;
         }
         list.keep-in-view();
         root.keep();
@@ -310,7 +319,8 @@ export component QueuePage inherits Rectangle {
     property <int> total: root.data.total;
     function put-view() {
         root.placed = Theme.scale;
-        list.put(root.data.start * root.pitch);
+        root.placed-per = root.per;
+        list.put(floor(root.data.start / root.per) * root.pitch);
         root.keep();
         root.report();
     }
@@ -321,7 +331,12 @@ export component QueuePage inherits Rectangle {
     changed pitch => { root.clamp-view(); }
     // Room below the last row, so that it scrolls clear of the banner or of the hint. It goes
     // in the viewport, not the view: the list still runs under them.
-    property <length> reserve: root.data.banner ? root.height - Theme.ovl-y + Theme.gap
+    property <length> hint-y: !Theme.strip ? Theme.qu-hint-y
+        : root.low ? Theme.q-strip-hint-low-y : Theme.q-strip-hint-y;
+    property <length> reserve: Theme.strip
+        ? (root.data.moving && !root.data.banner ? root.height - root.hint-y + Theme.gap
+            : root.low ? Theme.cols-strip-low : 0)
+        : root.data.banner ? root.height - Theme.ovl-y + Theme.gap
         : root.data.moving ? root.height - Theme.qu-hint-y + Theme.gap : 0;
     changed reserve => { root.clamp-view(); }
     changed list-y => { root.clamp-view(); }
@@ -336,6 +351,7 @@ export component QueuePage inherits Rectangle {
                 root.menu();
             }
         }
+        keys-w: Theme.strip && root.modes ? 2 * (root.mode-w + Theme.qu-keys-gap) : 0;
         right-button: root.data.moving ? HeaderRight.text
             : root.data.menu ? HeaderRight.dots : HeaderRight.none;
         right-text: root.data.cancel;
@@ -350,8 +366,14 @@ export component QueuePage inherits Rectangle {
         }
     }
 
+    // On a strip, at the left of the right key of the header.
+    property <length> modes-x: !Theme.strip ? Theme.gap
+        : root.width - Theme.hdr-side - 2 * (root.mode-w + Theme.qu-keys-gap)
+            - (root.data.moving ? Theme.qu-cancel-w : root.data.menu ? Theme.touch : 0);
+    property <length> modes-y: Theme.strip ? 0 : Theme.row-top;
     if root.modes: QueueModeKey {
-        x: Theme.gap;
+        x: root.modes-x;
+        y: root.modes-y;
         width: root.mode-w;
         data: root.repeat-mode;
         held: root.data.moving;
@@ -371,7 +393,8 @@ export component QueuePage inherits Rectangle {
         }
     }
     if root.modes: QueueModeKey {
-        x: Theme.gap + root.mode-w + Theme.qu-keys-gap;
+        x: root.modes-x + root.mode-w + Theme.qu-keys-gap;
+        y: root.modes-y;
         width: root.mode-w;
         data: root.shuffle-mode;
         held: root.data.moving || root.order-held;
@@ -396,7 +419,11 @@ export component QueuePage inherits Rectangle {
                 root.elsewhere();
             }
             list := PlacedList {
-                viewport-height: root.data.total * root.pitch + root.reserve;
+                // Not `pitch`, here nor for the rows: a stored length is rounded once more and
+                // moves the edges of the rows by a pixel at the end of the list.
+                viewport-height: (Theme.strip
+                    ? Columns.lines([], root.data.total) * Form.row-pitch
+                    : root.data.total * Theme.row-pitch) + root.reserve;
                 interactive: !swipes.swiping && !watch.sideways;
                 changed viewport-y => {
                     root.keep();
@@ -411,14 +438,17 @@ export component QueuePage inherits Rectangle {
                 swipes := SwipeGestureHandler {
                     x: 0;
                     y: 0;
-                    height: root.data.total * root.pitch;
+                    height: list.viewport-height - root.reserve;
                     enabled: !root.data.moving;
                     handle-swipe-left: true;
                     handle-swipe-right: root.swipe.shown > 0;
                     handle-swipe-up: true;
                     handle-swipe-down: true;
                     moved => {
-                        root.swiped(floor(self.pressed-position.y / root.pitch),
+                        root.swiped(Theme.strip
+                            ? Columns.row-under([], root.data.total, self.pressed-position.x,
+                                self.pressed-position.y, root.width)
+                            : floor(self.pressed-position.y / root.pitch),
                             (self.current-position.x - self.pressed-position.x) / root.key-w,
                             (self.current-position.y - self.pressed-position.y) / root.key-w);
                     }
@@ -432,8 +462,14 @@ export component QueuePage inherits Rectangle {
                         property <int> index: root.first + i;
                         property <length> shown: root.swipe.row == self.index
                             ? root.swipe.shown * root.key-w : 0;
-                        y: self.index * root.pitch;
-                        height: root.pitch;
+                        property <RowSpot> spot: Theme.strip ? Columns.spot([], self.index)
+                            : { line: self.index, right: false, whole: false };
+                        x: Theme.strip ? Columns.x-of(self.spot, root.width) : 0;
+                        y: Theme.strip ? self.spot.line * Form.row-pitch : self.index * Theme.row-pitch;
+                        width: Theme.strip ? Columns.w-of(self.spot, root.width) : root.width;
+                        height: Theme.strip ? Form.row-pitch : Theme.row-pitch;
+                        // A row moved aside stops at the edge of its column.
+                        clip: Theme.strip && self.shown > 0;
                         view := QueueRowView {
                             x: -parent.shown;
                             y: 0;
@@ -445,8 +481,8 @@ export component QueuePage inherits Rectangle {
                             property <length> place: root.list-y + list.viewport-y
                                 + parent.y + Theme.qu-place-y;
                             covered: root.data.moving && !root.data.banner
-                                && self.place + Theme.qu-place-h > Theme.qu-hint-y
-                                && self.place < Theme.qu-hint-y + Theme.qu-hint-h;
+                                && self.place + Theme.qu-place-h > root.hint-y
+                                && self.place < root.hint-y + Theme.qu-hint-h;
                             clicked => {
                                 if root.tapped(parent.index, self.drift-x / root.key-w,
                                         self.drift-y / root.key-w) {
@@ -473,12 +509,20 @@ export component QueuePage inherits Rectangle {
         }
     }
 
+    if Theme.strip && root.data.state == QueueState.ready: ColumnsMark {
+        page-w: root.width;
+        page-h: root.height;
+        top: root.list-y;
+        content: list.viewport-height;
+        above: -list.viewport-y;
+    }
+
     if root.data.moving && !root.data.banner: Rectangle {
         property <length> room: self.width - 2 * Theme.gap - Theme.ic-s - Theme.qu-hint-gap;
         property <length> text-w: min(hint.preferred-width, self.room);
         property <length> start: (self.width - Theme.ic-s - Theme.qu-hint-gap - self.text-w) / 2;
         x: Theme.qu-hint-x;
-        y: Theme.qu-hint-y;
+        y: root.hint-y;
         width: root.width - 2 * Theme.qu-hint-x;
         height: Theme.qu-hint-h;
         border-radius: Theme.radius;
@@ -506,24 +550,29 @@ export component QueuePage inherits Rectangle {
     }
 
     if root.data.state == QueueState.loading: Rectangle {
-        y: Theme.row-top;
-        height: root.height - Theme.row-top;
+        property <bool> spins: root.data.slow && !root.data.banner;
+        y: Theme.strip ? root.list-y : Theme.row-top;
+        height: root.height - self.y;
         // The rows below the third leave their place to the spinner.
-        for i in root.data.slow && !root.data.banner ? 3 : 6: SkeletonQueueRow {
-            y: i * Form.row-pitch;
+        for i in Theme.strip ? (self.spins ? 4 : 10) : self.spins ? 3 : 6: SkeletonQueueRow {
+            property <RowSpot> spot: Theme.strip ? Columns.spot([], i)
+                : { line: i, right: false, whole: false };
+            x: Theme.strip ? Columns.x-of(self.spot, root.width) : 0;
+            y: self.spot.line * Form.row-pitch;
+            width: Theme.strip ? Columns.w-of(self.spot, root.width) : parent.width;
             height: Theme.row-h;
-            step: i;
+            step: self.spot.line;
         }
     }
     if root.data.slow && !root.data.banner && !root.still: StatePanel {
-        y: Theme.pl-loading-top;
+        y: Theme.strip ? Theme.cols-strip-wait-top : Theme.pl-loading-top;
         width: parent.width;
         spinner: true;
         subtitle: root.data.state-sub;
     }
 
     if root.data.state == QueueState.empty || root.data.state == QueueState.error: StatePanel {
-        y: Theme.qu-state-top;
+        y: Theme.strip ? Columns.state-top(root.data.banner) : Theme.qu-state-top;
         width: parent.width;
         warn: root.data.state == QueueState.error;
         queue: root.data.state == QueueState.empty;
@@ -539,7 +588,12 @@ export component QueuePage inherits Rectangle {
         }
     }
 
-    if root.data.banner: Banner {
+    if root.data.banner && Theme.strip: ColumnsBanner {
+        page-w: root.width;
+        title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
+    }
+    if root.data.banner && !Theme.strip: Banner {
         x: Theme.gap;
         width: root.width - 2 * Theme.gap;
         y: Form.ovl-y;
@@ -552,8 +606,8 @@ export component QueuePage inherits Rectangle {
     }
     if root.data.banner && root.swipe.shown > 0: Tap {
         inert: true;
-        y: Form.ovl-y;
-        height: Theme.err-h;
+        y: Theme.strip ? Theme.cols-strip-top : Form.ovl-y;
+        height: Theme.strip ? Theme.touch : Theme.err-h;
         clicked => {
             root.elsewhere();
         }

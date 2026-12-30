@@ -1274,6 +1274,26 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   (`melosik-player/src/engine.rs:1682`).
 - Two failures of a volume control then a return to 0 dB that succeeds on a card still there would
   give a burst of a few tens of milliseconds (`melosik-linux/src/alsa.rs:479`): unlikely.
+- Strip, queue beside the track: a flick under a tenth of a second does not scroll it, as for
+  every list of a page that slides; rows stay empty until the end of a slide that leaves a Queue
+  scrolled far; at 1120×400 a notice may cover the last 66 units of a long artist or album line.
+  On a desktop, a mouse may leave the list "held" after a wheel turn, until the pointer leaves it.
+- Guards whose text is no longer in `app.slint`, so they prove nothing: one in the `mut.json` of
+  SQ-132, SQ-150 and SQ-152, two in the one of SQ-151. To write again on the code of today.
+- Slint draws a path twice where two repainted areas overlap: the captures of the strip's ringing
+  screen allow for it (`tests/strip/ringing.rs`).
+- Strip, keys of the header on the top edge of the glass: the enclosure of such a device must let
+  a finger reach them.
+- Lists in columns: on a change of shape Browse returns to its first line when no row is remembered
+  (less than a line lost). Each row of Queue and Alarms carries one more clip in the square: compare
+  a scroll of the Queue page on the board with the image before.
+- Two tolerances for the same rounding of a scroll place, 0.01 and 0.002 of a row
+  (`ui/columns.slint`, `ui/browse.slint`): one is enough.
+- Keyboard: no way to type an accent, at any size. To be asked to the human.
+- Strip keyboard: 13 units across and 10 down between two keys answer to nothing, as the validated
+  drawing has it. To judge with a finger; the touch areas could meet in the middle of the gap.
+- Alarm editor: "Once" and "Delete alarm" are on the strip only; the square and the wide forms do
+  not have them.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

@@ -19,20 +19,21 @@ use crate::{
 };
 
 thread_local! {
-    /// The widths of single characters at one scale: measuring them all again at each key is
-    /// felt while typing a long password. Nothing longer goes in, and it is emptied with the
-    /// page: a password must not outlive it.
-    static WIDTHS: RefCell<(f32, HashMap<String, f32>)> = RefCell::default();
+    /// The widths of single characters at one scale and in one form: measuring them all again at
+    /// each key is felt while typing a long password. Nothing longer goes in, and it is emptied
+    /// with the page: a password must not outlive it.
+    static WIDTHS: RefCell<((f32, bool), HashMap<String, f32>)> = RefCell::default();
 }
 
 fn width_of(ui: &AppWindow, text: &str) -> f32 {
     if text.chars().nth(1).is_some() {
         return ui.invoke_text_width(text.into());
     }
-    let scale = ui.global::<Theme>().get_scale();
+    let theme = ui.global::<Theme>();
+    let form = (theme.get_scale(), theme.get_strip());
     WIDTHS.with_borrow_mut(|(at, widths)| {
-        if *at != scale {
-            *at = scale;
+        if *at != form {
+            *at = form;
             widths.clear();
         }
         if let Some(width) = widths.get(text) {
@@ -106,6 +107,9 @@ fn key_view(spot: &KeySpot, keyboard: &Keyboard, lang: Lang) -> KeyData {
         wide_row: spot.wide.row.into(),
         wide_at: spot.wide.at.into(),
         wide_span: spot.wide.span.into(),
+        strip_row: spot.strip.row.into(),
+        strip_at: spot.strip.at.into(),
+        strip_span: spot.strip.span.into(),
         ..Default::default()
     };
     data.place = match spot.spot {
@@ -139,10 +143,11 @@ fn reason(keyboard: &Keyboard, lang: Lang) -> SharedString {
         .unwrap_or_default()
 }
 
-/// The room for a line of text, which `reason` takes the end of.
+/// The room for a line of text, which `reason` takes the end of, except on a strip, where it is
+/// under the keys.
 fn line_room(ui: &AppWindow, reason: &str) -> f32 {
     let room = ui.get_keyboard_line_w();
-    if reason.is_empty() {
+    if reason.is_empty() || ui.global::<Theme>().get_strip() {
         return room;
     }
     room - width_of(ui, reason) - ui.global::<Theme>().get_kb_field_pad()
@@ -172,6 +177,10 @@ pub(crate) fn show_keyboard(
         search: matches!(keyboard.kind(), FieldKind::Search { .. }),
         note: match keyboard.kind() {
             FieldKind::Name => lang.label(Label::NameInLms).into(),
+            _ => SharedString::new(),
+        },
+        recent_label: match keyboard.kind() {
+            FieldKind::Search { .. } => lang.label(Label::Recent).into(),
             _ => SharedString::new(),
         },
         half_cols: WIDE_COLS.into(),

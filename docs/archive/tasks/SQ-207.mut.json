@@ -1,0 +1,58 @@
+{
+  "task": "SQ-207",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "strip-editor-g1",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "    changed strip => {\n        root.editor-release();\n    }",
+      "new": "    changed strip => {\n    }",
+      "why": "a key held when the window leaves the strip stops there",
+      "expect": [
+        "the_editor_goes_from_the_strip_to_another_shape_and_back"
+      ]
+    },
+    {
+      "id": "strip-editor-g2",
+      "file": "src/app/crates/melosik-ui/src/view/delete.rs",
+      "old": " || editor.half_replaced()",
+      "new": "",
+      "why": "an alarm half replaced is deleted from the list only: its other half would ring on",
+      "expect": [
+        "an_alarm_half_replaced_is_not_deleted_from_its_editor"
+      ]
+    },
+    {
+      "id": "strip-editor-g3",
+      "file": "src/app/crates/melosik-ui/src/view.rs",
+      "old": "if !self.alarms_editable() || self.edited_is_deleting() {",
+      "new": "if !self.alarms_editable() {",
+      "why": "an alarm whose deletion is on its way is not saved again",
+      "expect": [
+        "an_alarm_being_deleted_is_neither_saved_nor_deleted_again"
+      ]
+    },
+    {
+      "id": "strip-editor-g4",
+      "file": "src/app/crates/melosik-ui/src/view/delete.rs",
+      "old": "if self.editor.as_ref().and_then(|e| e.id()) == Some(id.as_str()) {",
+      "new": "if false {",
+      "why": "an alarm deleted from its editor closes it",
+      "expect": [
+        "an_alarm_deleted_from_its_editor_closes_it",
+        "delete_asks_first_then_closes_the_strip_editor"
+      ]
+    },
+    {
+      "id": "strip-editor-g5",
+      "file": "src/app/crates/melosik-ui/src/view/delete.rs",
+      "old": "let editor = self.editor.as_ref().filter(|e| !e.saving)?;",
+      "new": "let editor = self.editor.as_ref()?;",
+      "why": "no deletion is offered while the alarm is being saved",
+      "expect": [
+        "the_editor_asks_nothing_about_an_alarm_it_cannot_delete",
+        "the_strip_editor_offers_no_deletion_it_cannot_send"
+      ]
+    }
+  ]
+}

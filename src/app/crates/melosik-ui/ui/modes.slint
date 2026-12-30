@@ -43,6 +43,8 @@ component PillSlot inherits Rectangle {
 
 export component ModesPill inherits Tap {
     in property <PillData> data;
+    // The plate as tall as the key, on a page where it stands with the other keys.
+    in property <bool> tall;
     in property <ModeData> repeat;
     in property <ModeData> shuffle;
     property <bool> dim: root.repeat.dim || root.shuffle.dim;
@@ -51,10 +53,11 @@ export component ModesPill inherits Tap {
     inert: root.data.live || root.dim;
     press-fill: transparent;
     Rectangle {
-        y: Theme.mo-plate-y;
-        height: Theme.mo-plate-h;
+        y: root.tall ? 0 : Theme.mo-plate-y;
+        height: root.tall ? root.height : Theme.mo-plate-h;
         border-radius: self.height / 2;
-        background: Theme.mo-plate.mix(Theme.mo-held, 1 - root.glow);
+        background: (root.tall ? Theme.pl-strip-pill : Theme.mo-plate)
+            .mix(Theme.mo-held, 1 - root.glow);
     }
     if root.data.live: Text {
         text: root.data.text;
@@ -153,7 +156,7 @@ component ModeKey inherits Tap {
     }
 }
 
-component Segment inherits ModeKey {
+export component Segment inherits ModeKey {
     in property <bool> chosen;
     in property <bool> dim;
     width: Theme.mo-seg-w;
@@ -168,7 +171,7 @@ component Segment inherits ModeKey {
     ink: root.chosen ? Theme.base : Theme.base.mix(Theme.fg, root.glow);
 }
 
-component RowLabel inherits Text {
+export component RowLabel inherits Text {
     x: Theme.gap;
     height: Theme.mo-label-h;
     color: Theme.fg;

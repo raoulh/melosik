@@ -1,0 +1,57 @@
+{
+  "task": "SQ-205",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "strip-sheet-unbounded",
+      "file": "src/app/crates/melosik-ui/ui/sheet_strip.slint",
+      "old": "        ? min(Theme.sh-strip-h, root.list-y + root.lines * Theme.row-pitch + Theme.sh-strip-foot)\n",
+      "new": "        ? root.list-y + root.lines * Theme.row-pitch + Theme.sh-strip-foot\n",
+      "why": "A long menu would grow over the top of the window: its title, its close key and its keys out of reach.",
+      "expect": [
+        "a_long_strip_sheet_scrolls_to_its_last_row_and_shows_where_it_stands",
+        "a_strip_sheet_closes_by_its_key_and_by_the_veil_up_to_the_ends_of_the_window"
+      ]
+    },
+    {
+      "id": "strip-sheet-rows-under-no-keys",
+      "file": "src/app/crates/melosik-ui/ui/sheet_strip.slint",
+      "old": "root.keys.length > 0 ? Theme.sh-strip-list-y : Theme.sh-strip-keys-y;",
+      "new": "Theme.sh-strip-list-y;",
+      "why": "A sheet without keys, such as the queue menu, would leave an empty band where the keys are.",
+      "expect": [
+        "a_strip_sheet_closes_by_its_key_and_by_the_veil_up_to_the_ends_of_the_window"
+      ]
+    },
+    {
+      "id": "strip-veil-of-the-page",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "                width: Theme.strip ? root.view-w\n                    : root.w-of(root.sliding ? root.page-left : root.page);\n",
+      "new": "                width: root.w-of(root.sliding ? root.page-left : root.page);\n",
+      "why": "Over a page without a strip form, the veil would leave both ends of the window bright and open to the touch.",
+      "expect": [
+        "the_veil_of_a_strip_covers_the_window_over_a_narrower_page"
+      ]
+    },
+    {
+      "id": "strip-dialog-lets-touches-through",
+      "file": "src/app/crates/melosik-ui/ui/confirm_strip.slint",
+      "old": "    background: Theme.cf-scrim;\n    Barrier { }\n",
+      "new": "    background: Theme.cf-scrim;\n",
+      "why": "A touch beside the box would reach the page behind the question.",
+      "expect": [
+        "both_keys_of_a_strip_question_answer_and_nothing_beside_them"
+      ]
+    },
+    {
+      "id": "strip-sheet-mark-lost",
+      "file": "src/app/crates/melosik-ui/ui/sheet_strip.slint",
+      "old": "            above: -list.viewport-y;\n",
+      "new": "",
+      "why": "The scroll bar would stay at the top while the rows move.",
+      "expect": [
+        "a_long_strip_sheet_scrolls_to_its_last_row_and_shows_where_it_stands"
+      ]
+    }
+  ]
+}

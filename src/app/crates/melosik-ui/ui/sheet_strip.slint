@@ -1,0 +1,114 @@
+import { Theme } from "theme.slint";
+import { Barrier, CloseIcon, ScrollMark, Tap } from "components.slint";
+import { Thumb } from "browse.slint";
+import {
+    ActionKey, SheetChoice, SheetData, SheetList, SheetMore, SheetState, SheetWait,
+} from "sheet.slint";
+
+// The sheet of a strip, over the middle of the window. It is as high as its rows, up to a bound
+// past which they scroll under the header and the keys.
+export component SheetStrip inherits Rectangle {
+    in property <SheetData> data;
+    in property <[SheetChoice]> keys;
+    in property <[SheetChoice]> rows;
+    // Sliding: nothing moves of its own.
+    in property <bool> still;
+    callback close;
+    callback retry;
+    callback key-tapped(int);
+    callback row-tapped(int);
+    callback more-tapped;
+    property <int> lines: root.rows.length + (root.data.more != SheetMore.none ? 1 : 0);
+    property <bool> ready: root.data.state == SheetState.ready;
+    property <bool> lone-title: root.data.subtitle == "";
+    property <length> title-x: root.data.of-item ? Theme.sh-strip-title-x : Theme.gap;
+    property <length> list-y: root.keys.length > 0 ? Theme.sh-strip-list-y : Theme.sh-strip-keys-y;
+    width: Theme.sh-strip-w;
+    height: root.ready
+        ? min(Theme.sh-strip-h, root.list-y + root.lines * Theme.row-pitch + Theme.sh-strip-foot)
+        : Theme.sh-wait-h;
+    background: Theme.card-solid;
+    border-top-left-radius: Theme.sh-radius;
+    border-top-right-radius: Theme.sh-radius;
+    Barrier { }
+
+    if root.data.of-item: Thumb {
+        x: Theme.gap;
+        y: Theme.sh-strip-cover-y;
+        width: Theme.sh-strip-cover;
+        height: Theme.sh-strip-cover;
+        source: root.data.cover;
+        present: root.data.has-cover;
+    }
+    Text {
+        x: root.title-x;
+        y: root.lone-title ? 0 : Theme.sh-strip-title-y;
+        width: Theme.sh-strip-title-w;
+        height: root.lone-title ? Theme.sh-strip-head-h : Theme.lh-state;
+        text: root.data.title;
+        color: Theme.fg;
+        font-size: Theme.fs-title;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if !root.lone-title: Text {
+        x: root.title-x;
+        y: Theme.sh-strip-sub-y;
+        width: Theme.sh-strip-title-w;
+        height: Theme.lh-body;
+        text: root.data.subtitle;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-body;
+        font-weight: 300;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Tap {
+        x: root.width - Theme.sh-close-r - self.width;
+        y: 0;
+        width: Theme.touch;
+        height: Theme.touch;
+        border-radius: self.height / 2;
+        clicked => { root.close(); }
+        CloseIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
+
+    if root.ready: Rectangle {
+        for k[i] in root.keys: ActionKey {
+            x: Theme.gap + i * Theme.sh-strip-key-pitch;
+            y: Theme.sh-strip-keys-y;
+            width: Theme.sh-strip-key-w;
+            height: Theme.sh-key-h;
+            gap: Theme.sh-strip-key-gap;
+            choice: k;
+            clicked => { root.key-tapped(i); }
+        }
+        list := SheetList {
+            y: root.list-y;
+            width: root.width;
+            height: root.height - self.y;
+            data: root.data;
+            rows: root.rows;
+            pitch: Theme.row-pitch;
+            still: root.still;
+            row-tapped(i) => { root.row-tapped(i); }
+            more-tapped => { root.more-tapped(); }
+        }
+        ScrollMark {
+            page-w: root.width;
+            y: list.y;
+            height: list.height;
+            content: list.viewport-height;
+            above: -list.viewport-y;
+        }
+    }
+    if !root.ready: SheetWait {
+        data: root.data;
+        still: root.still;
+        retry => { root.retry(); }
+    }
+}

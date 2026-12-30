@@ -121,6 +121,9 @@ The queue stays in sight beside the track.
 In the queue pane: title "Queue" at (1310,28); rows from y=88, one every 101, with cover;
 the current track is highlighted; five rows show and the list scrolls.
 
+On Now playing the page banner (network, server, refused key) may lie over the top of the cover,
+across the full width; the queue list starts under it.
+
 The states without a track, without a cover or with a radio are those of SPEC.md, in the same
 places.
 
@@ -181,6 +184,13 @@ Header: back and the album title. Left zone 546 wide: cover 360×360 centred, ar
 A menu with more rows scrolls inside the sheet. The other sheets (not drawn), such as the
 queue menu, take this form.
 
+- With fewer rows the sheet is less high and stays against the bottom edge: 306 + 103 per row with
+  the keys, 154 + 103 per row without them, 512 at most.
+- Without the keys, the rows start at y=108.
+- **Playback modes** (not drawn): sheet 320 high. Two rows of keys 286×88 at x = 296 + i×297,
+  y=104 (repeat) and y=208 (shuffle), the name of the row in the 256 at their left. Its toast lies
+  above the sheet, 672 wide, centred, y=126.
+
 ### Keyboard
 
 | Part | Place |
@@ -190,7 +200,7 @@ queue menu, take this form.
 | Primary key ("Search", "Save") | 300×88 at (1585,0) |
 | Letter rows 1 and 2 | keys 176×88, x = 9 + i×189, y=100 and y=198, ten per row |
 | Row 3, y=296 | Shift 270 wide at x=9; seven keys at x = 292 + i×189; Delete 277 wide at x=1615 |
-| Row 4, y=394 | "123" 270 wide at x=9; space 1132 at x=292; accents 455 at x=1437 |
+| Row 4, y=394 | "123" 270 wide at x=9; space 1600 at x=292, up to x=1892 |
 | Suggestions | label at (24,512); chips 300×88 at x=200 and x=516, y=496, radius 44 |
 
 Letters and their order follow the language, as in SPEC.md, on these positions.
@@ -255,6 +265,10 @@ two columns of Settings.
 - The page dimmed. Box 900×350 at (500,122), radius 28, centred.
 - Question centred at y=56, detail at y=122; "Cancel" 402×96 at (32,220); the action 402×96
   at (466,220), white.
+- Error banner (not drawn): 900×96 under the box, y=484.
+- **Question on a page of its own** (not drawn): the same places without the box nor its border, on
+  the plain colour of the box over the whole window. A title of two lines ends where that of one
+  line does.
 
 ### Battery (not drawn)
 
@@ -302,6 +316,7 @@ keeps the centred square on every page.
 The drawing is validated and applies to all that does not contradict SPEC.md. On these points
 SPEC.md rules:
 
+- Keyboard: the drawing has an accents key in row 4; SPEC.md has none, the space takes its place.
 - Alarm editor, delete: the drawing has a bin key in the header; SPEC.md has "Delete alarm".
 - Alarm editor, validation: the drawing has "Cancel" and "Save" keys at y=484; SPEC.md has back
   and "OK" in the header.

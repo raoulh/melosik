@@ -12,7 +12,7 @@ use slint::Rgb8Pixel;
 
 mod albums;
 mod night_volume;
-mod playing;
+pub(super) mod playing;
 mod sheet;
 
 /// The third is one of `SIZES`.
@@ -22,7 +22,7 @@ const MENU: (f32, f32) = (60.0, 44.0);
 /// out of its place has hundreds.
 const STRAY: usize = 10;
 
-const PAGES: [Page; 28] = [
+pub(super) const PAGES: [Page; 28] = [
     Page::Clock,
     Page::NowPlaying,
     Page::Queue,
@@ -652,7 +652,7 @@ fn snooze_and_stop_answer_up_to_their_corners_and_nothing_between_them() {
 }
 
 /// The scene with the alarm rung over it, and the frame that follows.
-fn ring_over(screen: &Screen, scene: &mut scenes::Scene) -> Vec<Rgb8Pixel> {
+pub(super) fn ring_over(screen: &Screen, scene: &mut scenes::Scene) -> Vec<Rgb8Pixel> {
     scene.model.apply(&rings(), scene.at);
     present(&screen.ui, &scene.model, &scene.wall, scene.at);
     screen.later(Duration::ZERO)

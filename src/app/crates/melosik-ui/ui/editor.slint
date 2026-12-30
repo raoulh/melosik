@@ -37,6 +37,13 @@ export struct EditorData {
     source-sub: string,
     volume: string,
     volume-sub: string,
+    // The strip has room for the full name of the volume row, and for the two keys that follow.
+    alarm-volume: string,
+    once: string,
+    once-on: bool,
+    // Empty for a new alarm.
+    delete: string,
+    delete-enabled: bool,
     banner: bool,
     banner-title: string,
     banner-sub: string,

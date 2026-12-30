@@ -1,0 +1,288 @@
+import { EditorData } from "editor.slint";
+import { Theme } from "theme.slint";
+import { Digits } from "written_time.slint";
+import {
+    Banner,
+    Barrier,
+    DownIcon,
+    Header,
+    HeaderLeft,
+    HeaderRight,
+    MenuRow,
+    NoteIcon,
+    RadioIcon,
+    RepeatTap,
+    Switch,
+    Tap,
+    UpIcon,
+} from "components.slint";
+
+component StepKey inherits RepeatTap {
+    in property <bool> editable;
+    x: Theme.ed-strip-key-x;
+    width: Theme.ed-strip-key-w;
+    height: Theme.touch;
+    inert: !root.editable;
+    background: Theme.card-solid;
+    border-radius: Theme.radius;
+    opacity: root.editable ? 1 : Theme.al-off;
+}
+
+component TimeField inherits Rectangle {
+    in property <string> digits;
+    in property <bool> editable;
+    in property <length> down-y;
+    callback press(int);
+    callback release;
+    y: 0;
+    width: Theme.ed-strip-col-w;
+    StepKey {
+        y: Theme.ed-strip-up-y;
+        editable: root.editable;
+        pressed => {
+            root.press(1);
+        }
+        released => {
+            root.release();
+        }
+        UpIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
+    Text {
+        y: Theme.ed-strip-num-y;
+        width: parent.width;
+        height: Theme.ed-strip-num-h;
+        text: root.digits;
+        color: Theme.fg;
+        font-family: Theme.clock-family;
+        font-size: Theme.fs-clock;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    StepKey {
+        y: root.down-y;
+        editable: root.editable;
+        pressed => {
+            root.press(-1);
+        }
+        released => {
+            root.release();
+        }
+        DownIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
+}
+
+// Field 0 is the hour, 1 the minute.
+export component EditorStrip inherits Rectangle {
+    in property <EditorData> data;
+    in property <image> backdrop;
+    in property <bool> has-backdrop;
+    // The low battery banner is over the bottom of the page.
+    in property <bool> low;
+    callback back;
+    callback ok;
+    callback delete;
+    callback press(int, int);
+    callback release;
+    callback day(int);
+    callback once;
+    callback open-volume;
+    callback open-source;
+    property <length> zone-w: root.width - Theme.ed-strip-x - Theme.ed-strip-r;
+    property <length> pill-w: min(Theme.ed-strip-pill-w, (root.zone-w - 6 * Theme.ed-strip-pill-gap) / 7);
+    property <length> down-y: root.low ? Theme.ed-strip-raised-3-y : Theme.ed-strip-down-y;
+    // The rows leave their room to a banner under them.
+    property <bool> raised: root.low || root.data.banner;
+    property <length> row-h: root.raised ? Theme.touch : Theme.row-h;
+    background: Theme.base;
+    clip: true;
+    if root.has-backdrop: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.backdrop;
+        image-fit: fill;
+    }
+    Barrier { }
+    Header {
+        title: root.data.title;
+        left-button: HeaderLeft.back;
+        right-button: HeaderRight.text;
+        right-text: root.data.ok;
+        right-dim: !root.data.ok-enabled;
+        beside-text: root.data.delete;
+        beside-dim: !root.data.delete-enabled;
+        beside-w: Theme.ed-strip-delete-w;
+        left-clicked => {
+            root.back();
+        }
+        right-clicked => {
+            root.ok();
+        }
+        beside-clicked => {
+            root.delete();
+        }
+    }
+    // Two fixed instances: a repeater over a model read from `data` would rebuild them at
+    // every step and drop the touch the held key took.
+    TimeField {
+        x: Theme.ed-strip-col-h-x;
+        height: root.height;
+        digits: root.data.time.hour;
+        editable: root.data.editable;
+        down-y: root.down-y;
+        press(delta) => {
+            root.press(0, delta);
+        }
+        release => {
+            root.release();
+        }
+    }
+    TimeField {
+        x: Theme.ed-strip-col-m-x;
+        height: root.height;
+        digits: Digits.two(root.data.time.minute);
+        editable: root.data.editable;
+        down-y: root.down-y;
+        press(delta) => {
+            root.press(1, delta);
+        }
+        release => {
+            root.release();
+        }
+    }
+    Text {
+        x: Theme.ed-strip-colon-x;
+        y: Theme.ed-strip-colon-y;
+        width: Theme.ed-strip-colon-w;
+        height: Theme.ed-strip-colon-h;
+        text: ":";
+        color: Theme.fg;
+        // "Cantarell Colon" is embedded for the smaller colon of the other forms.
+        font-family: Theme.clock-family;
+        font-size: Theme.fs-ed-strip-colon;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.data.time.suffix != "": Text {
+        x: Theme.ed-strip-half-x;
+        y: Theme.ed-strip-half-y;
+        width: Theme.ed-strip-half-w;
+        height: Theme.ed-strip-half-h;
+        text: root.data.time.suffix;
+        color: Theme.fg;
+        font-family: "Cantarell Label";
+        font-size: Theme.fs-label;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: Theme.ed-strip-x;
+        y: Theme.ed-strip-days-y;
+        width: root.zone-w;
+        height: Theme.lh-body;
+        text: root.data.days-label;
+        color: Theme.fg-dim;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    for day[i] in root.data.days: Tap {
+        x: Theme.ed-strip-x + i * (root.pill-w + Theme.ed-strip-pill-gap);
+        y: Theme.ed-strip-pill-y;
+        width: root.pill-w;
+        height: Theme.touch;
+        border-radius: self.height / 2;
+        background: day.on ? Theme.fg : Theme.card-solid;
+        border-width: day.on ? 0 : Theme.line;
+        border-color: Theme.inset;
+        press-fill: day.on ? Theme.card : Theme.disc;
+        inert: !root.data.editable;
+        opacity: root.data.editable ? 1 : Theme.al-off;
+        clicked => {
+            root.day(i);
+        }
+        Text {
+            text: day.name;
+            color: day.on ? Theme.base : Theme.fg;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        x: Theme.ed-strip-x;
+        y: root.raised ? Theme.ed-strip-raised-1-y : Theme.ed-strip-once-y;
+        width: root.zone-w;
+        height: root.row-h;
+        opacity: root.data.editable ? 1 : Theme.al-off;
+        MenuRow {
+            height: parent.height;
+            label-x: Theme.gap;
+            label-w: self.width - self.label-x - Theme.set-sw-r - Theme.sw-tap-w;
+            label: root.data.once;
+            strong: true;
+            chevron: false;
+            inert: !root.data.editable;
+            clicked => {
+                root.once();
+            }
+        }
+        Switch {
+            x: parent.width - Theme.set-sw-r - self.width;
+            on: root.data.once-on;
+            inert: !root.data.editable;
+            clicked => {
+                root.once();
+            }
+        }
+    }
+    MenuRow {
+        x: Theme.ed-strip-x;
+        y: root.raised ? Theme.ed-strip-raised-2-y : Theme.ed-strip-src-y;
+        width: root.zone-w;
+        height: root.row-h;
+        label: root.data.source;
+        strong: true;
+        sub: root.data.source-sub;
+        inert: !root.data.editable;
+        opacity: root.data.editable ? 1 : Theme.al-off;
+        clicked => {
+            root.open-source();
+        }
+        RadioIcon { }
+    }
+    // Between both banners no room is left for this row: that of the editor goes in its place.
+    if !(root.low && root.data.banner): MenuRow {
+        x: Theme.ed-strip-x;
+        y: root.raised ? Theme.ed-strip-raised-3-y : Theme.ed-strip-vol-y;
+        width: root.zone-w;
+        height: root.row-h;
+        label: root.data.alarm-volume;
+        strong: true;
+        sub: root.data.volume-sub;
+        inert: !root.data.editable;
+        opacity: root.data.editable ? 1 : Theme.al-off;
+        clicked => {
+            root.open-volume();
+        }
+        NoteIcon { }
+    }
+    if root.data.banner: Banner {
+        x: Theme.ed-strip-x;
+        y: root.low ? Theme.ed-strip-raised-3-y : Theme.ed-strip-banner-y;
+        width: root.zone-w;
+        height: Theme.ck-banner-h;
+        icon-y: Theme.ck-banner-icon-top;
+        text-y: Theme.ck-banner-text-top;
+        text-h: Theme.ck-banner-text-h;
+        title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
+    }
+}

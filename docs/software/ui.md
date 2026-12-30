@@ -250,8 +250,14 @@ strip form is then cut at the bottom.
   sizes of the 480 px square. At another height a text takes the nearest embedded size below, as in
   the wide form.
 
-The pages with a strip form: the Clock by day and at night, and the menu, which covers any page.
-The off view, its passage to the Clock and the ringing screen have none.
+The pages with a strip form: the Clock by day and at night, Now playing with the queue beside it,
+Browse (its root, its lists and its search results), Pick a source, the queue and the alarms.
+Over any page: the menu, the ringing screen, the off view and its passage to and from the Clock, the
+sheets (menu of an item, queue menu, choices, playback modes), the dialogs and the questions on a
+page of their own, the keyboard and the alarm editor.
+
+Still in the square, cut at the bottom: the covers grid of Browse, an opened album, the Settings and
+all their pages, the volume of the alarms and the question that forgets a Wi-Fi network included.
 
 **Giving a page its strip form**:
 
@@ -296,6 +302,108 @@ the room.
 
 **The menu**. Six tiles in one row, the page it covers highlighted. The words, the states and the
 order of the knob are those of the square.
+
+**Now playing**. The cover, the column of the track and, from there to the right edge, the queue. The
+pane is `queue_pane.slint`; it exists only on the strip. What the SPEC leaves open:
+
+- the pane shows the queue of the Queue page: while `queue-beside` is true, `queue_screen.rs` reads,
+  marks and refuses on Now playing as it does on the Queue page. A tap plays a row; the item menu, the
+  removal and the move of a row stay on the Queue page;
+- the pane opens on the current track, then follows it, which the list of the Queue page does not do.
+  When the track changes, the mark moves and the list:
+  - stays if the whole row of the new track is in view. What the banner of the low battery hides is
+    out of view, and the list starts under the banner of the network;
+  - else, if the row of the track before was at least partly in view, puts the new row first, as when
+    the pane opens and without an animation;
+  - else stays: a finger took it elsewhere;
+  - never moves under a finger or during a glide. The next change then follows, also when the last row
+    the list followed is the one still in view;
+- the keys, the waveform and the texts keep their size at every width: the pane takes the difference;
+- when the page has nothing to show for want of a server, its message is centred on the whole width
+  and the pane is not there;
+- the banner of a lost network or server lies over the top of the cover; the texts and the list start
+  under it;
+- the banner of the low battery raises the transport and the pill by 68 units, and the texts and the
+  waveform close up above them. The list gains 88 units at the end of its scroll;
+- the notices and the banner of a refused reading or row stand over the pane, never over the
+  transport. On the narrowest strip they start left of it, where their words fit.
+
+**The sheets**: `sheet_strip.slint` and `modes_strip.slint`. What the SPEC leaves open:
+
+- a sheet is as high as its rows ask, 512 at most as drawn, and stands on the bottom edge. Past that
+  height the rows scroll under the keys, which stay, and the scroll bar shows it;
+- a sheet without keys, such as the queue menu, has its rows right under its title;
+- the playback modes take one row each, the words at the left and the three keys beside them, all
+  in sight. Their toast lies above the sheet; every other toast keeps the place of the page;
+- the veil covers the whole window, and a touch on it closes the sheet as in the square.
+
+**The questions**: `confirm_strip.slint`. A dialog and a question on a page of its own have the same
+box and the same keys. The dialog dims the page; the other hides it in its own colour, draws no box
+and may have a title on two lines, which grows upwards. The banner of a refusal is under the box.
+
+A sheet or a question stays open when the window changes shape; a list that had scrolled starts at its
+top again. The question that forgets a Wi-Fi network belongs to the network page, not to these.
+
+**The keyboard**. The field and the primary key in the header, four rows of keys, then the last
+searches. The places of the keys are the `strip` of each `KeySpot` in `keyboard/keys.rs`, in the
+twenty half columns of the wide form. What the SPEC leaves open:
+
+- the primary key keeps its place in the header for every use and every page of keys, the numeric
+  pad included; the space takes the end of the last row, and Delete is two rows high on the pad;
+- the error stands at the left under the keys, on one line, in the place of the last searches. While
+  the text is being sent only the primary key changes, as in the square;
+- the last searches are the words alone, without their day. The name of a player has no note;
+- the popup of a key of the first two rows starts under the header, over its own key;
+- no banner is shown while the keyboard is open, as on every other screen.
+
+**The alarm editor**. `editor_strip.slint`, an element apart from the square and wide form: `app.slint`
+draws one or the other, and releases the held key when the shape changes, because the element that
+held it goes away without hearing the finger lift. The hours and the minutes in two columns at the
+left, everything else at the right; nothing scrolls. What the SPEC leaves open:
+
+- "AM"/"PM" keep one place under the colon, right after the hour, and the digits do not move between
+  12 h and 24 h;
+- when a banner shows, that of the editor or the low battery one, the three rows are 88 high and
+  closer, so that they end above it. With the low battery one the two down keys rise too, not the
+  digits. With both, the banner of the editor takes the place of the volume row, as in the square;
+- the day pills are 101 wide at 1120×400, where seven of 132 do not fit;
+- "Once" and "Delete alarm" exist only in this form. "Delete alarm" shows for an alarm that exists,
+  is dimmed when the deletion cannot be sent, asks the question of the alarms list, and a deletion
+  that succeeds closes the editor. OK and "Delete alarm" are dimmed while the deletion waits for its
+  answer. "Delete alarm" is also dimmed for an alarm half replaced: the server still holds the old
+  one and its replacement, and deleting one would leave the other to ring;
+- the source row has an icon: the editor receives no cover;
+- at night the editor keeps its day form.
+
+**Lists in two columns**. The rule is `src/columns.rs`, the same for every list read row by row; the
+pages ask it through the global `Columns` of `columns.slint`:
+
+- the first row stands at the left, the second at the right, the third under the first. The last row
+  of an odd list leaves the place at its right empty, where no finger finds anything;
+- the title of a section takes a whole line, and the row after it starts at the left. No page has
+  sections yet: they pass `[]`;
+- a place depends only on the rows before it. A list that grows moves none of those it shows;
+- the scroll counts lines, not rows. A page builds the rows of the lines in sight and turns its
+  scroll into rows for the model, which knows nothing of the columns;
+- when the window takes or leaves the strip form, the first line in sight keeps its first row;
+- `ColumnsMark` is the scroll bar, and needs `page-w`. `ColumnsBanner` is the banner of the network,
+  under the header: the list starts lower. Under the banner of the low battery, 88 units are added
+  at the end of the scroll, so that the last line rises above it.
+
+Settings read column by column: this rule is not theirs.
+
+**Browse and Pick a source**. The key of the search stands in the header of a list, at the left of
+the key that shows covers; the root keeps its search row. Covers in a grid and an opened album have
+no strip form yet.
+
+**The queue**. The two mode keys stand in the header, at the left of its right key: a row of keys above
+the list would leave it three lines. While a track is moved, the hint lies at the bottom, above the
+banner of the low battery when there is one.
+
+**The alarms**. The key that adds an alarm stands in the header, which leaves the list the whole
+height. When it cannot answer, the notice that says why takes its place there. The banner of an
+absent server is one line, its key at the right. A row swiped to the left stops at the edge of its
+column.
 
 ## GPU-less rendering rules
 

@@ -1,4 +1,5 @@
 import { Form } from "form.slint";
+import { Columns, ColumnsBanner, ColumnsMark, RowSpot } from "columns.slint";
 import { Theme } from "theme.slint";
 import { BatteryLook, BatteryMark } from "battery.slint";
 import {
@@ -150,9 +151,12 @@ export component Thumb inherits Rectangle {
 
 // One line keeps the line height of the other rows; two lines are set tighter to fit the row.
 component RowTitle inherits Text {
-    height: self.preferred-height > Theme.lh-body * 1.5 ? self.preferred-height : Theme.lh-body;
+    // Over a second line: on a strip each has its own place.
+    in property <bool> paired;
+    height: root.paired && Theme.strip ? Theme.row-strip-t1-h
+        : self.preferred-height > Theme.lh-body * 1.5 ? self.preferred-height : Theme.lh-body;
     font-weight: 600;
-    wrap: word-wrap;
+    wrap: root.paired && Theme.strip ? no-wrap : word-wrap;
     max-lines: 2;
     line-height-factor: Theme.lhf-row-title;
     overflow: elide;
@@ -160,14 +164,14 @@ component RowTitle inherits Text {
 
 component HomeRow inherits Tap {
     in property <BrowseHome> data;
-    height: Theme.br-home-h;
+    height: Theme.strip ? Theme.row-h : Theme.br-home-h;
     inert: !root.data.enabled;
     opacity: root.data.enabled ? 1 : Theme.chev-opacity;
     Rectangle {
         x: Form.row-ic-x;
-        y: Theme.br-home-ic-y;
-        width: Theme.ic;
-        height: Theme.ic;
+        y: Theme.strip ? (root.height - self.height) / 2 : Theme.br-home-ic-y;
+        width: Form.row-ic;
+        height: Form.row-ic;
         if root.data.icon == BrowseIcon.library: DiscIcon { }
         if root.data.icon == BrowseIcon.radios: RadioIcon { }
         if root.data.icon == BrowseIcon.favorites: StarIcon { }
@@ -176,10 +180,11 @@ component HomeRow inherits Tap {
     }
     Rectangle {
         x: Form.row-lbl-x;
-        y: (root.height - self.height) / 2;
+        y: Theme.strip ? Theme.row-strip-t1-y : (root.height - self.height) / 2;
         width: root.width - self.x - Theme.row-lbl-r;
-        height: title.height + Theme.lh-body;
+        height: title.height + Form.row-t2-h;
         title := RowTitle {
+            paired: true;
             y: 0;
             width: parent.width;
             text: root.data.title;
@@ -189,7 +194,7 @@ component HomeRow inherits Tap {
         Text {
             y: title.height;
             width: parent.width;
-            height: Theme.lh-body;
+            height: Form.row-t2-h;
             text: root.data.subtitle;
             color: Theme.fg-dim;
             font-weight: 300;
@@ -199,7 +204,7 @@ component HomeRow inherits Tap {
     }
     ChevronIcon {
         x: root.width - Form.row-chev-r - Theme.ic-s;
-        y: Theme.br-home-chev-y;
+        y: Theme.strip ? Theme.row-chev-y : Theme.br-home-chev-y;
         width: Theme.ic-s;
         height: Theme.ic-s;
         opacity: Theme.chev-opacity;
@@ -263,11 +268,13 @@ component FoundRow inherits Tap {
     }
     Rectangle {
         x: Theme.sr-text-x;
-        y: (root.height - self.height) / 2;
+        y: Theme.strip && root.data.detail != "" ? Theme.row-strip-t1-y
+            : (root.height - self.height) / 2;
         width: root.width - self.x
             - (root.data.opens ? Form.row-chev-r + Theme.ic-s : Theme.sr-text-r);
-        height: title.height + (root.data.detail == "" ? 0 : Theme.lh-body);
+        height: title.height + (root.data.detail == "" ? 0 : Form.row-t2-h);
         title := RowTitle {
+            paired: root.data.detail != "";
             y: 0;
             width: parent.width;
             text: root.data.title;
@@ -277,7 +284,7 @@ component FoundRow inherits Tap {
         if root.data.detail != "": Text {
             y: title.height;
             width: parent.width;
-            height: Theme.lh-body;
+            height: Form.row-t2-h;
             text: root.data.detail;
             color: Theme.fg-dim;
             font-size: Theme.fs-body;
@@ -300,7 +307,7 @@ component SourceRow inherits MenuRow {
     in property <BrowseHome> data;
     label: root.data.title;
     sub: root.data.subtitle;
-    height: Theme.src-pitch;
+    height: Theme.strip ? Theme.row-h : Theme.src-pitch;
     label-w: root.width - root.label-x
         - (root.data.picked && !root.data.picks ? Theme.src-lbl-r : Theme.row-lbl-r);
     strong: true;
@@ -379,10 +386,11 @@ component ListRow inherits HoldTap {
     }
     if root.data.loaded && root.data.subtitle != "": Rectangle {
         x: Form.br-lbl-x;
-        y: (root.height - self.height) / 2;
+        y: Theme.strip ? Theme.row-strip-t1-y : (root.height - self.height) / 2;
         width: root.lbl-w;
-        height: title.height + Theme.lh-body;
+        height: title.height + Form.row-t2-h;
         title := RowTitle {
+            paired: true;
             y: 0;
             width: parent.width;
             text: root.data.title;
@@ -392,7 +400,7 @@ component ListRow inherits HoldTap {
         Text {
             y: title.height;
             width: parent.width;
-            height: Theme.lh-body;
+            height: Form.row-t2-h;
             text: root.data.subtitle;
             color: Theme.fg-dim;
             font-weight: 300;
@@ -720,8 +728,11 @@ export component BrowsePage inherits Rectangle {
     in property <[SearchRow]> search-rows;
     // Index of `rows[0]`, apart from `data` so a scroll does not set the whole screen.
     in property <int> first;
+    // The low battery banner lies on the bottom of the page.
+    in property <bool> low;
     callback menu;
     callback back;
+    callback search;
     callback toggle;
     callback retry;
     callback open-home(int);
@@ -741,16 +752,31 @@ export component BrowsePage inherits Rectangle {
     // under it only once the server is slow.
     property <bool> spins: root.data.state == BrowseState.loading && !root.data.banner
         && (!root.headed || root.data.slow);
-    property <length> home-pitch: root.data.picker ? Theme.src-pitch : Theme.br-home-pitch;
+    property <length> home-pitch: Theme.strip ? Form.row-pitch : root.data.picker ? Theme.src-pitch : Theme.br-home-pitch;
     // The header stands still at the left, and the rows alone scroll at its right.
     property <bool> beside: root.wide && (root.list-head.shown || root.list-head.unread);
     property <bool> headed: root.list-head.shown || root.beside;
+    // A strip that has nothing beside its list: under the header, down to the bottom edge.
+    property <bool> across: Theme.strip && !root.headed;
+    property <bool> two: root.across && !root.data.grid;
+    property <length> rows-top: !Theme.strip ? Theme.row-top
+        : Columns.top(root.data.banner);
+    property <length> state-top: !Theme.strip ? Theme.br-state-top
+        : Columns.state-top(root.data.banner);
+    pure function spot-of(index: int) -> RowSpot {
+        root.two ? Columns.spot([], index)
+            : { line: floor(index / root.per-line), right: false, whole: false }
+    }
+    pure function line-of(index: int) -> int { root.spot-of(index).line }
+    pure function first-of(line: int) -> int {
+        root.two ? Columns.first-of([], line) : line * root.per-line
+    }
     property <length> list-x: root.beside ? Theme.oh-wide-x : 0;
     property <length> list-w: root.width - root.list-x - (root.beside ? Theme.gap : 0);
     property <length> pitch: !root.data.grid ? Form.row-pitch
         : root.wide ? Theme.br-wide-cell-pitch-y : Theme.br-cell-pitch-y;
     property <length> grid-w: root.beside ? root.list-w : root.width - 2 * Theme.br-cell-x;
-    property <int> per-line: !root.data.grid ? 1 : !root.wide ? 3
+    property <int> per-line: root.two ? 2 : !root.data.grid ? 1 : !root.wide ? 3
         : clamp(floor((root.grid-w + Theme.gap) / (Theme.br-cell + Theme.gap)), 1, Theme.br-wide-columns);
     // The columns of a wide page share what the covers leave.
     property <length> cell-pitch: !root.wide ? Theme.br-cell-pitch : Theme.br-cell
@@ -763,7 +789,7 @@ export component BrowsePage inherits Rectangle {
     // The same room at both ends of the lines, where the margins of the page do not give it.
     property <length> flank: root.data.grid && root.beside ? Theme.press-grow : 0;
     property <length> list-top: root.beside ? Theme.oh-wide-rows-y
-        : root.headed ? Theme.oh-top : Theme.row-top;
+        : root.headed ? Theme.oh-top : root.rows-top;
     // Set, not bound to the scroll: bound, the title would be drawn again at every step.
     property <bool> name-gone;
     property <length> above: -list.viewport-y;
@@ -787,8 +813,8 @@ export component BrowsePage inherits Rectangle {
                 // The same item for as long as its line is the one at the top: other columns and
                 // back again must not move the list by a line.
                 item: root.above < root.lead ? -1
-                    : floor(root.place.item / root.per-line) == line ? root.place.item
-                    : line * root.per-line,
+                    : root.line-of(root.place.item) == line ? root.place.item
+                    : root.first-of(line),
                 part: root.above < root.lead ? root.above / root.lead : max(0, past - line),
                 width: root.width,
                 scale: Theme.scale,
@@ -800,7 +826,7 @@ export component BrowsePage inherits Rectangle {
         list.put(root.fits ? root.place.above
             : root.place.above <= 0 ? 0
             : root.place.item < 0 ? root.place.part * root.lead
-            : root.lead + (floor(root.place.item / root.per-line) + root.place.part) * root.pitch);
+            : root.lead + (root.line-of(root.place.item) + root.place.part) * root.pitch);
         root.place.width = root.width;
         root.place.scale = Theme.scale;
         root.place.grid = root.data.grid;
@@ -817,7 +843,7 @@ export component BrowsePage inherits Rectangle {
         if root.placed == root.data.level {
             root.name-gone = !root.beside && root.above >= top.name-end;
             root.scrolled(
-                floor(max(0, root.above - root.lead) / root.pitch) * root.per-line,
+                root.first-of(floor(max(0, root.above - root.lead) / root.pitch)),
                 (ceil((list.height - root.head) / root.pitch) + 1) * root.per-line);
         }
     }
@@ -834,10 +860,14 @@ export component BrowsePage inherits Rectangle {
     changed pitch => { root.clamp-view(); }
     changed lead => { root.clamp-view(); }
     changed beside => { root.clamp-view(); }
+    changed rows-top => { root.clamp-view(); }
     changed width => { root.clamp-view(); }
     // Room below the last row, so that it scrolls clear of the banner. It goes in the
     // viewport, not the view: the list still runs under the banner.
-    property <length> reserve: root.data.banner ? root.height - Form.ovl-y + Theme.gap : 0;
+    // On a strip the one of the network lies over the list, and that of the battery at its end.
+    property <length> reserve: (root.data.banner && !root.across ? root.height - Form.ovl-y + Theme.gap : 0)
+        + (Theme.strip && root.low ? Theme.cols-strip-low : 0);
+    property <bool> searches: Theme.strip && !root.data.home && !root.data.picker && !root.data.field;
     changed level => { root.put-view(); }
     property <int> level: root.data.level;
 
@@ -845,6 +875,7 @@ export component BrowsePage inherits Rectangle {
         title: root.data.field ? "" : root.headed && !root.name-gone ? root.list-head.kind : root.data.title;
         sub: root.data.current;
         left-button: root.data.home && !root.over ? HeaderLeft.menu : HeaderLeft.back;
+        keys-w: root.searches ? Theme.touch : 0;
         right-button: !root.data.can-toggle ? HeaderRight.none
             : root.data.grid ? HeaderRight.list : HeaderRight.grid;
         left-clicked => {
@@ -856,6 +887,18 @@ export component BrowsePage inherits Rectangle {
         }
         right-clicked => { root.toggle(); }
     }
+    if root.searches: Tap {
+        x: root.width - Theme.hdr-side - self.width - (root.data.can-toggle ? Theme.touch : 0);
+        y: 0;
+        width: Theme.touch;
+        height: Theme.touch;
+        border-radius: self.height / 2;
+        clicked => { root.search(); }
+        SearchIcon {
+            width: Theme.ic;
+            height: Theme.ic;
+        }
+    }
 
     if root.data.field: SearchField {
         x: Theme.sf-x;
@@ -866,30 +909,48 @@ export component BrowsePage inherits Rectangle {
         clicked => { root.open-field(); }
     }
 
-    if root.data.search-rows && root.data.state == BrowseState.ready: PlacedList {
-        y: Theme.row-top;
-        height: root.height - self.y;
-        viewport-height: root.search-rows.length * Form.row-pitch + root.reserve;
-        for r[i] in root.search-rows: FoundRow {
-            y: i * Form.row-pitch;
-            width: root.width;
-            data: r;
-            clicked => { root.open-search(i); }
+    if root.data.search-rows && root.data.state == BrowseState.ready: Rectangle {
+        found := PlacedList {
+            y: root.rows-top;
+            height: root.height - self.y;
+            viewport-height: (root.two ? Columns.lines([], root.search-rows.length)
+                : ceil(root.search-rows.length / root.per-line)) * Form.row-pitch + root.reserve;
+            changed scroll-end => { self.keep-in-view(); }
+            for r[i] in root.search-rows: FoundRow {
+                property <RowSpot> spot: root.spot-of(i);
+                x: root.two ? Columns.x-of(self.spot, root.width) : 0;
+                y: self.spot.line * Form.row-pitch;
+                width: root.two ? Columns.w-of(self.spot, root.width) : root.width;
+                data: r;
+                clicked => { root.open-search(i); }
+            }
+        }
+        if Theme.strip: ColumnsMark {
+            page-w: root.width;
+            page-h: root.height;
+            top: root.rows-top;
+            content: found.viewport-height;
+            above: -found.viewport-y;
         }
     }
 
     // Hidden rather than removed: it keeps its place while a level is open.
-    PlacedList {
-        y: Theme.row-top;
-        height: root.height - Theme.row-top;
+    home := PlacedList {
+        y: root.rows-top;
+        height: root.height - root.rows-top;
         visible: root.data.home && root.data.state == BrowseState.ready;
-        viewport-height: root.data.banner
+        viewport-height: Theme.strip
+            ? Columns.lines([], root.home-rows.length) * root.home-pitch + root.reserve
+            : root.data.banner
             ? root.home-rows.length * root.home-pitch + root.reserve : self.height;
         changed scroll-end => { self.keep-in-view(); }
         for h[i] in root.home-rows: Rectangle {
-            x: root.wide && root.data.picker ? Theme.gap : 0;
-            y: i * root.home-pitch;
-            width: parent.width - 2 * self.x;
+            property <RowSpot> spot: Theme.strip ? Columns.spot([], i)
+                : { line: i, right: false, whole: false };
+            x: Theme.strip ? Columns.x-of(self.spot, root.width)
+                : root.wide && root.data.picker ? Theme.gap : 0;
+            y: self.spot.line * root.home-pitch;
+            width: Theme.strip ? Columns.w-of(self.spot, root.width) : parent.width - 2 * self.x;
             height: root.home-pitch;
             if !root.data.picker: HomeRow {
                 y: 0;
@@ -903,7 +964,7 @@ export component BrowsePage inherits Rectangle {
             }
             if h.picked || (h.picks && h.enabled): RadioMark {
                 x: parent.width - (h.picks ? Theme.sel-r : Theme.src-sel-r) - self.width;
-                y: (Theme.src-pitch - self.height) / 2;
+                y: ((Theme.strip ? Theme.row-h : Theme.src-pitch) - self.height) / 2;
                 on: h.picked;
             }
         }
@@ -916,7 +977,8 @@ export component BrowsePage inherits Rectangle {
         height: root.height - self.y;
         visible: !root.data.home && !root.data.search-rows && (root.data.state == BrowseState.ready || root.list-head.shown);
         viewport-height: root.head + root.lead
-            + ceil(root.data.total / root.per-line) * root.pitch + root.reserve;
+            + (root.two ? Columns.lines([], root.data.total) : ceil(root.data.total / root.per-line))
+                * root.pitch + root.reserve;
         changed viewport-y => {
             root.keep();
             root.report();
@@ -931,10 +993,12 @@ export component BrowsePage inherits Rectangle {
         }
         for r[i] in root.rows: Rectangle {
             property <int> index: root.first + i;
-            x: !root.data.grid ? 0 : (root.beside ? root.flank : Theme.br-cell-x)
+            property <RowSpot> spot: root.spot-of(self.index);
+            x: root.two ? Columns.x-of(self.spot, root.width) : !root.data.grid ? 0 : (root.beside ? root.flank : Theme.br-cell-x)
                 + mod(self.index, root.per-line) * root.cell-pitch;
-            y: root.head + root.lead + floor(self.index / root.per-line) * root.pitch;
-            width: root.data.grid ? Theme.br-cell : list.width;
+            y: root.head + root.lead + self.spot.line * root.pitch;
+            width: root.data.grid ? Theme.br-cell
+                : root.two ? Columns.w-of(self.spot, root.width) : list.width;
             height: root.pitch;
             if !root.data.grid: ListRow {
                 data: r;
@@ -964,6 +1028,14 @@ export component BrowsePage inherits Rectangle {
         background: root.background;
     }
 
+    if root.across && (home.visible || list.visible): ColumnsMark {
+        page-w: root.width;
+        page-h: root.height;
+        top: root.rows-top;
+        content: home.visible ? home.viewport-height : list.viewport-height;
+        above: home.visible ? -home.viewport-y : root.above;
+    }
+
     if root.beside: ListSide {
         x: 0;
         y: 0;
@@ -987,15 +1059,21 @@ export component BrowsePage inherits Rectangle {
         clip: true;
         // The rows below the third leave their place to the spinner. Under a header it takes the
         // place of them all, once the server is slow.
-        for i in root.spins && root.headed ? 0 : root.spins ? 3 : 6: SkeletonRow {
-            y: i * Form.row-pitch;
+        // Two columns hold as many of them on fewer lines.
+        for i in root.spins && root.headed ? 0 : root.two ? (root.spins ? 4 : 10)
+            : root.spins ? 3 : 6: SkeletonRow {
+            property <RowSpot> spot: root.spot-of(i);
+            x: root.two ? Columns.x-of(self.spot, root.width) : 0;
+            y: self.spot.line * Form.row-pitch;
+            width: root.two ? Columns.w-of(self.spot, root.width) : parent.width;
             height: Theme.row-h;
-            step: i;
+            step: self.spot.line;
         }
     }
     if root.spins && !root.still: StatePanel {
         y: root.headed ? root.list-top + root.lead + Theme.oh-empty-gap
-            : root.data.field ? Theme.br-state-top : Theme.pl-loading-top;
+            : root.data.field ? root.state-top
+            : Theme.strip ? Theme.cols-strip-wait-top : Theme.pl-loading-top;
         x: root.list-x;
         width: root.list-w;
         spinner: true;
@@ -1004,7 +1082,7 @@ export component BrowsePage inherits Rectangle {
     }
 
     if root.data.state == BrowseState.empty || root.data.state == BrowseState.error: StatePanel {
-        y: root.headed ? root.list-top + root.lead + Theme.oh-empty-gap : Theme.br-state-top;
+        y: root.headed ? root.list-top + root.lead + Theme.oh-empty-gap : root.state-top;
         x: root.list-x;
         width: root.list-w;
         warn: root.data.state == BrowseState.error;
@@ -1017,7 +1095,12 @@ export component BrowsePage inherits Rectangle {
         act => { root.retry(); }
     }
 
-    if root.data.banner: Banner {
+    if root.data.banner && root.across: ColumnsBanner {
+        page-w: root.width;
+        title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
+    }
+    if root.data.banner && !root.across: Banner {
         x: Theme.gap;
         width: root.width - 2 * Theme.gap;
         y: Form.ovl-y;

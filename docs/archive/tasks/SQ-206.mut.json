@@ -1,0 +1,57 @@
+{
+  "task": "SQ-206",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "recents-under-error",
+      "file": "src/app/crates/melosik-ui/ui/keyboard_strip.slint",
+      "old": "    if root.error == \"\" && root.label != \"\": Rectangle {",
+      "new": "    if root.label != \"\": Rectangle {",
+      "why": "The last searches would be drawn over the error, and a finger on the error would start a search.",
+      "expect": [
+        "a_last_search_is_done_again_from_under_the_keys"
+      ]
+    },
+    {
+      "id": "popup-kept-across-shapes",
+      "file": "src/app/crates/melosik-ui/ui/keyboard.slint",
+      "old": "    changed strip => { root.popping = false; }\n",
+      "new": "",
+      "why": "The popup of a held key would stay at its old place once the window has changed shape.",
+      "expect": [
+        "a_half_typed_text_goes_to_the_strip_and_back"
+      ]
+    },
+    {
+      "id": "french-row-shifted",
+      "file": "src/app/crates/melosik-ui/src/keyboard/keys.rs",
+      "old": "spot(1, place.at & !1, 2)",
+      "new": "spot(1, place.at, 2)",
+      "why": "The row of nine letters would start half a column in and run under the dot.",
+      "expect": [
+        "the_keys_are_where_the_mockup_has_them",
+        "the_keys_of_a_strip_are_side_by_side_in_its_grid"
+      ]
+    },
+    {
+      "id": "keyboard-as-wide-as-its-page",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": "Theme.strip ? root.view-w : root.w-of(root.keyboard-page)",
+      "new": "root.w-of(root.keyboard-page)",
+      "why": "Over a page without a strip form the keyboard would be as narrow as the centred square.",
+      "expect": [
+        "every_key_of_the_strip_answers_up_to_its_corners_and_not_between_two"
+      ]
+    },
+    {
+      "id": "last-key-short",
+      "file": "src/app/crates/melosik-ui/ui/keyboard.slint",
+      "old": "? root.page-w - Theme.kb-strip-x - root.strip-x()",
+      "new": "? root.key.strip-span * root.half - Theme.kb-strip-gap",
+      "why": "Delete and the space would stop before the edge the mockup gives them.",
+      "expect": [
+        "every_key_of_the_strip_answers_up_to_its_corners_and_not_between_two"
+      ]
+    }
+  ]
+}

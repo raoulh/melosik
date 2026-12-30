@@ -10,6 +10,14 @@ use crate::view::WallClock;
 use crate::written::date;
 use melosik_core::{DateFormat, ServerCommand};
 
+mod editor;
+mod keyboard;
+mod lists;
+mod playing;
+mod ringing;
+mod sheet;
+mod together;
+
 const MENU: (f32, f32) = (60.0, 44.0);
 /// The smallest side of a touch key.
 const KEY: f32 = 88.0;

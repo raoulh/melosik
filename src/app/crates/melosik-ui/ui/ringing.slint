@@ -5,6 +5,8 @@ import { AlarmIcon, Barrier, MoonIcon, StopIcon, Tap } from "components.slint";
 export struct RingingData {
     header: string,
     time: WrittenTime,
+    // Shown beside the time of a strip, which alone has the room.
+    date: string,
     snooze: string,
     snooze-detail: string,
     stop: string,

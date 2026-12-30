@@ -5,6 +5,7 @@ pub mod art;
 pub mod browse;
 pub mod browse_screen;
 mod clock_screen;
+pub mod columns;
 mod covers;
 mod delete;
 pub mod editor;
@@ -84,6 +85,7 @@ pub fn new_window() -> Result<AppWindow, slint::PlatformError> {
     let ui = AppWindow::new()?;
     fonts::register();
     power_motion::wire(&ui);
+    columns::wire(&ui);
     Ok(ui)
 }
 
@@ -681,6 +683,13 @@ fn wire_editor(
             true
         });
     });
+    let c = change.clone();
+    ui.on_editor_once(move || {
+        c(&|m| {
+            m.editor_once();
+            true
+        });
+    });
     let held: Rc<RefCell<Option<Held>>> = Rc::default();
     let timer = Rc::new(slint::Timer::default());
     let (c, h, t) = (change.clone(), held.clone(), timer.clone());
@@ -1175,6 +1184,8 @@ pub fn cover_sizes(ui: &AppWindow, width: u32, height: u32) -> CoverSides {
     CoverSides {
         cover: px(if ui.get_wide() {
             theme.get_pl_wide_cover()
+        } else if theme.get_strip() {
+            theme.get_pl_strip_cover()
         } else {
             theme.get_pl_cover()
         }),

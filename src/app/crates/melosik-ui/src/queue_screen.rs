@@ -170,7 +170,9 @@ impl QueueScreen {
         if ui.get_page() != Page::Queue && !self.queue.shown() && self.queue.current() != current {
             self.placed = false;
         }
+        self.reopen(ui);
         self.place();
+        self.lead(ui);
         self.pump(ui);
         self.show(ui);
         false
@@ -192,7 +194,9 @@ impl QueueScreen {
             self.sheet_closed();
             self.queue.server_changed();
             self.watch(ui);
-            if !self.queue.shown() {
+            if self.queue.shown() {
+                self.reopen(ui);
+            } else {
                 self.placed = false;
                 self.place();
             }
@@ -213,7 +217,12 @@ impl QueueScreen {
             // Rows left unread are asked again at each player state.
             Change::None => self.pump(ui),
             Change::Mark if self.queue.shown() || ui.get_page() == Page::Queue => {
-                self.show_rows(ui);
+                if ui.get_queue_beside() {
+                    self.lead(ui);
+                    self.show(ui);
+                } else {
+                    self.show_rows(ui);
+                }
                 self.pump(ui);
             }
             Change::Mark => {
@@ -223,14 +232,35 @@ impl QueueScreen {
                 self.show(ui);
             }
             Change::Reload => {
-                if !self.queue.shown() {
+                if self.queue.shown() {
+                    self.reopen(ui);
+                } else {
                     self.placed = false;
-                    self.place();
                 }
+                self.place();
                 self.covers.clear();
+                self.lead(ui);
                 self.pump(ui);
                 self.show(ui);
             }
+        }
+    }
+
+    /// The queue beside Now playing knows the track that plays, and follows it or not.
+    fn lead(&mut self, ui: &AppWindow) {
+        if ui.get_queue_beside() && self.queue.shown() {
+            self.start = self.queue.current().unwrap_or(self.start);
+        }
+    }
+
+    /// Beside the track, a queue that lost the rows in view, or its track among them, opens on
+    /// its new track: the list alone would stop at its last rows.
+    fn reopen(&mut self, ui: &AppWindow) {
+        let (total, (first, count)) = (self.queue.total(), self.visible);
+        let lost =
+            (first..first.saturating_add(count)).contains(&self.start) && self.start >= total;
+        if ui.get_queue_beside() && (first >= total || lost) {
+            self.placed = false;
         }
     }
 
@@ -257,12 +287,13 @@ impl QueueScreen {
     }
 
     /// The page now on screen. Now Playing reads the rows Queue opens on, Queue the others,
-    /// any other page drops the rows and their covers.
+    /// any other page drops the rows and their covers. Now Playing with the queue beside it is
+    /// the Queue page for all this.
     pub fn page_shown(&mut self, ui: &AppWindow, page: Page) {
         match page {
-            Page::Queue => {
+            _ if page == Page::Queue || (page == Page::NowPlaying && ui.get_queue_beside()) => {
                 // A row can be tapped, and the list scrolled, while the page slides in.
-                if self.queue.away() {
+                if self.queue.away() || page == Page::NowPlaying {
                     self.failed = None;
                 }
                 if !self.queue.shown() {
@@ -296,6 +327,8 @@ impl QueueScreen {
         }
         self.covers.enter();
         self.place();
+        // Rows removed or moved on the Queue page gave the track another place.
+        self.lead(ui);
         self.pump(ui);
         self.show(ui);
     }
@@ -670,12 +703,18 @@ impl QueueScreen {
     }
 
     fn swiped(&mut self, ui: &AppWindow, index: i32, dx: f32, dy: f32) {
-        self.swipe_by(ui, |s| s.moved(usize::try_from(index).unwrap_or(0), dx, dy));
+        // -1: the empty place at the end of a list in two columns.
+        let Ok(row) = usize::try_from(index) else {
+            return;
+        };
+        self.swipe_by(ui, |s| s.moved(row, dx, dy));
     }
 
     /// Whether a tap on the row is one, and not the end of a swipe or what puts one back.
     fn tapped(&mut self, ui: &AppWindow, index: i32, dx: f32, dy: f32) -> bool {
-        let row = usize::try_from(index).unwrap_or(0);
+        let Ok(row) = usize::try_from(index) else {
+            return false;
+        };
         if matches!(self.holder, Holder::Move { .. }) {
             return RowSwipe::default().tapped(row, dx, dy);
         }
@@ -752,7 +791,8 @@ impl QueueScreen {
         let first = u32::try_from(first).unwrap_or(0);
         let count = u32::try_from(count).unwrap_or(0);
         // A list dropped with its page may still report.
-        if (first, count) == self.visible || ui.get_page() != Page::Queue {
+        let listed = ui.get_page() == Page::Queue || ui.get_queue_beside();
+        if (first, count) == self.visible || !listed {
             return;
         }
         self.visible = (first, count);
@@ -1033,6 +1073,17 @@ pub fn wire_queue(ui: &AppWindow, mut screen: QueueScreen) -> Rc<RefCell<QueueSc
     ui.on_queue_play(move |i| w(&|s, ui| s.play(ui, i)));
     let w = with.clone();
     ui.on_queue_retry(move || w(&|s, ui| s.retry(ui)));
+    let w = with.clone();
+    ui.on_queue_beside_changed(move || {
+        w(&|s, ui| {
+            // A change of page says it by itself, before this deferred call: once more would
+            // take away a failure told since.
+            let page = ui.get_page() == Page::NowPlaying && !moving(ui);
+            if page && ui.get_queue_beside() != s.queue.shown() {
+                s.page_shown(ui, Page::NowPlaying);
+            }
+        });
+    });
     let w = with.clone();
     ui.on_queue_swiped(move |i, dx, dy| w(&|s, ui| s.swiped(ui, i, dx, dy)));
     let w = with.clone();

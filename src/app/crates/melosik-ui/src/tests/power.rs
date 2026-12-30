@@ -14,7 +14,8 @@ use slint::Rgb8Pixel;
 
 const AT: Duration = Duration::from_secs(1);
 /// Each way with its length in milliseconds.
-const WAYS: [(AmbientView, u64); 2] = [(AmbientView::DayClock, 400), (AmbientView::OffDay, 250)];
+pub(super) const WAYS: [(AmbientView, u64); 2] =
+    [(AmbientView::DayClock, 400), (AmbientView::OffDay, 250)];
 const MENU: (f32, f32) = (60.0, 44.0);
 /// The alarm card and the key of the playing card.
 const CARDS: [(f32, f32); 2] = [(180.0, 500.0), (640.0, 560.0)];
@@ -52,17 +53,17 @@ fn rings_at(hour: u8) -> UiUpdate {
 }
 
 /// The view a way leaves.
-fn other(view: AmbientView) -> AmbientView {
+pub(super) fn other(view: AmbientView) -> AmbientView {
     match view {
         AmbientView::DayClock => AmbientView::OffDay,
         _ => AmbientView::DayClock,
     }
 }
 
-struct Stage {
-    ui: AppWindow,
+pub(super) struct Stage {
+    pub(super) ui: AppWindow,
     model: Rc<RefCell<Model>>,
-    sink: Rc<Sink>,
+    pub(super) sink: Rc<Sink>,
     wall: WallClock,
     screen: Partial,
 }
@@ -93,10 +94,25 @@ impl Stage {
         view: AmbientView,
         more: &[UiUpdate],
         art: Option<scenes::Art>,
+        size: (u32, u32),
+    ) -> Self {
+        Self::shaped(view, more, art, size, false)
+    }
+
+    pub(super) fn on_strip(view: AmbientView, more: &[UiUpdate], size: (u32, u32)) -> Self {
+        Self::shaped(view, more, None, size, true)
+    }
+
+    fn shaped(
+        view: AmbientView,
+        more: &[UiUpdate],
+        art: Option<scenes::Art>,
         (width, height): (u32, u32),
+        strip: bool,
     ) -> Self {
         let ui = offscreen_window().unwrap();
         let mut scene = scene_named("clock-day");
+        scene.strip = strip;
         scene.art = art;
         scene.model = Model::new(crate::text::Lang::En, "lms");
         scene.model.set_has_cover(art.is_some());
@@ -122,7 +138,7 @@ impl Stage {
         stage
     }
 
-    fn tell(&mut self, updates: &[UiUpdate]) {
+    pub(super) fn tell(&mut self, updates: &[UiUpdate]) {
         for update in updates {
             self.model.borrow_mut().apply(update, AT);
         }
@@ -133,31 +149,31 @@ impl Stage {
         self.later(0);
     }
 
-    fn turn(&mut self, view: AmbientView) {
+    pub(super) fn turn(&mut self, view: AmbientView) {
         self.tell(&[UiUpdate::Ambient(view)]);
     }
 
-    fn later(&mut self, by: u64) -> Option<Area> {
+    pub(super) fn later(&mut self, by: u64) -> Option<Area> {
         self.screen.frame(ms(by))
     }
 
-    fn touch(&mut self, (x, y): (f32, f32)) {
+    pub(super) fn touch(&mut self, (x, y): (f32, f32)) {
         tap(&self.ui, x, y);
         self.later(0);
     }
 
-    fn pixels(&self) -> Vec<Rgb8Pixel> {
+    pub(super) fn pixels(&self) -> Vec<Rgb8Pixel> {
         self.screen.pixels.clone()
     }
 
     /// The pixels of the view once at rest, all drawn again.
-    fn rest(&self) -> Vec<Rgb8Pixel> {
+    pub(super) fn rest(&self) -> Vec<Rgb8Pixel> {
         self.screen.settled()
     }
 }
 
 /// The first pixel wider apart than `by`, to tell where two pictures differ.
-fn apart(a: &[Rgb8Pixel], b: &[Rgb8Pixel], by: u8, width: u32) -> String {
+pub(super) fn apart(a: &[Rgb8Pixel], b: &[Rgb8Pixel], by: u8, width: u32) -> String {
     let found = (0..a.len()).find(|i| gap(&a[*i..=*i], &b[*i..=*i]) > by);
     found.map_or_else(String::new, |i| {
         let (x, y) = (i % width as usize, i / width as usize);
@@ -177,8 +193,12 @@ fn gap(a: &[Rgb8Pixel], b: &[Rgb8Pixel]) -> u8 {
 /// Both ways leave the very pixels of the view at rest, and are on those of the other one when
 /// they end.
 fn ends_on_the_views(name: &str, more: &[UiUpdate], art: Option<scenes::Art>, size: (u32, u32)) {
+    ends_as_opened(name, size, |view| Stage::sized(view, more, art, size));
+}
+
+pub(super) fn ends_as_opened(name: &str, size: (u32, u32), open: impl Fn(AmbientView) -> Stage) {
     for (view, len) in WAYS {
-        let mut stage = Stage::sized(other(view), more, art, size);
+        let mut stage = open(other(view));
         // The movement has no background but the plain one.
         let backdrop = stage.ui.get_has_backdrop();
         stage.ui.set_has_backdrop(false);
@@ -192,7 +212,10 @@ fn ends_on_the_views(name: &str, more: &[UiUpdate], art: Option<scenes::Art>, si
             "",
             "{name} {view:?}: start"
         );
-        stage.later(len - 1);
+        // In two steps: one jump from the first frame redraws rectangles that overlap, and the
+        // renderer blends an icon twice where they do.
+        stage.later(len - 2);
+        stage.later(1);
         assert!(stage.ui.get_power_moves(), "{name} {view:?}");
         let last = stage.pixels();
         stage.later(1);
@@ -202,7 +225,7 @@ fn ends_on_the_views(name: &str, more: &[UiUpdate], art: Option<scenes::Art>, si
         let rest = stage.rest();
         assert_eq!(apart(&last, &rest, 4, size.0), "", "{name} {view:?}: end");
         // The view opened by itself, without any movement before.
-        let alone = Stage::sized(view, more, art, size);
+        let alone = open(view);
         alone.ui.set_has_backdrop(false);
         assert_eq!(
             apart(&rest, &alone.rest(), 0, size.0),

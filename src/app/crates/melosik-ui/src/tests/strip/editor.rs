@@ -4,8 +4,12 @@
 use super::super::wide::rings;
 use super::*;
 use crate::browse_screen::{BrowseScreen, wire_picker};
+use crate::scenes::settings::posted;
 use crate::text::Lang;
-use melosik_core::{BatteryState, BatteryView, LmsAction, LmsAnswer, LmsReply, LmsRequest};
+use melosik_core::{
+    AmbientView, BatteryState, BatteryView, Language, LmsAction, LmsAnswer, LmsFailure, LmsReply,
+    LmsRequest, NightNow, NightSource, NightTheme, SettingsView,
+};
 
 const BACK: [f32; 4] = [16.0, 0.0, KEY, KEY];
 /// The keys that step the time, and the minutes a day they move it by.
@@ -98,13 +102,17 @@ fn told(screen: &Screen, name: &str, update: &UiUpdate) {
 }
 
 fn done(screen: &Screen) -> UiUpdate {
+    answer(screen, Ok(LmsReply::Done))
+}
+
+fn answer(screen: &Screen, result: Result<LmsReply, LmsFailure>) -> UiUpdate {
     let sent = screen.sink.sent.borrow();
     let [UiCommand::Lms(LmsRequest { ticket, .. })] = sent.as_slice() else {
         panic!("{sent:?}");
     };
     UiUpdate::Answer(LmsAnswer {
         ticket: *ticket,
-        result: Ok(LmsReply::Done),
+        result,
     })
 }
 
@@ -284,6 +292,70 @@ fn the_strip_editor_offers_no_deletion_it_cannot_send() {
             screen.tap(middle(delete(size)));
             assert_eq!(state(&screen), before, "{name} {size:?}");
         }
+    }
+}
+
+#[test]
+fn an_alarm_gone_from_the_list_is_not_deleted_from_its_strip_editor() {
+    for size in STRIP_SIZES {
+        let screen = Screen::named("strip-editor", size);
+        let mut others = scenes::alarm_list("FIP", "FIP");
+        for alarm in &mut others {
+            alarm.id.push('0');
+        }
+        told(&screen, "strip-editor", &UiUpdate::Alarms(others));
+        let before = state(&screen);
+        assert!(before.open, "{size:?}");
+        screen.tap(middle(delete(size)));
+        assert_eq!(state(&screen), before, "{size:?}");
+    }
+}
+
+#[test]
+fn a_refused_deletion_leaves_the_strip_editor_open() {
+    for size in STRIP_SIZES {
+        let screen = Screen::named("strip-editor", size);
+        let shown = screen.rest();
+        screen.tap(middle(delete(size)));
+        screen.ui.invoke_confirm_ok();
+        let refused = answer(&screen, Err(LmsFailure::Failed("no".into())));
+        told(&screen, "strip-editor", &refused);
+        let after = state(&screen);
+        assert!(after.open && after.asked, "{size:?}");
+        assert!(screen.ui.get_confirm().banner, "{size:?}");
+        screen.ui.invoke_confirm_cancel();
+        assert!(screen.rest() == shown, "{size:?}");
+        screen.tap(middle(delete(size)));
+        assert!(state(&screen).asked, "{size:?}: it works again");
+    }
+}
+
+#[test]
+fn the_strip_editor_keeps_its_day_form_at_night() {
+    for size in STRIP_SIZES {
+        let at = |night| {
+            let mut scene = scene_named("strip-editor");
+            let settings = SettingsView {
+                night_theme: if night {
+                    NightTheme::Red
+                } else {
+                    NightTheme::Amber
+                },
+                ..posted(Language::English)
+            };
+            let said_by = NightSource::Hours;
+            for update in [
+                UiUpdate::Settings(settings),
+                UiUpdate::Night(NightNow { night, said_by }),
+                UiUpdate::Ambient(AmbientView::DayClock),
+            ] {
+                scene.model.apply(&update, scene.at);
+            }
+            let screen = Screen::on(scene, size);
+            assert!(state(&screen).open, "{size:?}");
+            screen.rest()
+        };
+        assert!(at(true) == at(false), "{size:?}");
     }
 }
 

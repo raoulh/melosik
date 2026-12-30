@@ -207,6 +207,24 @@ fn an_alarm_takes_the_whole_strip_at_once_whatever_is_open() {
             assert!(shot == expected, "{page:?}: during its slide");
         }
     }
+    for name in [
+        "strip-sheet-album",
+        "strip-sheet-queue",
+        "strip-question-clear",
+        "strip-question-delete",
+        "strip-keyboard-name",
+        "strip-keyboard-password-shift",
+        "strip-search-keyboard",
+        "strip-editor",
+    ] {
+        let screen = Screen::named(name, size);
+        if name == "strip-editor" {
+            screen.tap((canvas(size) - 336.0, KEY / 2.0));
+            assert!(screen.ui.get_confirm().open);
+        }
+        let shot = ring_over(&screen, &mut plain_clock());
+        assert!(shot == expected, "{name}");
+    }
 }
 
 #[test]

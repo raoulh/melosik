@@ -823,10 +823,9 @@ fn lengthen(scene: &mut Scene) {
                 .collect();
             scene.model.apply(&UiUpdate::Alarms(alarms), scene.at);
         }
-        "strip-opened-album-low" | "strip-opened-playlist-grid-low" => {
-            low_battery(scene);
-        }
-        "strip-opened-album-low-network-fr" => {
+        "strip-opened-album-low"
+        | "strip-opened-playlist-grid-low"
+        | "strip-opened-album-low-network-fr" => {
             low_battery(scene);
         }
         "strip-opened-album-menus" => {

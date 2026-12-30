@@ -858,7 +858,7 @@ pub(super) fn all(from: &[Scene]) -> Vec<Scene> {
         .filter_map(|(name, source)| {
             let mut scene = over(from, source, name)?;
             scene.strip = true;
-            // Their own page may have no strip form: they are drawn over one that has.
+            // Over the Clock: the scenes they come from show them over their own page.
             if name.starts_with("strip-sheet-") || name.starts_with("strip-question-") {
                 scene.page = Page::Clock;
                 scene.menu = name.ends_with("-over-menu");

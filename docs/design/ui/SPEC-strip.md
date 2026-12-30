@@ -10,8 +10,8 @@ The drawing is [round-20.html](round-20.html), variant A: zones side by side. A 
 
 ## 1. When it applies and the canvas
 
-- The layout applies to a width to height ratio from 2.8 to 3.6 (the 1280×400 panel is 3.2):
-  only 1280×400 is drawn, and beyond that range the flexible zone has not been seen. A screen
+- A screen with a width to height ratio from 2.8 to 3.6 gets this layout by itself, on every page
+  (the 1280×400 panel is 3.2): only 1280×400 is drawn, and beyond that range the flexible zone has not been seen. A screen
   outside it and outside the wide and square ranges keeps the square of SPEC.md, centred.
   Portrait screens are not covered.
 - The canvas is **1901 × 594 units**. One unit is 0.1 mm on the reference panel, a 7.84"
@@ -27,9 +27,9 @@ The drawing is [round-20.html](round-20.html), variant A: zones side by side. A 
 - Limit: on a panel of another physical size the keys change size with it, so a smaller one
   gets keys under 8.8 mm. `scale_for`
   ([scale.rs](../../../src/app/crates/melosik-ui/src/scale.rs)) already derives a scale from the
-  diagonal the config gives, but for the square canvas only: it is relative to 720 units and
-  capped so that the square fits the short side. With a canvas of fixed height the diagonal
-  cannot enlarge the keys without cutting the zones.
+  diagonal the config gives, but for the square and the wide canvas only. With a canvas of fixed
+  height the diagonal cannot enlarge the keys without cutting the zones: on a strip it changes
+  nothing, nor does a scale forced in the config.
 
 All positions below are in units on the 1901 × 594 canvas, as `x, y` of the top left corner
 and `width × height`. `W` is the canvas width.
@@ -290,10 +290,10 @@ pages), banners, toast, volume banner, battery.
 
 ## Order of the code
 
-Each task is delivered alone, but a screen shows the strip only once every page has its form. A
-window has one scale factor: a page in its square needs 720 units of height, and the strip canvas
-has 594, so an adapted page and one that is not cannot share a window. Until then a strip screen
-keeps the centred square on every page.
+Every page has its form, and a strip screen shows it. The pages were drawn one after the other and the
+form chosen for a screen after the last one. A window has one scale factor: a page in its square
+needs 720 units of height, and the strip canvas has 594, so an adapted page and one that is not
+cannot share a window.
 
 | Task | Pages | Size | Depends on |
 |---|---|---|---|

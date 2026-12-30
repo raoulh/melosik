@@ -232,7 +232,7 @@ fn a_ringing_alarm_ends_the_passage_of_the_strip() {
     let size = (1280, 400);
     for (view, len) in WAYS {
         for at in [0, len / 2] {
-            let mut stage = Stage::on_strip(other(view), &[], size);
+            let mut stage = Stage::sized(other(view), &[], None, size);
             stage.turn(view);
             stage.later(at);
             assert!(stage.ui.get_powering(), "{view:?} at {at}");
@@ -265,7 +265,7 @@ fn a_touch_during_the_passage_of_the_strip_only_skips_to_its_end() {
                 (len - 1, (wide - 400.0, 360.0)),
             ] {
                 let what = format!("{view:?} {size:?} at {at}");
-                let mut stage = Stage::on_strip(other(view), &[], size);
+                let mut stage = Stage::sized(other(view), &[], None, size);
                 stage.turn(view);
                 stage.later(at);
                 assert!(stage.ui.get_powering(), "{what}");
@@ -292,7 +292,7 @@ fn battery(view: BatteryView) -> UiUpdate {
 #[test]
 fn the_passage_starts_and_ends_on_the_views_of_the_strip() {
     for size in STRIP_SIZES {
-        let open = |view| Stage::on_strip(view, &[], size);
+        let open = |view| Stage::sized(view, &[], None, size);
         ends_as_opened(&format!("{size:?}"), size, open);
     }
 }
@@ -314,7 +314,7 @@ fn the_passage_of_the_strip_ends_on_the_views_whatever_they_show() {
             vec![UiUpdate::NextAlarm(None), UiUpdate::NowPlaying(nothing)],
         ),
     ] {
-        ends_as_opened(name, size, |view| Stage::on_strip(view, &more, size));
+        ends_as_opened(name, size, |view| Stage::sized(view, &more, None, size));
     }
 }
 
@@ -322,14 +322,14 @@ fn the_passage_of_the_strip_ends_on_the_views_whatever_they_show() {
 #[test]
 fn the_date_passes_over_no_word_of_the_battery_on_a_strip() {
     let size = (1280, 400);
-    let ground = Stage::on_strip(AmbientView::OffDay, &[], size).pixels()[0];
+    let ground = Stage::sized(AmbientView::OffDay, &[], None, size).pixels()[0];
     for (name, view) in [
         ("on battery", on_battery(60)),
         ("silent", SILENT),
         ("low", LOW),
     ] {
-        let mut with = Stage::on_strip(AmbientView::DayClock, &[battery(view)], size);
-        let mut without = Stage::on_strip(AmbientView::DayClock, &[], size);
+        let mut with = Stage::sized(AmbientView::DayClock, &[battery(view)], None, size);
+        let mut without = Stage::sized(AmbientView::DayClock, &[], None, size);
         for stage in [&mut with, &mut without] {
             stage.turn(AmbientView::OffDay);
         }
@@ -356,7 +356,7 @@ fn the_time_of_a_snooze_goes_where_the_strip_clock_has_it() {
         hour: 6,
         minute: 50,
     }));
-    let mut stage = Stage::on_strip(AmbientView::OffDay, &[snoozed], size);
+    let mut stage = Stage::sized(AmbientView::OffDay, &[snoozed], None, size);
     let before = stage.rest();
     stage.later(0);
     stage.turn(AmbientView::DayClock);

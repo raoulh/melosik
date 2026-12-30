@@ -201,7 +201,7 @@ fn a_long_title_stays_in_the_banner_at_every_size() {
         let bare = scene_named(name);
         let mut long = scene_named(name);
         long.model.apply(&error(&"Larghetto ".repeat(20)), long.at);
-        for (width, height) in SIZES.into_iter().chain(scenes::WIDE_SIZES) {
+        for (width, height) in squares_and_wide() {
             show_scene(&ui, &bare, width, height).unwrap();
             let before = render_capture(&ui, width, height).unwrap().pixels;
             show_scene(&ui, &long, width, height).unwrap();

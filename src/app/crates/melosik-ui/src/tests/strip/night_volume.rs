@@ -87,12 +87,8 @@ fn told(screen: &Screen, name: &str, update: &UiUpdate) {
     screen.rest();
 }
 
-fn turn(screen: &Screen, size: (u32, u32), strip: bool) -> Vec<Rgb8Pixel> {
-    if strip {
-        assert!(set_strip(&screen.ui, info(size)));
-    } else {
-        set_screen(&screen.ui, info(size), None);
-    }
+fn turn(screen: &Screen, size: (u32, u32)) -> Vec<Rgb8Pixel> {
+    set_screen(&screen.ui, info(size), None);
     let by = Duration::from_millis(50);
     render::render_after(&screen.ui, size.0, size.1, by)
         .unwrap()
@@ -660,14 +656,14 @@ fn the_volume_and_the_theme_go_from_the_strip_to_another_shape_and_back() {
             let key = at(&screen, middle(keys(strip, KEYS)[1]));
             press(&screen.ui, key);
             held_for(700);
-            turn(&screen, other, false);
+            turn(&screen, other);
             let turned = state(&screen);
             assert_ne!(turned.volume, first.volume, "{name} {other:?}");
             held_for(2000);
             release(&screen.ui, key);
             held_for(1000);
             assert_eq!(state(&screen), turned, "{name} {other:?}: went on");
-            turn(&screen, strip, true);
+            turn(&screen, strip);
             assert_eq!(state(&screen), turned, "{name} {other:?}: back");
             let value = percent(&screen);
             screen.tap(middle(keys(strip, KEYS)[0]));
@@ -676,9 +672,9 @@ fn the_volume_and_the_theme_go_from_the_strip_to_another_shape_and_back() {
         for name in ["strip-theme-white", "strip-preview-red"] {
             let screen = Screen::named(name, strip);
             let (first, shown) = (state(&screen), screen.rest());
-            turn(&screen, other, false);
+            turn(&screen, other);
             assert_eq!(state(&screen), first, "{name} {other:?}");
-            assert!(turn(&screen, strip, true) == shown, "{name} {other:?}");
+            assert!(turn(&screen, strip) == shown, "{name} {other:?}");
             assert_eq!(state(&screen), first, "{name} {other:?}: back");
         }
     }

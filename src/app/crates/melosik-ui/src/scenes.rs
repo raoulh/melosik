@@ -147,8 +147,8 @@ impl<K: PartialEq, V> Ready<K, V> {
     }
 }
 
-/// 720 is compared to the mockups; 480 and 1080 must not overflow; on the strip and on a wide
-/// screen every page must at least show whole.
+/// 720 is compared to the mockups; 480 and 1080 must not overflow; the last two are a strip and
+/// a wide screen.
 pub const SIZES: [(u32, u32); 5] = [
     (720, 720),
     (480, 480),
@@ -171,7 +171,7 @@ pub struct Scene {
     pub art: Option<Art>,
     /// The menu screen over the page.
     pub menu: bool,
-    /// Drawn in the strip form, which no screen of that shape is given by itself.
+    /// Drawn at the sizes of a strip only.
     pub strip: bool,
     /// Replaces the title and subtitle of the Now Playing banner, to check longer texts.
     pub now_banner: Option<(&'static str, &'static str)>,

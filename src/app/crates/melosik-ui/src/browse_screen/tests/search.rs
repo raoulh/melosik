@@ -465,7 +465,7 @@ fn the_results_of_a_strip_keep_their_place_under_the_keyboard() {
             height_px: size.1,
             diagonal_mm: None,
         };
-        assert!(crate::set_strip(&rig.ui, info));
+        crate::set_screen(&rig.ui, info, None);
         rig.home();
         rig.ui.invoke_browse_open_home(RADIOS_ROW);
         rig.settle(3, &|_| with_input(0));
@@ -512,7 +512,7 @@ fn a_list_of_a_strip_keeps_its_place_under_the_search_of_its_header() {
             height_px: size.1,
             diagonal_mm: None,
         };
-        assert!(crate::set_strip(&rig.ui, info));
+        crate::set_screen(&rig.ui, info, None);
         rig.home();
         rig.ui.invoke_browse_open_home(RADIOS_ROW);
         rig.settle(3, &|start| numbered(start, 30));

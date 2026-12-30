@@ -292,8 +292,7 @@ export component AppWindow inherits Window {
     out property <length> keyboard-line-w: KeyboardPlace.field-w(root.keyboard-w,
         root.wide, root.keyboard.eye, root.keyboard.search)
         - 2 * KeyboardPlace.field-pad - Theme.kb-caret-w;
-    // The keyboard has a strip form, whatever the page under it has.
-    property <length> keyboard-w: Theme.strip ? root.view-w : root.w-of(root.keyboard-page);
+    property <length> keyboard-w: root.w-of(root.keyboard-page);
     // The last searches, above the keys of a wide screen.
     in property <[SearchRow]> keyboard-recents;
     callback keyboard-recent(int);
@@ -789,8 +788,8 @@ export component AppWindow inherits Window {
             || page == Page.night-theme || page == Page.night-preview
             || page == Page.alarm-volume
     }
-    // The pages that have a strip form. Another one is drawn in the square, cut: its height is
-    // 720 units and a strip has 594.
+    // Every page: one left out would be drawn in its square, cut, whose height is 720 units
+    // when a strip has 594.
     public pure function has-strip(page: Page) -> bool {
         page == Page.clock || page == Page.now-playing || page == Page.browse || page == Page.queue
             || page == Page.alarms || page == Page.alarm-volume || page == Page.night-theme
@@ -801,6 +800,7 @@ export component AppWindow inherits Window {
             || page == Page.zone-cities || page == Page.set-clock || page == Page.network
             || page == Page.server || page == Page.about || page == Page.network-info
             || page == Page.licences || page == Page.licence-text || page == Page.player-name
+            || page == Page.playlist-name || page == Page.search
     }
     // How many bars of the waveform would start in its width.
     out property <float> wave-pitches: playing-page.bar-w / Theme.pl-wave-pitch;

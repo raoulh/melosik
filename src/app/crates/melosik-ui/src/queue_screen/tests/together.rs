@@ -31,7 +31,7 @@ impl Strip {
             height_px: size.1,
             diagonal_mm: None,
         };
-        assert!(crate::set_strip(&rig.ui, info));
+        crate::set_screen(&rig.ui, info, None);
         let strip = Self {
             rig,
             size,

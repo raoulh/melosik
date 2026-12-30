@@ -407,7 +407,7 @@ fn a_last_search_is_done_again_from_under_the_keys() {
         for (rank, words) in past.map(|(words, _)| words).into_iter().enumerate() {
             for at in corners(chip(rank)) {
                 let (ui, model, _sink) = alarms_at(size, "settings");
-                assert!(set_strip(&ui, info(size)));
+                set_screen(&ui, info(size), None);
                 let sent = Rc::new(RefCell::new(Vec::new()));
                 let log = sent.clone();
                 ui.on_search_sent(move |words| log.borrow_mut().push(words.to_string()));
@@ -566,12 +566,8 @@ fn nothing_under_the_keyboard_of_a_strip_takes_a_touch() {
     }
 }
 
-/// Gives the window another shape, drawn as a strip or not.
-fn reshape(ui: &AppWindow, model: &RefCell<Model>, size: (u32, u32), strip: bool) {
+fn reshape(ui: &AppWindow, model: &RefCell<Model>, size: (u32, u32)) {
     set_screen(ui, info(size), None);
-    if strip {
-        assert!(set_strip(ui, info(size)));
-    }
     ui.window()
         .set_size(slint::PhysicalSize::new(size.0, size.1));
     apply_nothing(ui, model);
@@ -587,7 +583,7 @@ fn the_same_text_is_typed_on_a_strip() {
             let (ui, model, _sink) = keyboard_in(scene, (720, 720));
             clear(&ui, &model);
             let size = STRIP_SIZES[0];
-            reshape(&ui, &model, size, true);
+            reshape(&ui, &model, size);
             if page != KeyPage::Letters {
                 hit(&ui, &model, Key::Page(KeyPage::Digits), size);
             }
@@ -624,13 +620,13 @@ fn the_same_text_is_typed_on_a_strip() {
 #[test]
 fn a_half_typed_text_goes_to_the_strip_and_back() {
     const LETTER: Key = Key::Char('i');
-    let mut before = ((720, 720), false);
-    let (ui, model, _sink) = opened(before.0);
+    let mut before = (720, 720);
+    let (ui, model, _sink) = opened(before);
     clear(&ui, &model);
     let mut typed = "m".repeat(36);
     type_in(&ui, &model, &typed);
-    let on = |key, (size, strip)| {
-        if strip {
+    let on = |key, size| {
+        if STRIP_SIZES.contains(&size) {
             on_key(&model, key, size)
         } else {
             key_at(&ui, &model, key, size)
@@ -638,25 +634,25 @@ fn a_half_typed_text_goes_to_the_strip_and_back() {
     };
     // The third keeps the width of the second: only the form tells them apart.
     for (now, lines) in [
-        ((STRIP_SIZES[0], true), 1),
-        (((1280, 720), false), 1),
-        ((STRIP_SIZES[1], true), 2),
-        (((720, 720), false), 2),
-        ((STRIP_SIZES[2], true), 1),
-        ((STRIP_SIZES[0], true), 1),
+        (STRIP_SIZES[0], 1),
+        ((1280, 720), 1),
+        (STRIP_SIZES[1], 2),
+        ((720, 720), 2),
+        (STRIP_SIZES[2], 1),
+        (STRIP_SIZES[0], 1),
     ] {
         let finger = on(LETTER, before);
         press(&ui, finger);
         rest(&ui);
         typed.push('i');
-        reshape(&ui, &model, now.0, now.1);
+        reshape(&ui, &model, now);
         let held = rest(&ui);
         release(&ui, finger);
         render::advance_clock(Duration::ZERO);
         let lifted = later(&ui, Duration::from_millis(200));
         // Up to the lift the key stays white, and its popup is gone.
         let (x, y) = on(LETTER, now);
-        let wide = now.0.0 as usize;
+        let wide = now.0 as usize;
         let elsewhere = held.iter().zip(&lifted).enumerate().filter(|(at, (a, b))| {
             let (px, py) = ((at % wide) as f32, (at / wide) as f32);
             a != b && ((px - x).abs() > 75.0 || (py - y).abs() > 60.0)

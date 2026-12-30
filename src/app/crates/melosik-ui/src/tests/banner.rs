@@ -140,7 +140,7 @@ fn over_an_alarm_the_volume_banner_takes_the_colours_of_the_ring_screen() {
 
 #[test]
 fn the_volume_banner_stays_between_the_header_keys_of_the_square_at_every_size() {
-    for (width, height) in SIZES {
+    for (width, height) in squares() {
         let ui = offscreen_window().unwrap();
         show_scene(&ui, &scene_named("now-playing"), width, height).unwrap();
         render_capture(&ui, width, height).unwrap();

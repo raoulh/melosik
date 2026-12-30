@@ -262,14 +262,9 @@ fn the_search_of_the_library_opens_from_the_header_of_a_list() {
 
 pub(super) const SQUARE: (u32, u32) = (720, 720);
 
-/// The window takes another size, on a strip or not.
-pub(super) fn turn(ui: &AppWindow, (width, height): (u32, u32), strip: bool) {
-    if strip {
-        assert!(set_strip(ui, info((width, height))));
-    } else {
-        set_screen(ui, info((width, height)), None);
-        assert!(!ui.get_wide());
-    }
+pub(super) fn turn(ui: &AppWindow, (width, height): (u32, u32)) {
+    set_screen(ui, info((width, height)), None);
+    assert!(!ui.get_wide());
     render_capture(ui, width, height).unwrap();
 }
 
@@ -284,10 +279,10 @@ fn a_window_that_becomes_a_strip_and_back_keeps_the_first_rows() {
         drag(&screen, &[(x, 500.0), (x, 399.0), (x, 399.0)]);
         screen.tap(middle(row(canvas, 0)));
         assert_eq!(hits.take(), [2], "{size:?}");
-        turn(ui, SQUARE, false);
+        turn(ui, SQUARE);
         finger(ui, 16, &[(300.0, 149.0)]);
         assert_eq!(hits.take(), [2], "{size:?}: square");
-        turn(ui, size, true);
+        turn(ui, size);
         screen.tap(middle(row(canvas, 0)));
         assert_eq!(hits.take(), [2], "{size:?}: strip again");
     }
@@ -330,10 +325,10 @@ fn a_line_half_passed_keeps_its_first_row_in_sight_out_of_the_strip() {
             assert_eq!(hits.take(), [first + 2], "{size:?} {name}");
             screen.tap((x, TOP + PITCH * 0.5));
             assert_eq!(hits.take(), [first + 4], "{size:?} {name}: half passed");
-            turn(ui, SQUARE, false);
+            turn(ui, SQUARE);
             finger(ui, 16, &[(300.0, square)]);
             assert_eq!(hits.take(), [first + 2], "{size:?} {name}: square");
-            turn(ui, size, true);
+            turn(ui, size);
             screen.tap(middle(row(canvas, 0)));
             assert_eq!(hits.take(), [first + 2], "{size:?} {name}: strip again");
         }
@@ -360,7 +355,7 @@ fn the_alarms_keep_their_place_out_of_the_strip_after_the_server_came_back() {
         screen.rest();
         screen.tap(middle(row(canvas, 0)));
         assert_eq!(hits.take(), [2], "{size:?}");
-        turn(&screen.ui, SQUARE, false);
+        turn(&screen.ui, SQUARE);
         finger(&screen.ui, 16, &[(300.0, 159.0)]);
         assert_eq!(hits.take(), [2], "{size:?}: square");
     }

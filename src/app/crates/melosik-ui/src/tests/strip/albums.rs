@@ -344,10 +344,10 @@ fn an_opened_list_keeps_its_first_track_on_a_strip_and_back() {
         let first = (700.0, ROWS_TOP + 40.0);
         screen.tap(first);
         assert_eq!(told.take(), [Did::Opened(3)], "{size:?}");
-        turn(ui, SQUARE, false);
+        turn(ui, SQUARE);
         finger(ui, 16, &[(300.0, 149.0)]);
         assert_eq!(told.take(), [Did::Opened(3)], "{size:?}: square");
-        turn(ui, size, true);
+        turn(ui, size);
         screen.tap(first);
         assert_eq!(told.take(), [Did::Opened(3)], "{size:?}: strip again");
     }
@@ -367,14 +367,14 @@ fn the_covers_in_sight_stay_when_the_window_changes_its_shape() {
         screen.tap(first);
         let line = i32::from(columns_of(size));
         assert_eq!(told.take(), [Did::Opened(line)], "{size:?}");
-        turn(ui, SQUARE, false);
+        turn(ui, SQUARE);
         let mut seen = Vec::new();
         for x in [128.0, 360.0, 592.0] {
             finger(ui, 16, &[(x, 160.0)]);
             seen.extend(told.take());
         }
         assert!(seen.contains(&Did::Opened(line)), "{size:?}: {seen:?}");
-        turn(ui, size, true);
+        turn(ui, size);
         let mut again = Vec::new();
         for x in covers(line as u8, 24.0, canvas(size)) {
             screen.tap((x + 100.0, COVERS_TOP + 60.0));

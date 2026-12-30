@@ -158,8 +158,7 @@ fn the_volume_over_the_editor_goes_back_to_it_above_the_low_battery_banner() {
 #[test]
 fn an_opened_album_is_where_it_was_once_the_alarm_is_stopped() {
     for size in STRIP_SIZES {
-        let mut scene = scene_named("opened-long-30");
-        scene.strip = true;
+        let scene = scene_named("opened-long-30");
         let (wall, at) = (scene.wall, scene.at);
         let screen = Screen::on(scene, size);
         let ui = &screen.ui;
@@ -185,11 +184,7 @@ fn an_opened_album_is_where_it_was_once_the_alarm_is_stopped() {
 
 /// As the application does: a text on two lines is split for the width of its field.
 fn turn(ui: &AppWindow, model: &Rc<RefCell<Model>>, size: (u32, u32)) -> Vec<Rgb8Pixel> {
-    if STRIP_SIZES.contains(&size) {
-        assert!(set_strip(ui, info(size)));
-    } else {
-        set_screen(ui, info(size), None);
-    }
+    set_screen(ui, info(size), None);
     apply_nothing(ui, model);
     // Twice: a list places its rows from the height it had at the first.
     render_capture(ui, size.0, size.1).unwrap();

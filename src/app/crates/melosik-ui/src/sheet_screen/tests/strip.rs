@@ -9,7 +9,7 @@ use crate::hold::wire_hold;
 use crate::queue::tests::playing;
 use crate::scenes::strip::STRIP_SIZES;
 use crate::tests::delete::finger;
-use crate::{ScreenInfo, render_capture, set_screen, set_strip};
+use crate::{ScreenInfo, render_capture, set_screen};
 
 const TOP: f32 = 88.0;
 const PITCH: f32 = 101.0;
@@ -25,7 +25,7 @@ impl Queue {
         let clock = rig.now.clone();
         wire_hold(&rig.ui, Rc::new(move || clock.get()));
         let queue = Self { rig, size };
-        assert!(set_strip(&queue.rig.ui, info(size)));
+        set_screen(&queue.rig.ui, info(size), None);
         queue.draw();
         queue
     }
@@ -213,7 +213,7 @@ fn a_window_that_becomes_a_strip_and_back_keeps_the_first_rows() {
     assert_eq!(square(&mut queue), "Track 8");
     for size in STRIP_SIZES {
         queue.size = size;
-        assert!(set_strip(&queue.rig.ui, info(size)));
+        set_screen(&queue.rig.ui, info(size), None);
         queue.draw();
         assert_eq!(queue.track_in(0), "Track 8", "{size:?}");
         assert_eq!(square(&mut queue), "Track 8", "{size:?}");

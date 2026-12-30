@@ -45,8 +45,8 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
 - **Layouts by shape.** The width/height ratio picks the layout:
   - square: the SPEC one, which every page has;
   - wide, from 16:10 to 16:9: [below](#wide-layout), one page at a time;
-  - strip, about three times as wide as high (1280×400): [below](#strip-layout), drawn for the
-    pages that have it, but not chosen for a screen yet;
+  - strip, about three times as wide as high (1280×400): [below](#strip-layout), one page at a
+    time, in zones side by side;
   - other formats: fall back to the square layout, centered.
 - **Screen-independent models.** Now playing, menus, queue, alarms and settings know neither
   the size nor the layout. A new layout does not touch the models.
@@ -56,8 +56,8 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
   at info; a window that fails or panics, or a screen that cannot open, is logged as an error
   and leads to the same headless run. Stop the app with Ctrl+C.
 - **Screenshots in CI** at several sizes (D-18): 720×720 compared with the reference, 480×480
-  and 1080×1080 without overflow, 1280×400 and 800×480 without crashing. 1280×720, 1024×600,
-  800×480 and 1280×800 show the wide form of the pages that have one.
+  and 1080×1080 without overflow. 1280×720, 1024×600, 800×480 and 1280×800 show the wide form of
+  every page, 1280×400 its strip form.
 
 ### Wide layout
 
@@ -230,11 +230,11 @@ at each letter. This cost is not measured on a board with a wide screen.
 
 Contract: [SPEC-strip.md](../design/ui/SPEC-strip.md), for a width / height from 2.8 to 3.6.
 
-**Not chosen for a screen yet.** `scale::layout_for` still gives a strip the centered square. A
-window has one scale: a page in its square needs 720 units of height, a strip page has 594 of
-them, so the two cannot stand side by side. The strip is chosen there once every page has its form.
-Before that, only `melosik_ui::set_strip` draws it, for the scenes and the tests; a page without a
-strip form is then cut at the bottom.
+`scale::layout_for` gives `Layout::Strip` in that range, both ends included. The app then draws the
+strip at each change of size, and a window that changes shape keeps its page and what it shows. A
+window has one scale: a page in its square needs 720 units of height, a strip page has 594 of them, so
+the two cannot stand side by side. A page without a strip form would be cut at the bottom: a test goes
+through all the pages and names it.
 
 - **The unit** is the height over 594, W = 594 × width / height units. The keys keep their 88
   units, which are more pixels than on the square of the same height. Neither a diagonal nor a
@@ -252,8 +252,8 @@ strip form is then cut at the bottom.
 
 The pages with a strip form: the Clock by day and at night, Now playing with the queue beside it,
 Browse (its root, its lists, its search results, its covers in a grid and an opened album or
-playlist), Pick a source, the queue, the alarms, and Alarm volume, for the default volume and for
-that of one alarm. Settings and the pages it opens: brightness, night, the night themes with their
+playlist), the search, the name of a playlist, Pick a source, the queue, the alarms, and Alarm volume,
+for the default volume and for that of one alarm. Settings and the pages it opens: brightness, night, the night themes with their
 preview, turn off when idle, battery level, network, server, name of the player, date and time with
 its lists and the clock set by hand, language, about, licences.
 Over any page: the menu, the ringing screen, the off view and its passage to and from the Clock, the
@@ -269,9 +269,9 @@ No page is left in the square.
    page alone is a token of `theme.slint` with `strip` in its name, chosen in the page:
    `Theme.strip ? Theme.mn-strip-top : Theme.mn-top`;
 2. in `app.slint`, add the page to `has-strip`. Its width, its place and its slides follow, if its
-   instance has `width: root.w-of(Page.<page>)`;
-3. in `scenes/strip.rs`, name the scenes of the page to draw on a strip. They are rendered at
-   1280×400, 1120×400 and 1440×400, beside their other form.
+   instance has `width: root.w-of(Page.<page>)`. This is not a choice: every page needs it;
+3. every scene is rendered at 1280×400. In `scenes/strip.rs`, name those to draw at 1120×400 and
+   1440×400 too. A scene with a finger on a key gives its place on the strip in `strip_at`.
 
 A sheet, the keyboard, the alarm editor and a dialog are not values of `Page`: `has-strip` does not
 apply to them, they test `Theme.strip` themselves. Now playing also needs `by-cover`, `notice-x` and
@@ -3053,8 +3053,9 @@ the glyphs stay demand-paged `.rodata`, only the pages drawn are loaded.
 The glyphs are embedded at the seven sizes of `BASE_SIZES` times four short screen sides (400, 480,
 720 and 1080 px), 28 sizes less those that coincide, plus the 12 px of the compiler, up to 300 px for the clock digits
 at 1080 px. They cover the capture sizes 480×480, 720×720, 800×480 (480 px short side),
-1280×400 (400 px) and 1080×1080. Dropping the sides a product does not ship is the lever if
-the flash or the page cache gets tight; not yet measured on the board.
+1280×400 (the glyphs of the 480 px side, its scale is close) and 1080×1080. The 400 px side only serves
+a centered square 400 px high, such as 1000×400. Dropping the sides a product does not ship is the
+lever if the flash or the page cache gets tight; not yet measured on the board.
 
 ### Protocol on the board (human)
 

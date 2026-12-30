@@ -41,7 +41,7 @@ impl Strip {
             height_px,
             diagonal_mm: None,
         };
-        assert!(crate::set_strip(&self.sized.rig.ui, screen));
+        crate::set_screen(&self.sized.rig.ui, screen, None);
         self.sized.draw();
     }
 

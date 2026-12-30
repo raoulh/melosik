@@ -853,13 +853,8 @@ fn a_list_is_where_it_was_after_what_a_row_opened() {
     }
 }
 
-/// The window takes another size, on a strip or not.
-fn turn(ui: &AppWindow, (width, height): (u32, u32), strip: bool) {
-    if strip {
-        assert!(set_strip(ui, info((width, height))));
-    } else {
-        set_screen(ui, info((width, height)), None);
-    }
+fn turn(ui: &AppWindow, (width, height): (u32, u32)) {
+    set_screen(ui, info((width, height)), None);
     render_capture(ui, width, height).unwrap();
 }
 
@@ -889,15 +884,15 @@ fn a_window_that_changes_shape_keeps_what_its_page_shows() {
         };
         sent(&screen);
         let before = shown(&screen);
-        for (size, is_strip) in [((720, 720), false), ((1280, 800), false), (strip, true)] {
-            turn(&screen.ui, size, is_strip);
+        for size in [(720, 720), (1280, 800), strip] {
+            turn(&screen.ui, size);
             assert_eq!(shown(&screen), before, "{name} {size:?}");
         }
     }
     let screen = Screen::on(full(None), strip);
     to_the_end(&screen, 200.0);
-    turn(&screen.ui, (720, 720), false);
-    turn(&screen.ui, strip, true);
+    turn(&screen.ui, (720, 720));
+    turn(&screen.ui, strip);
     assert!((-189.0..=0.0).contains(&scroll(&screen)));
 }
 

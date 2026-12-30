@@ -1,4 +1,4 @@
-//! The strip layout: who asks for it, what a finger finds on the Clock and in the menu from one
+//! The strip layout: which screens get it, what a finger finds on the Clock and in the menu from one
 //! end to the other, the width of their texts.
 
 use super::date_time::width;
@@ -16,6 +16,7 @@ mod editor;
 mod keyboard;
 mod lists;
 mod night_volume;
+mod pages;
 mod playing;
 mod ringing;
 mod settings;
@@ -62,29 +63,50 @@ fn info((width_px, height_px): (u32, u32)) -> ScreenInfo {
 }
 
 #[test]
-fn only_an_explicit_call_draws_the_strip() {
+fn a_screen_of_the_shape_of_a_strip_gets_it_and_no_other() {
     let ui = offscreen_window().unwrap();
     let theme = ui.global::<Theme>();
+    let others = [
+        ((720, 720), Layout::Square),
+        ((1280, 720), Layout::Wide),
+        ((1119, 400), Layout::CenteredSquare),
+        ((1441, 400), Layout::CenteredSquare),
+        ((400, 0), Layout::CenteredSquare),
+    ];
     for size in STRIP_SIZES {
         let (layout, scale) = set_screen(&ui, info(size), None);
-        assert_eq!(layout, Layout::CenteredSquare, "{size:?}");
-        assert!(!theme.get_strip() && !ui.get_wide(), "{size:?}");
-
-        assert!(set_strip(&ui, info(size)), "{size:?}");
+        assert_eq!(layout, Layout::Strip, "{size:?}");
         assert!(theme.get_strip() && !ui.get_wide(), "{size:?}");
-        assert!((theme.get_scale() - size.1 as f32 / 594.0).abs() < 1e-4);
-
-        assert_eq!(set_screen(&ui, info(size), None), (layout, scale));
-        assert!(!theme.get_strip(), "{size:?}");
+        assert!((scale - size.1 as f32 / 594.0).abs() < 1e-4, "{size:?}");
         assert!((theme.get_scale() - scale).abs() < 1e-4, "{size:?}");
+        for (other, layout) in others {
+            let (found, scale) = set_screen(&ui, info(other), None);
+            assert_eq!(found, layout, "{other:?}");
+            assert_eq!(scale, scale_for(info(other), None), "{other:?}");
+            assert!(!theme.get_strip(), "{other:?}");
+            assert_eq!(ui.get_wide(), layout == Layout::Wide, "{other:?}");
+            assert!((theme.get_scale() - scale).abs() < 1e-4, "{other:?}");
+        }
     }
-    for size in [(1280, 720), (720, 720), (1119, 400), (1441, 400), (400, 0)] {
-        let (_, scale) = set_screen(&ui, info(size), None);
-        let wide = ui.get_wide();
-        assert!(!set_strip(&ui, info(size)), "{size:?}");
-        assert!(!theme.get_strip(), "{size:?}");
-        assert_eq!(ui.get_wide(), wide, "{size:?}");
-        assert!((theme.get_scale() - scale).abs() < 1e-4, "{size:?}");
+}
+
+/// Larger keys would no longer hold in the height.
+#[test]
+fn neither_the_diagonal_nor_a_forced_scale_changes_the_keys_of_a_strip() {
+    let ui = offscreen_window().unwrap();
+    for size in STRIP_SIZES {
+        let plain = set_screen(&ui, info(size), None);
+        for diagonal in [50.0, 193.0, 400.0] {
+            let screen = ScreenInfo {
+                diagonal_mm: Some(diagonal),
+                ..info(size)
+            };
+            assert_eq!(set_screen(&ui, screen, None), plain, "{size:?} {diagonal}");
+        }
+        for forced in [0.5, 1.5] {
+            let found = set_screen(&ui, info(size), Some(forced));
+            assert_eq!(found, plain, "{size:?} {forced}");
+        }
     }
 }
 

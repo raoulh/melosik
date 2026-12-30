@@ -214,25 +214,6 @@ fn the_veil_of_a_strip_darkens_the_whole_window() {
     }
 }
 
-/// A page with no form for a strip stays in the middle: its veil does not.
-#[test]
-fn the_veil_of_a_strip_covers_the_window_over_a_narrower_page() {
-    for size in STRIP_SIZES {
-        let right = canvas(size);
-        for name in ["strip-sheet-album", "strip-sheet-modes"] {
-            let mut scene = scene_named(name);
-            scene.page = Page::About;
-            let screen = Screen::on(scene, size);
-            let said = listen(&screen.ui);
-            for x in [3.0, right - 3.0] {
-                for y in [3.0, 591.0] {
-                    assert_eq!(touch(&screen, &said, (x, y)), ["close"], "{name} {size:?}");
-                }
-            }
-        }
-    }
-}
-
 #[test]
 fn the_rest_of_the_menu_and_a_new_try_are_asked_from_a_strip_sheet() {
     for size in STRIP_SIZES {
@@ -345,7 +326,7 @@ fn a_change_of_shape_keeps_the_sheet_and_the_question_of_a_strip() {
             set_screen(&screen.ui, info(other), None);
             render_capture(&screen.ui, other.0, other.1).unwrap();
             assert_eq!(open(&screen.ui), before, "{name} {other:?}");
-            assert!(set_strip(&screen.ui, info(size)));
+            set_screen(&screen.ui, info(size), None);
             assert!(screen.rest() == shown, "{name} {other:?}: another picture");
         }
         assert_eq!(touch(&screen, &said, at), [says], "{name}");

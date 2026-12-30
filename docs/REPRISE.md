@@ -11,9 +11,10 @@ State as of 2026-12-30.
   form (SQ-110) and the choices of the human (SQ-111):
   `bin/build <worktree> --target cad` exports the parts to print; the body is printed since
   2026-12-25, in matt white for this prototype, and every other part since 2026-12-27, the
-  drawer included, redrawn on the measured boards (SQ-118); it is to be assembled. The rear cap is
-  to be printed again: its edge now prints flat without supports (SQ-156). So is the speaker ring:
-  the first one tore in front of the screw heads, its wall there is 1.4 mm now (SQ-170).
+  drawer included, redrawn on the measured boards (SQ-118). The rear cap whose edge prints flat
+  (SQ-156) is printed since 2026-12-30, and kept. The drawer is being printed again with its new
+  holds (SQ-178), then the whole is to be assembled. The speaker ring is to be printed again: the
+  first one tore in front of the screw heads, its wall there is 1.4 mm now (SQ-170).
   The first printed face did not take the glass: its corners are square, the model follows (SQ-126).
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
 - On the bench since 2026-12-25, the Luckfox runs the board image and plays through the bridge and the
@@ -328,6 +329,8 @@ State as of 2026-12-30.
   The glyphs leave the generated source of the interface (SQ-215): a build of the three targets
   holds 11 GB at worst, where the 16 GB of the machine of GitHub were not enough:
   [software/ui.md](software/ui.md#glyph-pixels).
+  The cells and the jack of the drawer are held by the shape of the parts (SQ-178): the drawer is
+  being printed again; the rear cap of SQ-156 is printed and takes a notch cut by hand.
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -532,8 +535,6 @@ State as of 2026-12-30.
   [src/bridge/README.md](../src/bridge/README.md), before the radio is closed.
 - SQ-118: the drawer: dry fit, then the assembly of `scratch/SQ-118/montage-tiroir.md`; cells in and
   BOOT pressed before the UPS module goes in.
-- SQ-156: print the new rear cap flat, without supports
-  (`scratch/SQ-111/print-1/4-capot-arriere-v2.3mf`).
 - SQ-131: the steps of `scratch/SQ-131/notes.md`; "More…" once only, it may freeze LMS for a
   minute.
 - SQ-157: solder the header (`scratch/SQ-157/header.md`), then the PC protocol of
@@ -566,6 +567,7 @@ State as of 2026-12-30.
 - SQ-164: loud music on battery and starts on mains, `scratch/SQ-164/notes.md`, with an image that
   contains it.
 - SQ-213: the trials of `scratch/SQ-213/notes.md`, with an image that contains it.
+- SQ-178: assemble the new drawer, `scratch/SQ-118/montage-tiroir.md`.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -718,9 +720,8 @@ State as of 2026-12-30.
 ## Next launchable tasks
 - Code, in progress: the pages of the 1280×400 strip. The light sensor received is checked against
   its printed slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the
-  battery module are not held: one came out on the bench and cut everything. SQ-178 keeps over
-  them the acrylic plate delivered with the module, as the human asked, and holds the 12.6 V jack
-  in a slide.
+  battery module are held by the acrylic plate delivered with it, as the human asked, and the
+  12.6 V jack by a slide (SQ-178): to be assembled.
 - Wide screens: the pages of [SPEC-wide.md](design/ui/SPEC-wide.md) are done, most of them in two
   PRs, as the human chose, to spend one verification on several pages. The Clock (SQ-151) was
   validated by the human on the PC on 2026-12-28, the others are to be seen there. Left, for

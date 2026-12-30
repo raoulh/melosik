@@ -39,8 +39,11 @@ Implementation points:
   amp: the cells go in and BOOT is pressed **before** the module goes in the drawer.
 - The DC jack and the switch are delivered on cables of about 15 cm: they mount on the back
   plate of the drawer, the jack in the niche of the rear cap, the switch behind the cap, which comes
-  off to reach it. Holes of Ø8 and Ø11.7, measured on 2026-12-27; the jack came without a nut and is held by
-  a printed clamp: [jack and switch](enclosure-a.md#jack-and-switch).
+  off to reach it. The jack came without a nut: its flange is held in a pocket of the
+  drawer by a printed key; the switch has its nut, in a hole of Ø11.7: [jack and
+  switch](enclosure-a.md#jack-and-switch).
+- An acrylic plate, 1.8 mm thick, comes with the module on four nylon standoffs of 20 mm. It bears on the three cells and
+  holds them, on the table and in the drawer: [plate of the cells](enclosure-a.md#plate-of-the-cells).
 - The 5 V and the gauge's I2C go from the 2×4 connector to the Luckfox pins. A USB-C cable
   would have no room to bend in front of the board.
 - The I2C lines of the 2×4 connector go through level shifters with 4.7 kΩ pull-ups (R32,
@@ -178,12 +181,16 @@ terminal of the amp. "No reading" is what the meter shows with its probes in the
    - mains adapter unplugged from the module, nothing on its 5V connector nor on its 2×4 connector;
    - the cells are in the module and none of its WARNING LEDs is lit. One lit: a cell is the wrong way
      round, take it out;
+   - the [plate](enclosure-a.md#plate-of-the-cells) supplied with the module is on its four standoffs, its screws in: **a cell pushed
+     by a finger does not move**. A cell that leaves its contacts cuts everything at once, and no signal of the
+     module announces it;
    - then press **BOOT** once, on the long edge of the module: in the drawer it is out of reach;
    - the cable of the push-button is on the connector marked **SWITCH**, and the switch is **off**;
    - red lead of the meter in the socket marked **V/Ω**, never in the 10 A one: there the meter is a short
      circuit.
 
-   The module may now go in the drawer: [assembly order](enclosure-a.md#assembly-order), step 9.
+   The module may now go in the drawer: [assembly order](enclosure-a.md#assembly-order), step 9. The plate of
+   the cells and its standoffs come off just before; it goes back just after, on the two front ones.
 1. **The lead alone, plugged nowhere.** Ohms, from each metal contact in the white connector to the bare end
    of its wire: less than 1 Ω. From one bare end to the other: no reading.
    - The tip of a probe may be too thick for the contact: hold a needle against the tip.
@@ -294,7 +301,7 @@ that tray: no finger reaches it in the drawer.
 2. Take the module out of the drawer: [the gestures](enclosure-a.md#assembly-order), end of step 9. The amp
    stays in place. Lay the two supply wires aside, their ends still on the amp.
 3. No WARNING LED lit, then press BOOT once.
-4. Put the module back, the lead still off BAT, and start again at step 3. If the supply wires are already on
+4. Put the module back, then the [plate of its cells](enclosure-a.md#plate-of-the-cells), the lead still off BAT, and start again at step 3. If the supply wires are already on
    the amp, the fuse stays out: plug the lead on BAT, then steps 8 and 9.
 
 ## Gauge

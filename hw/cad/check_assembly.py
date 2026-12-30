@@ -13,7 +13,7 @@ from controls import standby_level
 from envelopes import luckfox_screw
 from fixings import FLOOR
 from measure import OVERLAP, overlap, spread
-from rear import amp_seats, radiator_screws
+from rear import amp_seats, jack_flange, radiator_screws, ups_front_holes
 from shapes import *  # noqa: F403
 
 STEP = 2.0  # mm, below the depth of any wall or block standing in the way
@@ -33,12 +33,13 @@ STANDBY_GROUP = ("standby-circuit", "standby-switch", "standby-screws", "standby
 CLAMP_GROUP = ("screen-clamp", "clamp-foam", "clamp-heads")
 BRIDGE = ("bridge", "button-plug", "rp2040")
 USB_LINK = ("usb-joints", "usb-cable", "usb-plug")
+CELL_HOLD = ("ups-posts", "cell-plate", "plate-screws")
 AMP_SUPPLY = ("amp-fuse", "amp-wires")
 AMP_FRONT = ("amp-spacer", "amp-screw-front")
 AMP_FIXING = (*AMP_FRONT, "amp-screw-rear")
 LF_FIXING = tuple(f"luckfox-screw-{name}" for name in LF_HOLES)
-DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", "amp", *AMP_FIXING, *AMP_SUPPLY, "luckfox",
-          *LF_FIXING, "luckfox-plug", "jack", "jack-clamp", "jack-screw", "switch")
+DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", *CELL_HOLD, "amp", *AMP_FIXING, *AMP_SUPPLY,
+          "luckfox", *LF_FIXING, "luckfox-plug", "jack", "jack-key", "switch")
 FLEXIBLE = ("screen-ribbon", "button-wires", "light-wires")
 
 # Blades of the drivers. No driver is chosen yet: sizes assumed, a longer blade only helps.
@@ -49,6 +50,7 @@ BALL_BLADE = 4.0  # mm, ball-ended 2.5 mm key, held up to TILT away from its scr
 
 # Way out of each group, as successive moves.
 WAYS = (
+    ("plug of the charger", ("charger-plug",), ((0, 40, 0),)),
     ("rear cap", ("rear-cap",), ((0, 40, 0),)),
     ("plinth", ("plinth", "feet"), ((0, 0, -20),)),
     ("loaded drawer", DRAWER, ((0, 112, 0),)),
@@ -73,15 +75,20 @@ BENCH = (
 )
 # The UPS module comes out of its slit level, then slides out with its front raised by UPS_TILT, over the
 # front seats: its plugs are out, and the wires of the amp laid aside. The amp stays, with its screws.
-UPS_OUT = ("UPS", ("ups",), ("drawer", "amp-fuse", "amp", *AMP_FIXING, "jack", "jack-clamp", "jack-screw"),
-           ((0, -4.7, 0), (0, 0, 0.8), (0, -60, 1.4), (0, -80, 0)))
+UPS_OUT = ("UPS", ("ups",), ("drawer", "amp-fuse", "amp", *AMP_FIXING, "jack", "jack-key"),
+           ((0, -4.9, 0), (0, 0, 0.8), (0, -60, 1.4), (0, -80, 0)))
 UPS_TILT = 1.6  # degrees, about its edge in the slit
+# Before it, the plate of the cells slides out between the wires of the amp, all in place, then the
+# standoffs come off, their screws out.
+PLATE_OUT = ("amp", *AMP_FIXING, *AMP_SUPPLY, "ups", "drawer", *BRIDGE, "luckfox", *LF_FIXING, "jack", "jack-key")
 # The bridge board has no room above it to leave the pins of the amp: the two go out as one, with the
-# loose spacer. The rear screw is out, and the front one loose. The lip leaves less than 0.4 mm to lift.
+# loose spacer. The rear screw is out, and the front one loose: its tip passes where the screws of the
+# plate over the cells and the wire above it were, both off first. The lip leaves less than 0.4 mm to lift.
 # Those of the Luckfox stay: lifted, the bridge board passes under their heads with less than GAP, but
 # more than PASSAGE.
 AMP_OUT = ("amp and its bridge board", ("amp", *BRIDGE),
-           ("drawer", "ups", *AMP_SUPPLY, "luckfox", *LF_FIXING, "usb-joints"), ((0, 0, 0.2), (0, -140, 0)))
+           ("drawer", "ups", "ups-posts", "cell-plate", "amp-fuse", "luckfox", *LF_FIXING, "usb-joints"),
+           ((0, 0, 0.2), (0, -140, 0)))
 
 
 def along(path):
@@ -196,6 +203,56 @@ def drivers(outer):
     }
 
 
+def check_cell_plate(report, every):
+    """Screws, plate, then standoffs, the amp in place."""
+    fixed, top = {n: every[n] for n in PLATE_OUT}, every["plate-screws"].bounding_box().max.Z
+    places = [(x, y + d.BLOCK[0]) for x, y in ups_front_holes()]
+    drawer = {n: every[n] for n in DRAWER}
+    tool(report, "plate of the cells, drawer out",
+         [blade((*at, top), (0, 0, 1), BLADE, REACH_OUT) for at in places], drawer)
+    tool(report, "standoffs of the plate, from under the drawer",
+         [blade((*at, UPS_TRAY["z0"] + d.BLOCK[1]), (0, 0, -1), BLADE, REACH_OUT) for at in places], drawer)
+    way_out(report, "bench, plate of the cells", {"plate": every["cell-plate"]},
+            {**fixed, "standoffs": every["ups-posts"]}, ((0, -130, 0),))
+    way_out(report, "bench, standoffs of the plate", {"standoffs": every["ups-posts"]}, fixed,
+            ((0, 0, 0.5), (0, -40, 0)))
+
+
+def turned_jack(shape, angle):
+    """Turned about the axis of the jack."""
+    x, z = d.JACK["x"], d.JACK["z"] + d.BLOCK[1]
+    return Pos(x, 0, z) * Rot(0, angle, 0) * Pos(-x, 0, -z) * shape
+
+
+def check_jack(report, every):
+    """The key goes out by the place of the UPS module, then the jack by the groove of the key."""
+    key, drawer = every["jack-key"], every["drawer"]
+    others = {n: every[n] for n in ("drawer", "amp", "amp-fuse")}
+    path = ((-20, 0, 0), (0, -140, 0))
+    way_out(report, "bench, key of the jack, UPS module out", {"key": key}, {**others, "jack": every["jack"]}, path)
+    # Its wires bend: only what is rigid is walked.
+    y = jack_flange() - d.JACK["thread"] - d.JACK["smooth"][1]
+    rigid = every["jack"] & in_block(box(-FAR, FAR, y, FAR, -FAR, FAR))
+    way_out(report, "bench, jack, its key out", {"jack": rigid}, others, ((0, -12, 0), (-25, 0, 0)))
+    held = {n: every[n] for n in ("ups", "cell-plate") if overlap(Pos(-2, 0, 0) * key, every[n]) > OVERLAP}
+    report.add(len(held) == 2, f"key of the jack, UPS module in: stopped by {' and '.join(held) or 'nothing'}")
+    # Its flats look alike: the key must take it either way up, even if the drawing of the jack is wrong.
+    room = min(JACK_KEY["flat"], JACK_SEAT["axial"])
+    for name, angle in (("one way up", 0), ("turned over", 180)):
+        shape = turned_jack(rigid, angle)
+        least = min((Pos(*at) * key).distance_to(shape) for at in (np.zeros(3), *along(path[:1])))
+        report.add(least > room - 0.01, f"fork of the key slid along the jack, {name}: {least:.2f} mm from it at "
+                   f"the tightest, play {room:g}")
+    for name, angle in (("one way", 15), ("the other way", -15)):
+        report.add(overlap(turned_jack(rigid, angle), key) > OVERLAP,
+                   f"jack turned by 15 degrees {name}: stopped by its key")
+    for name, move, stop in (("pull", 0.5, drawer), ("push", -0.5, key)):
+        report.add(overlap(Pos(0, move, 0) * rigid, stop) > OVERLAP, f"jack under a {name}: stopped at once")
+    loss = JACK_SEAT["lip"] + JACK_SEAT["axial"] + JACK_KEY["play"] - d.JACK["ring"]
+    report.add(loss <= JACK_SEAT["loss"], f"ring of the jack, pushed onto its key: {loss:.2f} mm below the rear "
+               f"face, lost by the plug (at most {JACK_SEAT['loss']:g})")
+
+
 def check_assembly(report, parts, bought):
     solids = {**parts, **bought}
     for name in FLEXIBLE:
@@ -213,6 +270,8 @@ def check_assembly(report, parts, bought):
     for label, names, others, path in BENCH:
         way_out(report, f"bench, {label}", {n: every[n] for n in names},
                 {n: bare[n] for n in others if n not in names}, path)
+    check_cell_plate(report, every)
+    check_jack(report, every)
     label, names, others, path = UPS_OUT
     y, z = d.D - d.E + d.BLOCK[0], d.UPS["z0"] + d.BLOCK[1]
     raised = Pos(0, y, z + 0.2) * Rot(-UPS_TILT, 0, 0) * Pos(0, -y, -z) * every["ups"]
@@ -235,7 +294,3 @@ def check_assembly(report, parts, bought):
     tool(report, "amp, drawer out", [blade((x, y + d.BLOCK[0], head), (0, 0, 1), BLADE, REACH_OUT)
                                      for x, y in (AMP_PRO_HOLES["rear"], AMP_PRO_HOLES["front"])],
          {n: every[n] for n in DRAWER})
-    c, x = JACK_CLAMP, d.JACK["x"]
-    at = x - c["left"], d.D - d.E - c["l"] / 2 + d.BLOCK[0], c["screw_z"] + d.BLOCK[1]
-    tool(report, "clamp of the jack, UPS module out", [blade(at, (-1, 0, 0), BLADE, REACH_OUT)],
-         {n: every[n] for n in DRAWER if n != "ups"})

@@ -494,6 +494,25 @@ fn the_keys_of_a_wide_page_are_side_by_side_in_its_grid() {
 }
 
 #[test]
+fn the_keys_of_a_strip_are_side_by_side_in_its_grid() {
+    for (lang, page) in pages() {
+        let mut keys = keys::layout(page, lang);
+        // In the header of a strip, out of its rows.
+        keys.retain(|spot| spot.key != Key::Send);
+        keys.sort_by_key(|spot| (spot.strip.row, spot.strip.at));
+        let mut free = (0, 0);
+        for KeySpot { key, strip, .. } in keys {
+            let at = format!("{lang:?} {page:?}: {key:?}");
+            let start = if strip.row == free.0 { free.1 } else { 0 };
+            assert!(strip.at >= start, "{at} over the key before");
+            assert!(strip.row < 4 && strip.span >= 2, "{at}");
+            free = (strip.row, strip.at + strip.span);
+            assert!(free.1 <= keys::WIDE_COLS, "{at} out of the grid");
+        }
+    }
+}
+
+#[test]
 fn the_letters_of_a_wide_page_are_in_the_rows_of_a_typewriter() {
     let line = |page, lang| {
         wide_rows(page, lang).map(|row| {

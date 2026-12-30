@@ -11,7 +11,7 @@ use melosik_core::{Language, SettingsView, UiUpdate};
 /// The mockup's own, then the narrowest and the longest a strip can be.
 pub(crate) const STRIP_SIZES: [(u32, u32); 3] = [(1280, 400), (1120, 400), (1440, 400)];
 
-const SHOWN: [(&str, &str); 205] = [
+const SHOWN: [(&str, &str); 244] = [
     ("strip-clock", "clock-day"),
     ("strip-clock-fr", "clock-fr"),
     ("strip-clock-12h", "clock-12h"),
@@ -235,6 +235,66 @@ const SHOWN: [(&str, &str); 205] = [
     ("strip-question-clear-waiting", "queue-clear-waiting"),
     ("strip-question-replace", "playlist-replace"),
     ("strip-question-replace-fr", "playlist-replace-fr"),
+    ("strip-keyboard-name", "name"),
+    ("strip-keyboard-name-fr", "name-fr"),
+    ("strip-keyboard-name-empty", "name-empty"),
+    ("strip-keyboard-password-empty", "password-empty"),
+    ("strip-keyboard-password-empty-fr", "password-empty-fr"),
+    ("strip-keyboard-password-masked", "password-masked"),
+    ("strip-keyboard-password-shift", "password-shift"),
+    ("strip-keyboard-password-fr", "password-fr"),
+    ("strip-keyboard-password-digits", "password-digits"),
+    ("strip-keyboard-password-digits-fr", "password-digits-fr"),
+    ("strip-keyboard-password-signs", "password-signs"),
+    ("strip-keyboard-password-signs-fr", "password-signs-fr"),
+    ("strip-keyboard-password-63", "password-63"),
+    ("strip-keyboard-password-63-masked", "password-63-masked"),
+    ("strip-keyboard-address", "address"),
+    ("strip-keyboard-address-fr", "address-fr"),
+    ("strip-keyboard-address-invalid", "address-invalid"),
+    ("strip-keyboard-address-invalid-fr", "address-invalid-fr"),
+    (
+        "strip-keyboard-address-invalid-long-fr",
+        "address-invalid-long-fr",
+    ),
+    ("strip-keyboard-address-host", "address-host"),
+    ("strip-search-keyboard", "search-keyboard"),
+    ("strip-search-keyboard-fr", "search-keyboard-fr"),
+    ("strip-search-keyboard-empty", "search-keyboard-empty"),
+    ("strip-search-keyboard-empty-fr", "search-keyboard-empty-fr"),
+    ("strip-search-keyboard-digits", "search-keyboard-digits"),
+    ("strip-search-keyboard-long", "search-keyboard-long"),
+    ("strip-keyboard-playlist-empty", "playlist-empty"),
+    ("strip-keyboard-playlist-empty-fr", "playlist-empty-fr"),
+    ("strip-keyboard-playlist-filled", "playlist-filled"),
+    (
+        "strip-keyboard-playlist-filled-long",
+        "playlist-filled-long",
+    ),
+    ("strip-keyboard-playlist-waiting", "playlist-waiting"),
+    ("strip-keyboard-playlist-waiting-fr", "playlist-waiting-fr"),
+    ("strip-keyboard-playlist-no-folder", "playlist-no-folder"),
+    (
+        "strip-keyboard-playlist-no-folder-long-fr",
+        "playlist-no-folder-long-fr",
+    ),
+    (
+        "strip-keyboard-playlist-scanning-fr",
+        "playlist-scanning-fr",
+    ),
+    (
+        "strip-keyboard-playlist-not-written-fr",
+        "playlist-not-written-fr",
+    ),
+    (
+        "strip-keyboard-playlist-server-down",
+        "playlist-server-down",
+    ),
+    (
+        "strip-keyboard-playlist-server-down-fr",
+        "playlist-server-down-fr",
+    ),
+    ("strip-keyboard-playlist-refused-fr", "playlist-refused-fr"),
 ];
 
 /// Only the header of a strip shows the name of the player: the screens drawn have none.

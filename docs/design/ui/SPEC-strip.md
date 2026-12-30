@@ -197,7 +197,7 @@ queue menu, take this form.
 | Primary key ("Search", "Save") | 300×88 at (1585,0) |
 | Letter rows 1 and 2 | keys 176×88, x = 9 + i×189, y=100 and y=198, ten per row |
 | Row 3, y=296 | Shift 270 wide at x=9; seven keys at x = 292 + i×189; Delete 277 wide at x=1615 |
-| Row 4, y=394 | "123" 270 wide at x=9; space 1132 at x=292; accents 455 at x=1437 |
+| Row 4, y=394 | "123" 270 wide at x=9; space 1600 at x=292, up to x=1892 |
 | Suggestions | label at (24,512); chips 300×88 at x=200 and x=516, y=496, radius 44 |
 
 Letters and their order follow the language, as in SPEC.md, on these positions.
@@ -313,6 +313,7 @@ keeps the centred square on every page.
 The drawing is validated and applies to all that does not contradict SPEC.md. On these points
 SPEC.md rules:
 
+- Keyboard: the drawing has an accents key in row 4; SPEC.md has none, the space takes its place.
 - Alarm editor, delete: the drawing has a bin key in the header; SPEC.md has "Delete alarm".
 - Alarm editor, validation: the drawing has "Cancel" and "Save" keys at y=484; SPEC.md has back
   and "OK" in the header.

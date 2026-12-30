@@ -340,6 +340,18 @@ and may have a title on two lines, which grows upwards. The banner of a refusal 
 A sheet or a question stays open when the window changes shape; a list that had scrolled starts at its
 top again. The question that forgets a Wi-Fi network belongs to the network page, not to these.
 
+**The keyboard**. The field and the primary key in the header, four rows of keys, then the last
+searches. The places of the keys are the `strip` of each `KeySpot` in `keyboard/keys.rs`, in the
+twenty half columns of the wide form. What the SPEC leaves open:
+
+- the primary key keeps its place in the header for every use and every page of keys, the numeric
+  pad included; the space takes the end of the last row, and Delete is two rows high on the pad;
+- the error stands at the left under the keys, on one line, in the place of the last searches. While
+  the text is being sent only the primary key changes, as in the square;
+- the last searches are the words alone, without their day. The name of a player has no note;
+- the popup of a key of the first two rows starts under the header, over its own key;
+- no banner is shown while the keyboard is open, as on every other screen.
+
 ## GPU-less rendering rules
 
 - The blurred, darkened background is computed once per track, off the UI thread, then shown

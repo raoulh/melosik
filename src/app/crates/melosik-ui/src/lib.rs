@@ -19,6 +19,7 @@ pub mod modes_screen;
 pub mod nav;
 mod network_screen;
 mod night_screen;
+mod pixels;
 pub mod power_motion;
 pub mod queue;
 pub mod queue_screen;
@@ -1538,6 +1539,7 @@ mod tests {
     mod night_page;
     mod off;
     mod pick;
+    mod pixels;
     mod playlist;
     mod power;
     mod preview;

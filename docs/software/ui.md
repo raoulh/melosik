@@ -2723,6 +2723,58 @@ size means adding a `Subset` and its strings, and using the family in the `.slin
 `BitmapFont` is reached through Slint's `private_unstable_api`, which the exact Slint pin
 (`=1.19.1`) keeps stable: a Slint upgrade must check its fields again.
 
+### Glyph pixels
+
+The Slint compiler writes the pre-rendered glyphs in the Rust source, as expressions and byte
+strings: 68,040 of them, 522 MB of source with the 1280×400 strip. The Rust compiler kept all of it
+in memory, and a three-target release build no longer fitted in the 16 GB of a CI machine.
+`build.rs` therefore takes the glyphs out after the Slint compiler has run:
+
+1. `build/pixels.rs` copies `app.rs` line by line. It writes the numbers of each glyph (place, size,
+   advance) into `OUT_DIR/shapes.bin` and its pixels into `OUT_DIR/pixels.bin`, and leaves one
+   `crate::pixels::table(first, pixel)` for each size of each font. The [subsets](#glyph-subsets)
+   are written the same way.
+2. `src/pixels.rs` puts the pixels in `.rodata` with `.incbin`, under one symbol, and `table`
+   builds the array of glyphs at compile time. Nothing is copied at the start of the app: the
+   pixels are paged in from the file on demand, as before. A glyph out of the block stops the build.
+   The compiler does not follow the file read by `.incbin`, so the assembler text also carries a
+   print of the pixels: an incremental build takes the new block when they change.
+
+`include_bytes!` was measured and left out for the pixels: on a crate holding only them and their
+glyphs, the compiler takes 3.1 GB and 28 s with it, 0.8 GB and 3.4 s with `.incbin`, because it
+copies the block into the crate metadata. The price is a few lines of `unsafe` in `src/pixels.rs`.
+
+Release builds measured in a container of 4 processors and 14 GB without swap, on 2026-12-30:
+
+| | Glyphs in the source | Glyphs in two files |
+|---|---|---|
+| `app.rs` | 522 MB | 25 MB |
+| Three targets, empty target folder | killed after about 7 min 30 s | 12 min 53 s |
+| Three targets at 11 GB, dependencies built | not run | passes, 5 min 30 s |
+| Memory for one target: x86_64, aarch64, armv7 | 8.6, 8.3, 8.0 GB | 4.5, 4.9, 5.7 GB |
+| Stripped binary: x86_64 | 237,291,656 bytes | 237,348,104 bytes |
+| Stripped binary: aarch64 | 233,358,696 bytes | 233,358,696 bytes |
+| Stripped binary: armv7 | 228,763,100 bytes | 228,795,868 bytes |
+| armv7 binary of the board image | 223,815,108 bytes | 224,298,436 bytes |
+
+The memory is the highest of the container, file cache included. For three targets it depends on how the
+compilers of this crate overlap. When all three start together, the worst case, the programs hold
+10.9 GB and the file cache brings the container to 12.2 GB; at 11 GB the build gives the cache back and
+passes, at 10 GB it is killed. The board image (`image` profile) links
+the app and the tools side by side with LTO: with four jobs it does not fit in 14 GB, in either form;
+with one job it does.
+
+What is left in the source is the code of the screens. A lower optimization level for this crate
+was measured too: 200 MB less out of 3.9 GB, at the risk of a slower drawing. It stays at 3. These
+3.9 GB are what the compiler alone holds for this crate, without the file cache nor the link that
+the table counts.
+
+When the build stops on "glyph pixels: …", or `the_generated_code_carries_no_glyph` fails, a new
+version of Slint writes its glyphs in another way. Compare `generate_resources` in
+`i-slint-compiler/generator/rust.rs` with `read_table` and `read_glyph` in `build/pixels.rs`, and
+correct the latter. The build never goes on with glyphs in the source: one found outside of a known
+table stops it, and the test bounds the byte strings left.
+
 ## Display path
 
 On the board the screen has three DRM buffers, shown in turn at the vertical sync. Their memory is

@@ -311,6 +311,8 @@ impl QueueScreen {
         }
         self.covers.enter();
         self.place();
+        // Rows removed or moved on the Queue page gave the track another place.
+        self.lead(ui);
         self.pump(ui);
         self.show(ui);
     }

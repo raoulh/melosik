@@ -13,6 +13,7 @@ use crate::{Capture, Navigator, offscreen_window, render_capture, wire_navigatio
 
 mod beside;
 mod edits;
+mod together;
 
 #[derive(Default)]
 struct Sink {

@@ -5,13 +5,14 @@ use super::battery::over;
 use super::queue::{Kind, QueueScene};
 use super::settings::posted;
 use crate::text::Lang;
+use crate::view::Slider;
 use crate::{Model, Page};
-use melosik_core::{Language, SettingsView, UiUpdate};
+use melosik_core::{Language, NightTheme, SettingsView, UiUpdate};
 
 /// The mockup's own, then the narrowest and the longest a strip can be.
 pub(crate) const STRIP_SIZES: [(u32, u32); 3] = [(1280, 400), (1120, 400), (1440, 400)];
 
-const SHOWN: [(&str, &str); 356] = [
+static SHOWN: [(&str, &str); 608] = [
     ("strip-clock", "clock-day"),
     ("strip-clock-fr", "clock-fr"),
     ("strip-clock-12h", "clock-12h"),
@@ -419,6 +420,294 @@ const SHOWN: [(&str, &str); 356] = [
     ("strip-queue-many-end", "queue-network-down-end"),
     ("strip-alarms-many", "alarms"),
     ("strip-alarms-many-low", "battery-alarms-low"),
+    ("strip-browse-albums-grid", "browse-albums-grid"),
+    ("strip-browse-albums-grid-fr", "browse-albums-grid-fr"),
+    ("strip-browse-grid-long", "browse-grid-long"),
+    (
+        "strip-browse-albums-grid-down-end",
+        "browse-albums-grid-down-end",
+    ),
+    (
+        "strip-browse-albums-grid-down-end-fr",
+        "browse-albums-grid-down-end-fr",
+    ),
+    ("strip-browse-loading-fr", "browse-loading-fr"),
+    ("strip-browse-network-down", "browse-network-down"),
+    ("strip-battery-grid-low", "battery-list-low"),
+    ("strip-pressed-grid-cell", "pressed-grid-cell"),
+    ("strip-opened-album", "opened-album"),
+    ("strip-opened-album-fr", "opened-album-fr"),
+    ("strip-opened-album-menus", "opened-album"),
+    ("strip-opened-bare-album", "opened-bare-album"),
+    ("strip-opened-bare-album-fr", "opened-bare-album-fr"),
+    ("strip-opened-playlist", "opened-playlist"),
+    ("strip-opened-playlist-fr", "opened-playlist-fr"),
+    ("strip-opened-playlist-grid", "opened-playlist-grid"),
+    ("strip-opened-playlist-grid-fr", "opened-playlist-grid-fr"),
+    ("strip-opened-folder", "opened-folder"),
+    ("strip-opened-folder-fr", "opened-folder-fr"),
+    ("strip-opened-folders", "opened-folders"),
+    ("strip-opened-folders-fr", "opened-folders-fr"),
+    ("strip-opened-long", "opened-long"),
+    ("strip-opened-long-fr", "opened-long-fr"),
+    ("strip-opened-long-scrolled", "opened-long-scrolled"),
+    ("strip-opened-scrolled", "opened-scrolled"),
+    ("strip-opened-counted-fr", "opened-counted-fr"),
+    ("strip-opened-loading", "opened-loading"),
+    ("strip-opened-loading-fr", "opened-loading-fr"),
+    ("strip-opened-slow", "opened-slow"),
+    ("strip-opened-slow-fr", "opened-slow-fr"),
+    ("strip-opened-waiting", "opened-waiting"),
+    ("strip-opened-waiting-fr", "opened-waiting-fr"),
+    ("strip-opened-empty", "opened-empty"),
+    ("strip-opened-empty-fr", "opened-empty-fr"),
+    ("strip-opened-error", "opened-error"),
+    ("strip-opened-error-fr", "opened-error-fr"),
+    ("strip-opened-network-down", "opened-network-down"),
+    ("strip-opened-network-down-fr", "opened-network-down-fr"),
+    ("strip-opened-added", "opened-added"),
+    ("strip-opened-added-fr", "opened-added-fr"),
+    ("strip-opened-refused", "opened-refused"),
+    ("strip-opened-refused-fr", "opened-refused-fr"),
+    ("strip-opened-album-low", "opened-album"),
+    (
+        "strip-opened-album-low-network-fr",
+        "opened-network-down-fr",
+    ),
+    ("strip-opened-playlist-grid-low", "opened-playlist-grid"),
+    ("strip-settings", "settings"),
+    ("strip-settings-fr", "settings-fr"),
+    ("strip-settings-30", "settings-30"),
+    ("strip-settings-30-end", "settings-30-end"),
+    ("strip-settings-end", "settings-end"),
+    ("strip-settings-end-fr", "settings-end-fr"),
+    ("strip-settings-light", "settings-light"),
+    (
+        "strip-settings-newer-version-fr",
+        "settings-newer-version-fr",
+    ),
+    ("strip-settings-not-kept-end-fr", "settings-not-kept-end-fr"),
+    ("strip-settings-repaired-fr", "settings-repaired-fr"),
+    ("strip-settings-unreachable", "settings-unreachable"),
+    ("strip-settings-waveform-off", "settings-waveform-off"),
+    ("strip-settings-network", "settings-network"),
+    ("strip-settings-network-fr", "settings-network-fr"),
+    ("strip-settings-network-end", "settings-network-end"),
+    ("strip-settings-server-fixed", "settings-server-fixed"),
+    ("strip-settings-server-fixed-fr", "settings-server-fixed-fr"),
+    ("strip-settings-name-fixed-fr", "settings-name-fixed-fr"),
+    ("strip-battery-settings-light", "battery-settings-light"),
+    (
+        "strip-battery-settings-light-fr",
+        "battery-settings-light-fr",
+    ),
+    ("strip-settings-clock-end-fr", "settings-clock-end-fr"),
+    ("strip-settings-empty", "settings-empty"),
+    ("strip-idle", "idle"),
+    ("strip-idle-fr", "idle-fr"),
+    ("strip-idle-never-fr", "idle-never-fr"),
+    ("strip-idle-30", "idle-30"),
+    ("strip-language", "language"),
+    ("strip-language-fr", "language-fr"),
+    ("strip-battery-level", "battery-level"),
+    ("strip-battery-level-percent", "battery-level-percent"),
+    ("strip-battery-level-fr", "battery-level-fr"),
+    ("strip-brightness", "brightness"),
+    ("strip-brightness-fr", "brightness-fr"),
+    ("strip-brightness-follow", "brightness-follow"),
+    ("strip-brightness-follow-fr", "brightness-follow-fr"),
+    ("strip-brightness-no-sensor-fr", "brightness-no-sensor-fr"),
+    ("strip-brightness-no-knob", "brightness-no-knob"),
+    ("strip-brightness-preview", "brightness-preview"),
+    ("strip-brightness-preview-fr", "brightness-preview-fr"),
+    ("strip-brightness-30", "brightness-30"),
+    ("strip-battery-brightness-low", "battery-brightness-low"),
+    (
+        "strip-battery-brightness-low-fr",
+        "battery-brightness-low-fr",
+    ),
+    ("strip-network-connected", "network-connected"),
+    ("strip-network-connected-fr", "network-connected-fr"),
+    ("strip-network-connecting", "network-connecting"),
+    ("strip-network-connecting-fr", "network-connecting-fr"),
+    ("strip-network-details", "network-details"),
+    ("strip-network-details-fr", "network-details-fr"),
+    ("strip-network-first-start-fr", "network-first-start-fr"),
+    ("strip-network-forget", "network-forget"),
+    ("strip-network-forget-widest-fr", "network-forget-widest-fr"),
+    ("strip-network-list", "network-list"),
+    ("strip-network-list-fr", "network-list-fr"),
+    ("strip-network-list-many", "network-list-many"),
+    ("strip-network-list-no-cable-fr", "network-list-no-cable-fr"),
+    ("strip-network-no-answer-fr", "network-no-answer-fr"),
+    ("strip-network-none", "network-none"),
+    ("strip-network-none-fr", "network-none-fr"),
+    ("strip-network-no-service-fr", "network-no-service-fr"),
+    ("strip-network-not-forgotten-fr", "network-not-forgotten-fr"),
+    ("strip-network-not-found-fr", "network-not-found-fr"),
+    ("strip-network-not-saved-fr", "network-not-saved-fr"),
+    ("strip-network-refused-fr", "network-refused-fr"),
+    ("strip-network-searching", "network-searching"),
+    ("strip-network-unavailable-fr", "network-unavailable-fr"),
+    ("strip-network-unplugged-fr", "network-unplugged-fr"),
+    ("strip-network-unsupported-fr", "network-unsupported-fr"),
+    ("strip-network-wrong-password", "network-wrong-password"),
+    (
+        "strip-network-wrong-password-fr",
+        "network-wrong-password-fr",
+    ),
+    ("strip-settings-wired", "settings-wired"),
+    ("strip-settings-wired-fr", "settings-wired-fr"),
+    ("strip-server-connected", "server-connected"),
+    ("strip-server-connected-fr", "server-connected-fr"),
+    ("strip-server-connecting", "server-connecting"),
+    ("strip-server-connecting-fr", "server-connecting-fr"),
+    ("strip-server-fixed", "server-fixed"),
+    ("strip-server-fixed-fr", "server-fixed-fr"),
+    ("strip-server-list", "server-list"),
+    ("strip-server-list-fr", "server-list-fr"),
+    ("strip-server-long-host-fr", "server-long-host-fr"),
+    ("strip-server-none", "server-none"),
+    ("strip-server-none-fr", "server-none-fr"),
+    ("strip-server-not-answering-fr", "server-not-answering-fr"),
+    ("strip-server-searching", "server-searching"),
+    ("strip-server-searching-fr", "server-searching-fr"),
+    ("strip-date-time", "date-time"),
+    ("strip-date-time-fr", "date-time-fr"),
+    ("strip-date-time-30", "date-time-30"),
+    ("strip-date-time-asked", "date-time-asked"),
+    ("strip-date-time-by-hand", "date-time-by-hand"),
+    ("strip-date-time-failed-fr", "date-time-failed-fr"),
+    ("strip-date-time-long-zone-fr", "date-time-long-zone-fr"),
+    ("strip-date-time-other-zone", "date-time-other-zone"),
+    ("strip-date-time-waiting", "date-time-waiting"),
+    ("strip-set-clock", "set-clock"),
+    ("strip-set-clock-fr", "set-clock-fr"),
+    ("strip-set-clock-failed-fr", "set-clock-failed-fr"),
+    ("strip-set-clock-longest", "set-clock-longest"),
+    ("strip-date-format", "date-format"),
+    ("strip-date-format-fr", "date-format-fr"),
+    ("strip-time-zone", "time-zone"),
+    ("strip-time-zone-fr", "time-zone-fr"),
+    ("strip-time-zone-failed-fr", "time-zone-failed-fr"),
+    ("strip-time-zone-none-fr", "time-zone-none-fr"),
+    ("strip-time-zone-utc", "time-zone-utc"),
+    ("strip-cities-europe", "cities-europe"),
+    ("strip-cities-europe-fr", "cities-europe-fr"),
+    ("strip-cities-america", "cities-america"),
+    ("strip-cities-failed-fr", "cities-failed-fr"),
+    ("strip-cities-longest", "cities-longest"),
+    ("strip-cities-other-region", "cities-other-region"),
+    ("strip-battery-time-zone-low", "battery-time-zone-low"),
+    ("strip-battery-cities-low", "battery-cities-low"),
+    ("strip-battery-cities-low-fr", "battery-cities-low-fr"),
+    ("strip-battery-date-time-low", "battery-date-time-low"),
+    ("strip-about", "about"),
+    ("strip-about-fr", "about-fr"),
+    ("strip-about-network-widest-fr", "about-network-widest-fr"),
+    ("strip-about-network-wifi", "about-network-wifi"),
+    ("strip-about-network-none-fr", "about-network-none-fr"),
+    ("strip-about-widest-fr", "about-widest-fr"),
+    ("strip-about-no-network", "about-no-network"),
+    ("strip-licences", "licences"),
+    ("strip-licences-fr", "licences-fr"),
+    ("strip-licences-end", "licences-end"),
+    ("strip-licence-text", "licence-text"),
+    ("strip-licence-text-fr", "licence-text-fr"),
+    ("strip-name-fixed", "name-fixed"),
+    ("strip-name-fixed-fr", "name-fixed-fr"),
+    ("strip-name-local", "name-local"),
+    ("strip-name-local-fr", "name-local-fr"),
+    ("strip-night-page", "night-page"),
+    ("strip-night-page-fr", "night-page-fr"),
+    ("strip-night-page-30", "night-page-30"),
+    ("strip-night-page-always-fr", "night-page-always-fr"),
+    ("strip-night-page-12h", "night-page-12h"),
+    ("strip-night-page-12h-fr", "night-page-12h-fr"),
+    ("strip-night-page-no-sensor-fr", "night-page-no-sensor-fr"),
+    ("strip-night-page-never", "night-page-never"),
+    ("strip-night-page-dark-fr", "night-page-dark-fr"),
+    ("strip-night-page-lit", "night-page-lit"),
+    ("strip-night-page-night", "night-page-night"),
+    ("strip-battery-night-page-low", "battery-night-page-low"),
+    (
+        "strip-battery-night-page-low-fr",
+        "battery-night-page-low-fr",
+    ),
+    ("strip-night-sheet", "night-sheet"),
+    ("strip-night-sheet-fr", "night-sheet-fr"),
+    ("strip-night-sheet-12h", "night-sheet-12h"),
+    ("strip-night-sheet-12h-end-fr", "night-sheet-12h-end-fr"),
+    ("strip-night-sheet-30", "night-sheet-30"),
+    ("strip-battery-night-sheet-low", "battery-night-sheet-low"),
+    (
+        "strip-battery-night-sheet-low-fr",
+        "battery-night-sheet-low-fr",
+    ),
+    ("strip-brightness-ends", "brightness"),
+    ("strip-brightness-ends-fr", "brightness-fr"),
+    ("strip-battery-settings-end", "battery-settings-light"),
+    ("strip-battery-settings-end-fr", "battery-settings-light-fr"),
+    ("strip-theme-amber", "night-theme"),
+    ("strip-theme-amber-fr", "night-theme-fr"),
+    ("strip-theme-30", "night-theme-30"),
+    ("strip-theme-white", "night-theme"),
+    ("strip-theme-red-fr", "night-theme-fr"),
+    ("strip-theme-low-battery", "night-theme"),
+    ("strip-theme-low-battery-fr", "night-theme-fr"),
+    ("strip-preview-amber", "night-preview-amber"),
+    ("strip-preview-amber-fr", "night-preview-amber-fr"),
+    ("strip-preview-white", "night-preview-white"),
+    ("strip-preview-white-fr", "night-preview-white-fr"),
+    ("strip-preview-red", "night-preview-red"),
+    ("strip-preview-red-fr", "night-preview-red-fr"),
+    ("strip-preview-30", "night-preview-30"),
+    ("strip-preview-no-alarm", "night-preview-amber-no-alarm"),
+    ("strip-preview-12h", "night-12h-preview"),
+    ("strip-preview-12h-fr", "night-12h-preview-fr"),
+    ("strip-preview-low-battery", "night-preview-amber"),
+    ("strip-preview-knob", "volume-night-preview-amber"),
+    ("strip-volume-own", "alarm-volume-own"),
+    ("strip-volume-own-fr", "alarm-volume-own-fr"),
+    ("strip-volume-own-30", "alarm-volume-own-30"),
+    ("strip-volume-default", "alarm-volume-default"),
+    ("strip-volume-default-fr", "alarm-volume-default-fr"),
+    ("strip-volume-default-30", "alarm-volume-default-30"),
+    ("strip-volume-full-fr", "alarm-volume-full-fr"),
+    ("strip-volume-empty", "alarm-volume-empty"),
+    ("strip-volume-min", "alarm-volume-min"),
+    ("strip-volume-under-min", "alarm-volume-under-min"),
+    ("strip-volume-network-down", "alarm-volume-network-down"),
+    ("strip-volume-settings", "alarm-volume-settings"),
+    ("strip-volume-settings-fr", "alarm-volume-settings-fr"),
+    ("strip-volume-settings-30", "alarm-volume-settings-30"),
+    ("strip-volume-settings-empty", "alarm-volume-settings-empty"),
+    ("strip-volume-settings-min", "alarm-volume-settings-min"),
+    ("strip-volume-settings-half", "alarm-volume-settings"),
+    ("strip-volume-settings-full", "alarm-volume-settings-full"),
+    ("strip-volume-unreachable", "alarm-volume-unreachable"),
+    ("strip-volume-unreachable-fr", "alarm-volume-unreachable-fr"),
+    ("strip-volume-own-low-battery", "alarm-volume-own"),
+    ("strip-volume-own-low-battery-fr", "alarm-volume-own-fr"),
+    ("strip-volume-settings-low-battery", "alarm-volume-settings"),
+    (
+        "strip-volume-settings-low-battery-fr",
+        "alarm-volume-settings-fr",
+    ),
+    (
+        "strip-volume-unreachable-low-battery",
+        "alarm-volume-unreachable",
+    ),
+    (
+        "strip-volume-unreachable-low-battery-fr",
+        "alarm-volume-unreachable-fr",
+    ),
+    ("strip-night-battery-amber", "battery-night-amber"),
+    ("strip-night-battery-white-low", "battery-night-white-low"),
+    ("strip-night-battery-red-silent", "battery-night-red-silent"),
+    ("strip-night-battery-percent-fr", "battery-night-percent-fr"),
+    ("strip-night-battery-snooze", "battery-night-snooze"),
+    ("strip-night-battery-12h-low", "night-12h-battery-low"),
 ];
 
 /// Only the header of a strip shows the name of the player: the screens drawn have none.
@@ -485,6 +774,41 @@ fn edited(name: &str, model: &mut Model) {
     }
 }
 
+/// The states of the night theme and of the alarm volume that only the strip draws.
+fn night_or_volume(scene: &mut Scene) {
+    let name = scene.name.trim_end_matches("-fr");
+    if !["strip-theme-", "strip-preview-", "strip-volume-"]
+        .iter()
+        .any(|page| name.starts_with(page))
+    {
+        return;
+    }
+    if name.ends_with("-low-battery") {
+        low_battery(scene);
+    }
+    let theme = match name {
+        "strip-theme-amber" => NightTheme::Amber,
+        "strip-theme-white" => NightTheme::White,
+        "strip-theme-red" => NightTheme::Red,
+        "strip-volume-settings-half" => {
+            let half = UiUpdate::AlarmDefaultVolume(Some(50));
+            scene.model.apply(&half, scene.at);
+            return;
+        }
+        _ => return,
+    };
+    let language = if scene.name.ends_with("-fr") {
+        Language::French
+    } else {
+        Language::English
+    };
+    let settings = SettingsView {
+        night_theme: theme,
+        ..posted(language)
+    };
+    scene.model.apply(&UiUpdate::Settings(settings), scene.at);
+}
+
 /// The queue and the alarms of the other forms fit in a strip: nothing scrolls there.
 fn lengthen(scene: &mut Scene) {
     match scene.name {
@@ -499,8 +823,32 @@ fn lengthen(scene: &mut Scene) {
                 .collect();
             scene.model.apply(&UiUpdate::Alarms(alarms), scene.at);
         }
+        "strip-opened-album-low"
+        | "strip-opened-playlist-grid-low"
+        | "strip-opened-album-low-network-fr" => {
+            low_battery(scene);
+        }
+        "strip-opened-album-menus" => {
+            if let Some(opened) = &mut scene.opened {
+                opened.menus = true;
+            }
+        }
+        "strip-brightness-ends" | "strip-brightness-ends-fr" => {
+            for (slider, at_width) in [(Slider::Day, 1.0), (Slider::Night, 0.0)] {
+                scene.model.light_press(slider, at_width);
+                scene.model.light_release();
+            }
+        }
+        "strip-battery-settings-end" | "strip-battery-settings-end-fr" => {
+            scene.settings_end = true;
+        }
         _ => {}
     }
+}
+
+fn low_battery(scene: &mut Scene) {
+    let low = Some(super::battery::LOW);
+    scene.model.apply(&UiUpdate::Battery(low), scene.at);
 }
 
 pub(super) fn all(from: &[Scene]) -> Vec<Scene> {
@@ -509,7 +857,7 @@ pub(super) fn all(from: &[Scene]) -> Vec<Scene> {
         .filter_map(|(name, source)| {
             let mut scene = over(from, source, name)?;
             scene.strip = true;
-            // Their own page may have no strip form: they are drawn over one that has.
+            // Over the Clock: the scenes they come from show them over their own page.
             if name.starts_with("strip-sheet-") || name.starts_with("strip-question-") {
                 scene.page = Page::Clock;
                 scene.menu = name.ends_with("-over-menu");
@@ -522,6 +870,7 @@ pub(super) fn all(from: &[Scene]) -> Vec<Scene> {
                 scene.queue = Some(queue);
             }
             edited(name, &mut scene.model);
+            night_or_volume(&mut scene);
             Some(scene)
         })
         .collect()

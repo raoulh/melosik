@@ -4,7 +4,9 @@ import {
     Button, CloudIcon, LockIcon, MenuRow, PlacedList, PlusIcon, SearchIcon, Spinner, Toast,
     WarnIcon,
 } from "components.slint";
+import { ColumnsMark } from "columns.slint";
 import { OverPage } from "settings.slint";
+import { SettingsColumns } from "settings_columns.slint";
 
 export enum ServerStage { none, list, state, fixed }
 export enum ServerIcon { none, spinner, warn, cloud }
@@ -35,20 +37,32 @@ export struct ServerData {
 
 export component ServerPage inherits OverPage {
     in property <ServerData> data;
+    in property <bool> low;
+    property <int> total: root.data.rows.length;
+    // On a strip, how far down the list was when it opened something in its place.
+    property <length> above;
     callback pick(int);
     callback main;
     callback other;
     title: root.data.title;
     bare: root.data.bare;
     if root.data.stage == ServerStage.list: PlacedList {
-        y: Theme.row-top;
+        y: Theme.strip ? SettingsColumns.top(false) : Theme.row-top;
         width: parent.width;
-        height: root.data.toast != "" ? Theme.sv-toast-list-h : Theme.set-list-h;
-        viewport-height: root.data.rows.length * Form.row-pitch;
+        height: Theme.strip ? root.height - self.y : root.data.toast != "" ? Theme.sv-toast-list-h : Theme.set-list-h;
+        viewport-height: !Theme.strip ? root.data.rows.length * Form.row-pitch
+            : SettingsColumns.content-h(root.total, root.low)
+                + (root.data.toast != "" ? Form.toast-h + Theme.set-strip-foot : 0);
+        init => {
+            if (Theme.strip) {
+                self.put(root.above);
+            }
+        }
+        changed viewport-y => { root.above = -self.viewport-y; }
         for row[i] in root.data.rows: MenuRow {
-            x: root.inset;
-            y: i * Form.row-pitch;
-            width: root.row-w;
+            x: root.cell-x(i, root.total);
+            y: root.cell-y(i, root.total, Form.row-pitch);
+            width: root.cell-w;
             label: row.label;
             strong: true;
             sub: row.sub;
@@ -63,35 +77,43 @@ export component ServerPage inherits OverPage {
             if row.kind == ServerRowKind.enter: PlusIcon { }
         }
     }
+    if Theme.strip && root.data.stage == ServerStage.list: ColumnsMark {
+        page-w: root.width;
+        top: SettingsColumns.top(false);
+        page-h: root.height;
+        content: SettingsColumns.content-h(root.total, root.low)
+            + (root.data.toast != "" ? Form.toast-h + Theme.set-strip-foot : 0);
+        above: root.above;
+    }
     if root.data.stage == ServerStage.list && root.data.toast != "": Toast {
-        x: Theme.gap;
-        y: Form.sv-toast-y;
-        width: root.width - 2 * Theme.gap;
+        x: Theme.strip ? root.width - Theme.gap - self.width : Theme.gap;
+        y: Theme.strip ? SettingsColumns.foot-y(self.height, root.height, root.low) : Form.sv-toast-y;
+        width: Theme.strip ? Theme.set-strip-toast-w : root.width - 2 * Theme.gap;
         text: root.data.toast;
     }
     if root.data.stage == ServerStage.state: Rectangle {
         if root.data.icon == ServerIcon.spinner: Spinner {
-            y: Theme.sv-spin-y;
+            y: Theme.strip ? Theme.set-strip-spin-y : Theme.sv-spin-y;
             width: Theme.spinner;
             height: Theme.spinner;
         }
         if root.data.icon == ServerIcon.warn: WarnIcon {
-            y: Theme.sv-icon-y;
+            y: Theme.strip ? Theme.set-strip-icon-y : Theme.sv-icon-y;
             width: Theme.ic-state;
             height: Theme.ic-state;
             opacity: Theme.icon-state;
         }
         if root.data.icon == ServerIcon.cloud: CloudIcon {
-            y: Theme.sv-icon-y;
+            y: Theme.strip ? Theme.set-strip-icon-y : Theme.sv-icon-y;
             width: Theme.ic-state;
             height: Theme.ic-state;
             opacity: Theme.icon-state;
         }
         Text {
             x: Theme.gap;
-            y: Theme.sv-title-y;
+            y: Theme.strip ? Theme.set-strip-head-y : Theme.sv-title-y;
             width: parent.width - 2 * Theme.gap;
-            height: Theme.sv-title-h;
+            height: Theme.strip ? Theme.set-strip-text-y - self.y : Theme.sv-title-h;
             text: root.data.head;
             color: Theme.fg;
             font-size: Theme.fs-title;
@@ -102,7 +124,7 @@ export component ServerPage inherits OverPage {
         }
         Text {
             x: Theme.state-side;
-            y: Theme.sv-text-y;
+            y: Theme.strip ? Theme.set-strip-text-y : Theme.sv-text-y;
             width: root.width - 2 * self.x;
             text: root.data.text;
             color: Theme.fg-dim;
@@ -112,7 +134,8 @@ export component ServerPage inherits OverPage {
             wrap: word-wrap;
         }
         if root.data.main != "": Button {
-            y: Theme.sv-main-y;
+            x: SettingsColumns.key-x(false, Theme.strip && root.data.other != "", root.width);
+            y: Theme.strip ? Theme.set-strip-keys-y : Theme.sv-main-y;
             width: Theme.sv-btn-w;
             strong: true;
             text: root.data.main;
@@ -121,7 +144,8 @@ export component ServerPage inherits OverPage {
             }
         }
         if root.data.other != "": Button {
-            y: Theme.sv-other-y;
+            x: SettingsColumns.key-x(true, Theme.strip && root.data.main != "", root.width);
+            y: Theme.strip ? Theme.set-strip-keys-y : Theme.sv-other-y;
             width: Theme.sv-btn-w;
             text: root.data.other;
             clicked => {
@@ -130,9 +154,9 @@ export component ServerPage inherits OverPage {
         }
     }
     if root.data.stage == ServerStage.fixed: MenuRow {
-        x: root.inset;
-        y: Theme.row-top;
-        width: root.row-w;
+        x: root.cell-x(0, 1);
+        y: Theme.strip ? SettingsColumns.top(false) : Theme.row-top;
+        width: root.cell-w;
         label: root.data.head;
         strong: true;
         sub: root.data.main;
@@ -142,7 +166,7 @@ export component ServerPage inherits OverPage {
     }
     if root.data.stage == ServerStage.fixed: Text {
         x: Theme.state-side;
-        y: Theme.pn-note-y;
+        y: Theme.strip ? Theme.set-strip-note-y : Theme.pn-note-y;
         width: root.width - 2 * self.x;
         text: root.data.text;
         color: Theme.fg-dim;

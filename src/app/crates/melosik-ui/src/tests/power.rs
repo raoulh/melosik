@@ -90,29 +90,14 @@ impl Stage {
         Self::sized(view, more, None, (720, 720))
     }
 
-    fn sized(
-        view: AmbientView,
-        more: &[UiUpdate],
-        art: Option<scenes::Art>,
-        size: (u32, u32),
-    ) -> Self {
-        Self::shaped(view, more, art, size, false)
-    }
-
-    pub(super) fn on_strip(view: AmbientView, more: &[UiUpdate], size: (u32, u32)) -> Self {
-        Self::shaped(view, more, None, size, true)
-    }
-
-    fn shaped(
+    pub(super) fn sized(
         view: AmbientView,
         more: &[UiUpdate],
         art: Option<scenes::Art>,
         (width, height): (u32, u32),
-        strip: bool,
     ) -> Self {
         let ui = offscreen_window().unwrap();
         let mut scene = scene_named("clock-day");
-        scene.strip = strip;
         scene.art = art;
         scene.model = Model::new(crate::text::Lang::En, "lms");
         scene.model.set_has_cover(art.is_some());

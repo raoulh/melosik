@@ -5,6 +5,8 @@ use melosik_core::{ConnectionState, Durations, Lane, Language, OpenedKind, Setti
 use super::*;
 use crate::{ListAct, ListHead};
 
+mod strip;
+
 /// SPEC heights in the square: the header and the row of keys over the first line.
 const COVERED: f32 = 278.0;
 const LIST_TOP: f32 = 96.0;

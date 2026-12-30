@@ -6,7 +6,7 @@ State as of 2026-12-30.
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
 - UI mocked up and validated on 363 screens: [design/ui/SPEC.md](design/ui/SPEC.md);
   wide screens: [design/ui/SPEC-wide.md](design/ui/SPEC-wide.md); a 1280×400 strip:
-  [design/ui/SPEC-strip.md](design/ui/SPEC-strip.md), being coded.
+  [design/ui/SPEC-strip.md](design/ui/SPEC-strip.md), coded, never seen on a real panel.
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D, with the Hublot
   form (SQ-110) and the choices of the human (SQ-111):
   `bin/build <worktree> --target cad` exports the parts to print; the body is printed since
@@ -298,8 +298,7 @@ State as of 2026-12-30.
   What LMS refuses is told: a list it could not get, a save during a scan, a default alarm volume;
   an edit cut by the network keeps the queue on screen (SQ-187).
   The last wide pages are merged: alarm editor (SQ-180), album grid and opened lists (SQ-181), menu
-  of an item (SQ-182), keyboard and its pages (SQ-183). The wide form starts at 16:10. Alarm volume
-  and night theme stay in the centred square, and so does everything on a 1280×400 strip.
+  of an item (SQ-182), keyboard and its pages (SQ-183). The wide form starts at 16:10.
   The knob sets the volume of a ring, never under 10 %; the built-in sound really rises for 20 s;
   an answer given to a late server or between two close alarms is not lost (SQ-186).
   `--metrics` writes one line per interval: rate in motion, drawing time, wait for the display,
@@ -318,17 +317,19 @@ State as of 2026-12-30.
   when Melosik did (SQ-201).
   The volume of the knob is heard at once, without waiting for LMS, and is sent to it as before
   (SQ-198): [software/lms.md](software/lms.md).
-  The strip form 1280×400 has its canvas, its common parts, its Clock and its menu (SQ-197); the
-  app does not show it before every page has it.
+  The strip form 1280×400 has its canvas, its common parts, its Clock and its menu (SQ-197).
   The percentage of the battery follows a measured discharge curve (SQ-164).
   The volume comes back right after the bridge is plugged in again, and an alarm just after a notch
   for the music rings at its own level (SQ-213): [software/audio.md](software/audio.md).
   Six pages have their 1280×400 strip form, in one PR: Now playing with its queue (SQ-202), alarm
   ringing and snooze (SQ-203), lists (SQ-204), item menu and dialogs (SQ-205), keyboard (SQ-206),
-  alarm editor (SQ-207). The form stays off in the app until the four last pages have it.
+  alarm editor (SQ-207).
   The glyphs leave the generated source of the interface (SQ-215): a build of the three targets
   holds 11 GB at worst, where the 16 GB of the machine of GitHub were not enough:
   [software/ui.md](software/ui.md#glyph-pixels).
+  The 1280×400 strip has every page: albums (SQ-208), settings (SQ-209), night theme and alarm
+  volume (SQ-210), battery at night (SQ-211), in one PR. A window of that shape gets the form by
+  itself; it was never seen on a real panel: [software/ui.md](software/ui.md#strip-layout).
   The cells and the jack of the drawer are held by the shape of the parts (SQ-178): the drawer is
   being printed again; the rear cap of SQ-156 is printed and takes a notch cut by hand.
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
@@ -718,15 +719,14 @@ State as of 2026-12-30.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, in progress: the pages of the 1280×400 strip. The light sensor received is checked against
-  its printed slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the
-  battery module are held by the acrylic plate delivered with it, as the human asked, and the
-  12.6 V jack by a slide (SQ-178): to be assembled.
-- Wide screens: the pages of [SPEC-wide.md](design/ui/SPEC-wide.md) are done, most of them in two
-  PRs, as the human chose, to spend one verification on several pages. The Clock (SQ-151) was
-  validated by the human on the PC on 2026-12-28, the others are to be seen there. Left, for
-  the 1280×400 strip of [SPEC-strip.md](design/ui/SPEC-strip.md): albums, settings, night theme
-  and alarm volume, battery; then the app shows it.
+- Code, next: two checks that a slow machine turns red without a defect, the control run of the
+  group test and the timed tests of the app. The light sensor received is checked against its
+  printed slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the battery
+  module are held by the acrylic plate delivered with it, as the human asked, and the 12.6 V jack
+  by a slide (SQ-178): to be assembled.
+- Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) and of the 1280×400 strip of
+  [SPEC-strip.md](design/ui/SPEC-strip.md) is done. The wide Clock (SQ-151) was validated by the
+  human on the PC on 2026-12-28; the other pages are to be seen there, the strip included.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

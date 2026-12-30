@@ -1,0 +1,56 @@
+{
+  "task": "SQ-211",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "strip-not-chosen",
+      "file": "src/app/crates/melosik-ui/src/scale.rs",
+      "old": "    } else if STRIP_RATIOS.contains(&r) {\n        Layout::Strip\n",
+      "new": "    } else if STRIP_RATIOS.contains(&r) {\n        Layout::CenteredSquare\n",
+      "why": "A screen of the shape of a strip would keep the centered square, with its bands on both sides.",
+      "expect": [
+        "a_screen_of_the_shape_of_a_strip_gets_it_and_no_other"
+      ]
+    },
+    {
+      "id": "strip-page-in-its-square",
+      "file": "src/app/crates/melosik-ui/ui/app.slint",
+      "old": " || page == Page.search\n    }\n    // How many bars",
+      "new": "\n    }\n    // How many bars",
+      "why": "A page left out of the strip would be drawn in a square 720 units high, cut at the bottom.",
+      "expect": [
+        "no_page_of_a_strip_stays_in_its_square"
+      ]
+    },
+    {
+      "id": "strip-follows-a-forced-scale",
+      "file": "src/app/crates/melosik-ui/src/lib.rs",
+      "old": "    let scale = if strip {",
+      "new": "    let scale = if strip && forced.is_none() {",
+      "why": "A scale forced in the config would enlarge the zones of the strip past its height.",
+      "expect": [
+        "neither_the_diagonal_nor_a_forced_scale_changes_the_keys_of_a_strip"
+      ]
+    },
+    {
+      "id": "strip-night-battery-place",
+      "file": "src/app/crates/melosik-ui/ui/night.slint",
+      "old": "        y: Theme.strip ? Theme.ng-strip-battery-top : Theme.bt-ng-top;",
+      "new": "        y: Theme.bt-ng-top;",
+      "why": "The battery line of the night Clock would be drawn at the place of the square, under the bottom of the strip.",
+      "expect": [
+        "the_strip_night_has_one_centred_line_for_the_battery_in_the_colour_of_the_theme"
+      ]
+    },
+    {
+      "id": "strip-night-battery-over-snooze",
+      "file": "src/app/crates/melosik-ui/ui/night.slint",
+      "old": "root.data.battery.mark != BatteryMark.none && !root.asked: BatteryNote",
+      "new": "root.data.battery.mark != BatteryMark.none: BatteryNote",
+      "why": "The battery line would lie over what the night Clock asks about the snooze.",
+      "expect": [
+        "the_strip_night_that_asks_for_the_snooze_says_nothing_of_the_battery"
+      ]
+    }
+  ]
+}

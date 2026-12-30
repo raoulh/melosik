@@ -21,7 +21,7 @@ fn row(canvas: f32, seen: usize) -> [f32; 4] {
     [x, TOP + PITCH * (seen / 2) as f32, wide, PITCH - 1.0]
 }
 
-fn middle([x, y, w, h]: [f32; 4]) -> (f32, f32) {
+pub(super) fn middle([x, y, w, h]: [f32; 4]) -> (f32, f32) {
     (x + w / 2.0, y + h / 2.0)
 }
 
@@ -42,7 +42,7 @@ fn hits(screen: &Screen) -> Hits {
     hits
 }
 
-fn drag(screen: &Screen, path: &[(f32, f32)]) {
+pub(super) fn drag(screen: &Screen, path: &[(f32, f32)]) {
     let unit = screen.unit();
     let path: Vec<_> = path.iter().map(|(x, y)| (x * unit, y * unit)).collect();
     finger(&screen.ui, 100, &path);
@@ -60,7 +60,7 @@ const LISTS: [(&str, usize); 6] = [
     ("alarms-six", 6),
 ];
 
-fn on_strip(name: &str, size: (u32, u32)) -> Screen {
+pub(super) fn on_strip(name: &str, size: (u32, u32)) -> Screen {
     let mut scene = scene_named(name);
     scene.strip = true;
     Screen::on(scene, size)
@@ -260,16 +260,11 @@ fn the_search_of_the_library_opens_from_the_header_of_a_list() {
     }
 }
 
-const SQUARE: (u32, u32) = (720, 720);
+pub(super) const SQUARE: (u32, u32) = (720, 720);
 
-/// The window takes another size, on a strip or not.
-fn turn(ui: &AppWindow, (width, height): (u32, u32), strip: bool) {
-    if strip {
-        assert!(set_strip(ui, info((width, height))));
-    } else {
-        set_screen(ui, info((width, height)), None);
-        assert!(!ui.get_wide());
-    }
+pub(super) fn turn(ui: &AppWindow, (width, height): (u32, u32)) {
+    set_screen(ui, info((width, height)), None);
+    assert!(!ui.get_wide());
     render_capture(ui, width, height).unwrap();
 }
 
@@ -284,10 +279,10 @@ fn a_window_that_becomes_a_strip_and_back_keeps_the_first_rows() {
         drag(&screen, &[(x, 500.0), (x, 399.0), (x, 399.0)]);
         screen.tap(middle(row(canvas, 0)));
         assert_eq!(hits.take(), [2], "{size:?}");
-        turn(ui, SQUARE, false);
+        turn(ui, SQUARE);
         finger(ui, 16, &[(300.0, 149.0)]);
         assert_eq!(hits.take(), [2], "{size:?}: square");
-        turn(ui, size, true);
+        turn(ui, size);
         screen.tap(middle(row(canvas, 0)));
         assert_eq!(hits.take(), [2], "{size:?}: strip again");
     }
@@ -330,10 +325,10 @@ fn a_line_half_passed_keeps_its_first_row_in_sight_out_of_the_strip() {
             assert_eq!(hits.take(), [first + 2], "{size:?} {name}");
             screen.tap((x, TOP + PITCH * 0.5));
             assert_eq!(hits.take(), [first + 4], "{size:?} {name}: half passed");
-            turn(ui, SQUARE, false);
+            turn(ui, SQUARE);
             finger(ui, 16, &[(300.0, square)]);
             assert_eq!(hits.take(), [first + 2], "{size:?} {name}: square");
-            turn(ui, size, true);
+            turn(ui, size);
             screen.tap(middle(row(canvas, 0)));
             assert_eq!(hits.take(), [first + 2], "{size:?} {name}: strip again");
         }
@@ -360,7 +355,7 @@ fn the_alarms_keep_their_place_out_of_the_strip_after_the_server_came_back() {
         screen.rest();
         screen.tap(middle(row(canvas, 0)));
         assert_eq!(hits.take(), [2], "{size:?}");
-        turn(&screen.ui, SQUARE, false);
+        turn(&screen.ui, SQUARE);
         finger(&screen.ui, 16, &[(300.0, 159.0)]);
         assert_eq!(hits.take(), [2], "{size:?}: square");
     }

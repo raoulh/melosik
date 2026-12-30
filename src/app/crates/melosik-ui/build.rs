@@ -12,9 +12,9 @@ use swash::zeno::Format;
 mod pixels;
 use pixels::{Glyphs, Shape};
 
-// Font sizes of the SPEC tokens (px at 720×720) and the planned scales: 400 px (centered
-// square of 1280×400), 480 px (480×480 and 800×480), 720 and 1080 px. A size computed at run
-// time outside this list is drawn from the nearest embedded size.
+// Font sizes of the SPEC tokens (px at 720×720) and the planned scales: 400 px (a centered
+// square 400 px high, as on 1000×400), 480 px (480×480, 800×480 and the 1280×400 strip, whose
+// scale is close), 720 and 1080 px. A size outside this list is drawn from the nearest one.
 const BASE_SIZES: [f32; 7] = [28.0, 32.0, 34.0, 36.0, 40.0, 80.0, 200.0];
 const SIDES: [f32; 4] = [400.0, 480.0, 720.0, 1080.0];
 // A wide screen 600 px high shows its largest digits from the glyphs of 480 px, a fifth smaller,

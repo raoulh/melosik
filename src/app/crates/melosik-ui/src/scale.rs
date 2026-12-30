@@ -54,20 +54,14 @@ pub fn scale_for(screen: ScreenInfo, forced: Option<f32>) -> f32 {
     scale.clamp(MIN_SCALE, MAX_SCALE)
 }
 
-/// Whether the strip pages can be drawn on this screen.
-pub fn fits_strip(width_px: u32, height_px: u32) -> bool {
-    height_px > 0 && STRIP_RATIOS.contains(&(width_px as f32 / height_px as f32))
-}
-
 /// The strip pages fill the height to the unit: neither a diagonal nor a forced scale can
 /// enlarge their keys.
 pub fn strip_scale(height_px: u32) -> f32 {
     (height_px as f32 / STRIP_HEIGHT).clamp(MIN_SCALE, MAX_SCALE)
 }
 
-/// A strip screen gets the centered square, though `Layout::Strip` exists: a window has one
-/// scale, and a page in its square needs 720 units of height where a strip page has 594. The two
-/// cannot stand side by side, so the strip is chosen here once every page has its form.
+/// A window has one scale, and a page in its square needs 720 units of height where a strip page
+/// has 594: on a strip, a page without a strip form would be cut.
 pub fn layout_for(width_px: u32, height_px: u32) -> Layout {
     if height_px == 0 {
         return Layout::CenteredSquare;
@@ -77,6 +71,8 @@ pub fn layout_for(width_px: u32, height_px: u32) -> Layout {
         Layout::Square
     } else if WIDE_RATIOS.contains(&r) {
         Layout::Wide
+    } else if STRIP_RATIOS.contains(&r) {
+        Layout::Strip
     } else {
         Layout::CenteredSquare
     }
@@ -120,7 +116,7 @@ mod tests {
         assert_eq!(layout_for(800, 720), Layout::Square);
         assert_eq!(layout_for(720, 900), Layout::Square);
         assert_eq!(layout_for(901, 720), Layout::CenteredSquare);
-        assert_eq!(layout_for(1280, 400), Layout::CenteredSquare);
+        assert_eq!(layout_for(1280, 400), Layout::Strip);
         assert_eq!(layout_for(400, 1280), Layout::CenteredSquare);
         assert_eq!(layout_for(720, 0), Layout::CenteredSquare);
         assert_eq!(viewport_side(1280, 400), 400);
@@ -151,9 +147,7 @@ mod tests {
             (1251, 1000),
             (1589, 1000),
             (1801, 1000),
-            (1280, 400),
-            (1120, 400),
-            (1440, 400),
+            (1000, 400),
             (0, 0),
         ] {
             assert_eq!(layout_for(w, h), Layout::CenteredSquare, "{w}x{h}");
@@ -186,8 +180,8 @@ mod tests {
     #[test]
     fn a_strip_goes_from_2_8_to_3_6() {
         for (w, h) in [(1120, 400), (1280, 400), (1440, 400), (1920, 600)] {
-            assert!(fits_strip(w, h), "{w}x{h}");
-            assert!(!fits_strip(h, w), "{h}x{w}");
+            assert_eq!(layout_for(w, h), Layout::Strip, "{w}x{h}");
+            assert_eq!(layout_for(h, w), Layout::CenteredSquare, "{h}x{w}");
         }
         for (w, h) in [
             (1119, 400),
@@ -198,7 +192,7 @@ mod tests {
             (0, 400),
             (0, 0),
         ] {
-            assert!(!fits_strip(w, h), "{w}x{h}");
+            assert_ne!(layout_for(w, h), Layout::Strip, "{w}x{h}");
         }
     }
 

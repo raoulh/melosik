@@ -158,8 +158,8 @@ RS100-4 speaker: [hardware/audio.md](../hardware/audio.md#high-pass-filter).
 | `backend` | string `auto`, `linuxkms`, `winit` | `auto` | Slint backend; `auto` follows `SLINT_BACKEND`, then Slint's choice. `linuxkms` is refused when `/dev/dri` has no `card*` and neither `SLINT_DRM_DEVICE` nor `SLINT_BACKEND_LINUXFB` is set; a window that cannot open is logged as an error and the player and the alarm run without a screen |
 | `size` | string `WxH` | screen size | window size on a desktop; ignored by `linuxkms` |
 | `fullscreen` | bool | false | full screen on a desktop |
-| `diagonal_mm` | float | absent | screen diagonal, for the scale ([architecture.md](architecture.md#adaptable-ui-d-16)) |
-| `scale` | float 0.5–3 | computed | forces the scale |
+| `diagonal_mm` | float | absent | screen diagonal, for the scale ([architecture.md](architecture.md#adaptable-ui-d-16)). It does not enlarge the keys of a strip, whose size follows from its height alone |
+| `scale` | float 0.5–3 | computed | forces the scale; without effect on a strip |
 | `rotation` | int 0, 90, 180, 270 | 0 | screen rotation on `linuxkms`, passed as `SLINT_KMS_ROTATION` unless that variable is already set; no effect on `winit` |
 
 ### `[backlight]` (absent: no brightness control)

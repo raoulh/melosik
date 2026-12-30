@@ -1,0 +1,56 @@
+{
+  "task": "SQ-208",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "strip-grid-capped-columns",
+      "file": "src/app/crates/melosik-ui/ui/browse.slint",
+      "old": "        : Theme.strip ? root.that-fit : min(root.that-fit, Theme.br-wide-columns);",
+      "new": "        : min(root.that-fit, Theme.br-wide-columns);",
+      "why": "The covers of a strip would stop at the five columns of a wide page, far apart, instead of filling the line.",
+      "expect": [
+        "each_cover_of_a_line_answers_and_the_gaps_do_not"
+      ]
+    },
+    {
+      "id": "strip-album-keys-under-the-banner",
+      "file": "src/app/crates/melosik-ui/ui/browse.slint",
+      "old": "        keys-y: root.low ? Theme.alb-strip-keys-low-y : Theme.alb-strip-keys-y;",
+      "new": "        keys-y: Theme.alb-strip-keys-y;",
+      "why": "On a low battery the banner would lie over Play and Add to end, and take their touches.",
+      "expect": [
+        "the_keys_of_an_opened_list_rise_above_the_banner_of_a_low_battery"
+      ]
+    },
+    {
+      "id": "strip-album-cover-size",
+      "file": "src/app/crates/melosik-ui/src/browse_screen.rs",
+      "old": "            theme.get_alb_strip_cover()",
+      "new": "            theme.get_oh_cover()",
+      "why": "The cover of an opened list would be asked at the size of the square and drawn stretched.",
+      "expect": [
+        "the_covers_of_a_strip_are_asked_at_the_size_they_are_shown"
+      ]
+    },
+    {
+      "id": "strip-last-line-under-the-banner",
+      "file": "src/app/crates/melosik-ui/ui/browse.slint",
+      "old": "        + (Theme.strip && root.low ? Theme.cols-strip-low : 0);",
+      "new": "        + (root.two && root.low ? Theme.cols-strip-low : 0);",
+      "why": "The last covers or the last track would stay under the banner of the low battery.",
+      "expect": [
+        "the_last_line_scrolls_clear_of_the_banner_of_a_low_battery"
+      ]
+    },
+    {
+      "id": "strip-list-under-the-network-banner",
+      "file": "src/app/crates/melosik-ui/ui/browse.slint",
+      "old": "    property <length> list-top: Theme.strip ? root.rows-top : root.beside ? Theme.oh-wide-rows-y",
+      "new": "    property <length> list-top: Theme.strip ? Columns.top(false) : root.beside ? Theme.oh-wide-rows-y",
+      "why": "The banner of a lost network would lie over the first covers and the first track.",
+      "expect": [
+        "a_cover_and_a_track_start_under_the_network_banner_and_scroll"
+      ]
+    }
+  ]
+}

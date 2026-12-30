@@ -30,7 +30,7 @@ fn turn(rig: &Rig, (w, h): (u32, u32)) {
 
 fn beside(current: u32, total: u32) -> Rig {
     let rig = Rig::new();
-    assert!(crate::set_strip(&rig.ui, info(STRIP)));
+    crate::set_screen(&rig.ui, info(STRIP), None);
     rig.player(playing(current, total, 1.0));
     rig.ui.invoke_choose(Page::NowPlaying);
     rig.ui.invoke_end_slide();
@@ -451,7 +451,7 @@ fn a_change_of_shape_gives_the_open_page_its_queue_and_takes_it_back() {
     let rig = over_now_playing(50, 80);
     turn(&rig, SQUARE);
     assert!(!rig.screen.borrow().queue.shown());
-    assert!(crate::set_strip(&rig.ui, info(STRIP)));
+    crate::set_screen(&rig.ui, info(STRIP), None);
     turn(&rig, STRIP);
     turn(&rig, STRIP);
     rig.settle(80, Some(50));
@@ -469,7 +469,7 @@ fn a_change_of_shape_gives_the_open_page_its_queue_and_takes_it_back() {
 #[test]
 fn a_refusal_told_as_the_page_arrives_stays() {
     let rig = Rig::new();
-    assert!(crate::set_strip(&rig.ui, info(STRIP)));
+    crate::set_screen(&rig.ui, info(STRIP), None);
     rig.player(playing(2, 6, 1.0));
     rig.ui.invoke_choose(Page::NowPlaying);
     rig.ui.invoke_end_slide();

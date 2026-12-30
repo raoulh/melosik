@@ -13,8 +13,8 @@ The human confirmed four of these choices on 2026-12-15: the alarm (D-22), the e
 - **Portable**: the app runs on any Linux, on a board or a desktop, with no Rockchip-specific
   code. Everything specific to a board comes from the config file or the command-line
   options: buttons, input devices, backlight, sensors, RTC and audio output (D-15).
-- **Adaptable**: the UI adapts to the size and shape of the screen. 720×720 comes first; the
-  1280×400 strip of enclosure B and other formats come later (D-16).
+- **Adaptable**: the UI adapts to the size and shape of the screen. 720×720 comes first,
+  then 16:9 and 16:10 screens and the 1280×400 strip of enclosure B (D-16).
 - **Replaces squeezelite and Jive**: one app is both the LMS player and the controller with a
   screen, like SqueezePlay on the Squeezebox Radio (D-17).
 - **Tested in CI**: all code, with coverage that is measured and blocking (D-18).
@@ -317,7 +317,7 @@ engine.
 ```rust
 pub struct ScreenInfo { pub width_px: u32, pub height_px: u32, pub diagonal_mm: Option<f32> }
 pub fn scale_for(screen: ScreenInfo, forced: Option<f32>) -> f32;
-pub enum Layout { Square, Strip, CenteredSquare }
+pub enum Layout { Square, Wide, Strip, CenteredSquare }
 pub fn layout_for(width_px: u32, height_px: u32) -> Layout;
 pub struct Ui { … }
 impl Ui {
@@ -890,17 +890,20 @@ What the screen makes of it: [ui.md](ui.md#battery).
   pixel density divided by the reference density, so a touch target keeps the same size under
   the finger. Otherwise the short side divided by 720. The result is clamped to [0.5, 3].
   The reference is the 720×720 screen with a 4″ (101.6 mm) diagonal: 720 / (101.6 / √2) ≈
-  10.0 px/mm.
+  10.0 px/mm. A strip follows neither: its scale is height / 594, whatever the diagonal and the
+  forced scale.
 - **Layout** from the ratio r = width / height:
   - 0.8 ≤ r ≤ 1.25: `Square` (the SPEC layout);
   - 1.59 ≤ r ≤ 1.8: `Wide` ([SPEC-wide](../design/ui/SPEC-wide.md)), from 16:10 to 16:9 with a
     small margin, since 1366×768 is a hair wider than 16:9. One unit is height / 720. A page
     without a wide form is drawn in the centered square: [ui.md](ui.md#wide-layout);
-  - r ≥ 2.5: `Strip`, once mocked up and specified (enclosure B); until then `CenteredSquare`;
+  - 2.8 ≤ r ≤ 3.6: `Strip` ([SPEC-strip](../design/ui/SPEC-strip.md)), such as the 1280×400 panel of
+    enclosure B: [ui.md](ui.md#strip-layout);
   - otherwise (portrait, 4:3, 3:2, or between two of the ranges above): `CenteredSquare`, a
     square of side min(width, height), centered.
-- On a desktop, resizing the window picks the layout again; the scale is computed again only
-  without `diagonal_mm` and without a forced scale.
+- On a desktop, resizing the window picks the layout again; the scale is computed again
+  without `diagonal_mm` and without a forced scale, and always for a strip, or when the window
+  stops being one.
 - A new layout starts with a round of mockups (ui-designer) and a SPEC section, then is
   implemented without touching the models.
 - **Fonts**: the software renderer pre-renders the embedded glyphs at the sizes written in the

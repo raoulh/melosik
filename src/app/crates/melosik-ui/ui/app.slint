@@ -50,6 +50,7 @@ import {
 import { ModeData, ModesLabels, ModesSheet, PillData } from "modes.slint";
 import { ModesSheetStrip } from "modes_strip.slint";
 import { Columns, RowSpot } from "columns.slint";
+import { SettingsColumns } from "settings_columns.slint";
 
 export {
     FieldData, KeyboardCounter, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
@@ -291,8 +292,7 @@ export component AppWindow inherits Window {
     out property <length> keyboard-line-w: KeyboardPlace.field-w(root.keyboard-w,
         root.wide, root.keyboard.eye, root.keyboard.search)
         - 2 * KeyboardPlace.field-pad - Theme.kb-caret-w;
-    // The keyboard has a strip form, whatever the page under it has.
-    property <length> keyboard-w: Theme.strip ? root.view-w : root.w-of(root.keyboard-page);
+    property <length> keyboard-w: root.w-of(root.keyboard-page);
     // The last searches, above the keys of a wide screen.
     in property <[SearchRow]> keyboard-recents;
     callback keyboard-recent(int);
@@ -530,6 +530,8 @@ export component AppWindow inherits Window {
     callback choose-idle(int);
     // A finger on a slider, the night one when true: how far along it, then as it moves.
     callback brightness-press(bool, float);
+    // The keys under a slider, on a strip.
+    callback brightness-step(bool, int);
     callback brightness-move(float);
     callback brightness-release;
     callback brightness-cancel;
@@ -735,12 +737,22 @@ export component AppWindow inherits Window {
         root.front = to;
     }
     public function zones-end() -> length {
+        if (Theme.strip) {
+            return min(0, root.side - SettingsColumns.top(false)
+                - SettingsColumns.content-h(root.zones.regions.length + 1, root.battery-low));
+        }
         return min(0, root.side - Theme.dt-list-y - (root.zones.regions.length + 1) * Theme.dt-row-h);
     }
     // Where the list of a region opens: the present city in the middle, or the top without one.
     public function cities-start() -> length {
         if (root.zones.city < 0) {
             return 0;
+        }
+        if (Theme.strip) {
+            let total = root.cities.labels.length;
+            let strip-view = root.side - SettingsColumns.top(false);
+            let last = min(0, strip-view - SettingsColumns.content-h(total, root.battery-low));
+            return clamp((strip-view - Theme.row-h) / 2 - SettingsColumns.y-of(root.zones.city, total), last, 0);
         }
         let view = root.side - Theme.dt-list-y;
         let end = min(0, view - root.cities.labels.length * Theme.dt-row-h);
@@ -776,11 +788,19 @@ export component AppWindow inherits Window {
             || page == Page.night-theme || page == Page.night-preview
             || page == Page.alarm-volume
     }
-    // The pages that have a strip form. Another one is drawn in the square, cut: its height is
-    // 720 units and a strip has 594.
+    // Every page: one left out would be drawn in its square, cut, whose height is 720 units
+    // when a strip has 594.
     public pure function has-strip(page: Page) -> bool {
         page == Page.clock || page == Page.now-playing || page == Page.browse || page == Page.queue
-            || page == Page.alarms
+            || page == Page.alarms || page == Page.alarm-volume || page == Page.night-theme
+            || page == Page.night-preview
+            || page == Page.settings || page == Page.brightness || page == Page.night
+            || page == Page.idle-delay || page == Page.battery-level || page == Page.language
+            || page == Page.date-time || page == Page.date-format || page == Page.time-zone
+            || page == Page.zone-cities || page == Page.set-clock || page == Page.network
+            || page == Page.server || page == Page.about || page == Page.network-info
+            || page == Page.licences || page == Page.licence-text || page == Page.player-name
+            || page == Page.playlist-name || page == Page.search
     }
     // How many bars of the waveform would start in its width.
     out property <float> wave-pitches: playing-page.bar-w / Theme.pl-wave-pitch;
@@ -1061,6 +1081,7 @@ export component AppWindow inherits Window {
                 x: root.x-of(Page.settings);
                 width: root.w-of(Page.settings);
                 height: root.side;
+                low: root.battery-low;
                 data: root.settings;
                 scroll <=> root.settings-scroll;
                 backdrop: root.backdrop;
@@ -1129,6 +1150,7 @@ export component AppWindow inherits Window {
                 x: root.x-of(Page.time-zone);
                 width: root.w-of(Page.time-zone);
                 height: root.side;
+                low: root.battery-low;
                 data: root.zones;
                 failure: root.date-time.failure;
                 busy: root.date-time.busy;
@@ -1151,6 +1173,7 @@ export component AppWindow inherits Window {
                 x: root.x-of(Page.zone-cities);
                 width: root.w-of(Page.zone-cities);
                 height: root.side;
+                low: root.battery-low;
                 data: root.cities;
                 marks: root.zones;
                 failure: root.date-time.failure;
@@ -1203,6 +1226,7 @@ export component AppWindow inherits Window {
                 move(at) => { root.brightness-move(at); }
                 release => { root.brightness-release(); }
                 cancel => { root.brightness-cancel(); }
+                step(night, by) => { root.brightness-step(night, by); }
             }
             if root.holds(Page.night): NightPage {
                 visible: root.seen(Page.night);
@@ -1263,6 +1287,7 @@ export component AppWindow inherits Window {
                 x: root.x-of(Page.licences);
                 width: root.w-of(Page.licences);
                 height: root.side;
+                low: root.battery-low;
                 data: root.licences;
                 scroll <=> root.licences-scroll;
                 backdrop: root.backdrop;
@@ -1279,6 +1304,7 @@ export component AppWindow inherits Window {
                 x: root.x-of(Page.licence-text);
                 width: root.w-of(Page.licence-text);
                 height: root.side;
+                low: root.battery-low;
                 data: root.licence;
                 scroll <=> root.licence-scroll;
                 backdrop: root.backdrop;
@@ -1321,6 +1347,7 @@ export component AppWindow inherits Window {
                 data: root.alarm-volume;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
+                low: root.battery-low;
                 back => { root.back(); }
                 press(delta) => { root.volume-press(delta); }
                 release => { root.editor-release(); }
@@ -1343,6 +1370,7 @@ export component AppWindow inherits Window {
                 x: root.x-of(Page.server);
                 width: root.w-of(Page.server);
                 height: root.side;
+                low: root.battery-low;
                 data: root.server;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
@@ -1361,6 +1389,7 @@ export component AppWindow inherits Window {
                 x: root.x-of(Page.network);
                 width: root.w-of(Page.network);
                 height: root.side;
+                low: root.battery-low;
                 data: root.network;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
@@ -1430,6 +1459,7 @@ export component AppWindow inherits Window {
                 data: root.alarm-volume;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
+                low: root.battery-banner.open;
                 back => { root.volume-back(); }
                 press(delta) => { root.volume-press(delta); }
                 release => { root.editor-release(); }

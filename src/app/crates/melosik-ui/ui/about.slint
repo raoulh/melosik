@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { MenuRow, RowList, ScrollMark } from "components.slint";
 import { OverPage } from "settings.slint";
+import { SettingsColumns } from "settings_columns.slint";
 
 export struct AboutLine {
     text: string,
@@ -65,14 +66,24 @@ component AboutRow inherits MenuRow {
     strong: true;
 }
 
+// The same row where its height depends on the form. Apart: a height set from outside is rounded
+// otherwise, and the chevrons of the licences of a square screen would change.
+component AboutCell inherits MenuRow {
+    height: Theme.strip ? Theme.row-h : Theme.about-row-h;
+    label-x: Theme.about-x;
+    label-w: root.width - Theme.about-x - Theme.about-row-lbl-r;
+    strong: true;
+}
+
 export component AboutPage inherits OverPage {
     in property <AboutData> data;
     callback open-network;
     callback open-licences;
     title: root.data.title;
+    property <length> text-w: Theme.strip ? root.cell-w - Theme.about-x : Theme.about-side-w + root.extra;
     Line {
         y: Theme.about-name-y;
-        width: Theme.about-side-w + root.extra;
+        width: root.text-w;
         height: Theme.about-name-h;
         text: root.data.name;
         font-family: "Cantarell Name";
@@ -81,13 +92,13 @@ export component AboutPage inherits OverPage {
     }
     for line[i] in root.data.lines: Line {
         y: Theme.about-lines-y + i * Theme.about-line-pitch;
-        width: Theme.about-side-w + root.extra;
+        width: root.text-w;
         text: line.text;
         dim: line.dim;
     }
     // One pixel per module: smoothed, its edges would be grey.
-    Image {
-        x: Theme.about-code-x + root.extra;
+    code := Image {
+        x: Theme.strip ? SettingsColumns.x(true, root.width) + Theme.about-x : Theme.about-code-x + root.extra;
         y: Theme.about-name-y;
         width: Theme.about-code-side;
         height: self.width;
@@ -96,27 +107,28 @@ export component AboutPage inherits OverPage {
         image-rendering: pixelated;
     }
     Line {
-        y: Theme.about-project-y;
-        width: root.width - 2 * self.x;
+        x: Theme.strip ? code.x + code.width + Theme.gap : Theme.about-x;
+        y: Theme.strip ? code.y + (code.height - self.height) / 2 : Theme.about-project-y;
+        width: Theme.strip ? root.width - self.x - Theme.gap : root.width - 2 * self.x;
         height: Theme.about-value-h;
         text: root.data.project;
         font-size: Theme.fs-artist;
         horizontal-alignment: root.wide ? right : left;
     }
-    AboutRow {
-        x: root.inset;
-        y: Theme.about-network-y;
-        width: root.row-w;
+    AboutCell {
+        x: root.cell-x(0, 2);
+        y: Theme.strip ? Theme.set-strip-about-row-y : Theme.about-network-y;
+        width: root.cell-w;
         label: root.data.network;
         sub: root.data.network-sub;
         clicked => {
             root.open-network();
         }
     }
-    AboutRow {
-        x: root.inset;
-        y: Theme.about-network-y + self.height;
-        width: root.row-w;
+    AboutCell {
+        x: root.cell-x(1, 2);
+        y: Theme.strip ? Theme.set-strip-about-row-y : Theme.about-network-y + self.height;
+        width: root.cell-w;
         label: root.data.licences;
         sub: root.data.licences-sub;
         clicked => {
@@ -129,18 +141,20 @@ export component InfoPage inherits OverPage {
     in property <InfoData> data;
     title: root.data.title;
     for pair[i] in root.data.pairs: Rectangle {
-        y: Theme.about-name-y + i * Theme.about-pair-pitch;
-        width: root.width;
+        x: Theme.strip ? root.cell-x(i, root.data.pairs.length) : 0;
+        y: Theme.about-name-y + Theme.about-pair-pitch
+            * (Theme.strip ? mod(i, SettingsColumns.lines(root.data.pairs.length)) : i);
+        width: Theme.strip ? root.cell-w : root.width;
         height: Theme.about-pair-pitch;
         Line {
             y: 0;
-            width: root.width - 2 * self.x;
+            width: parent.width - 2 * self.x;
             text: pair.key;
             dim: true;
         }
         value := Line {
             y: Theme.about-value-y;
-            width: min(self.preferred-width, root.width - 2 * self.x - port.width);
+            width: min(self.preferred-width, parent.width - 2 * self.x - port.width);
             height: Theme.about-value-h;
             text: pair.value;
             font-size: Theme.fs-artist;
@@ -169,10 +183,10 @@ component AboutList inherits Rectangle {
         @children
     }
     ScrollMark {
-        x: parent.width - self.width - Theme.about-mark-w;
-        y: Theme.about-mark-y;
+        x: Theme.strip ? parent.width - Theme.mark-strip-r : parent.width - self.width - Theme.about-mark-w;
+        y: Theme.strip ? Theme.cols-strip-mark-gap : Theme.about-mark-y;
         width: Theme.about-mark-w;
-        height: parent.height - 2 * self.y;
+        height: Theme.strip ? parent.height - self.y : parent.height - 2 * self.y;
         view: list.height;
         content: list.viewport-height;
         above: -list.viewport-y;
@@ -182,11 +196,12 @@ component AboutList inherits Rectangle {
 
 export component LicencesPage inherits OverPage {
     in property <LicencesData> data;
+    in property <bool> low;
     // Position of the list, owned by the window.
     in-out property <length> scroll;
     callback choose(int);
     title: root.data.title;
-    AboutList {
+    if !Theme.strip: AboutList {
         width: root.width;
         height: root.height - self.y;
         scroll <=> root.scroll;
@@ -202,10 +217,28 @@ export component LicencesPage inherits OverPage {
             }
         }
     }
+    if Theme.strip: AboutList {
+        y: SettingsColumns.top(false);
+        width: root.width;
+        height: root.height - self.y;
+        scroll <=> root.scroll;
+        content: SettingsColumns.content-h(root.data.rows.length, root.low);
+        for row[i] in root.data.rows: AboutCell {
+            x: root.cell-x(i, root.data.rows.length);
+            y: SettingsColumns.y-of(i, root.data.rows.length);
+            width: root.cell-w;
+            label: row.name;
+            sub: row.licence;
+            clicked => {
+                root.choose(i);
+            }
+        }
+    }
 }
 
 export component LicencePage inherits OverPage {
     in property <LicenceText> data;
+    in property <bool> low;
     in-out property <length> scroll;
     // The longest text has near a thousand lines: only the ones in sight have an element, which
     // takes the next line as the text goes by.
@@ -213,10 +246,12 @@ export component LicencePage inherits OverPage {
     property <int> first: max(0, floor((-root.scroll - Theme.about-text-top) / Theme.about-text-pitch));
     title: root.data.title;
     AboutList {
+        y: Theme.strip ? SettingsColumns.top(false) : Theme.about-list-y;
         width: root.width;
         height: root.height - self.y;
         scroll <=> root.scroll;
-        content: root.data.lines.length * Theme.about-text-pitch + 2 * Theme.about-text-top;
+        content: root.data.lines.length * Theme.about-text-pitch + 2 * Theme.about-text-top
+            + (Theme.strip && root.low ? Theme.cols-strip-low : 0);
         for slot in root.in-sight: Line {
             property <int> index: root.first + slot;
             y: Theme.about-text-top + self.index * Theme.about-text-pitch;

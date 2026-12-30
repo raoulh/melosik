@@ -517,7 +517,7 @@ Rendered headless by the software renderer, with the same fonts as the board
 | 720×720 | `Square` | read by ui-reviewer; no pixel comparison yet |
 | 480×480 | `Square` | no overflow: no text clipped, no element outside the screen |
 | 1080×1080 | `Square` | no overflow |
-| 1280×400 | `CenteredSquare` until the strip exists | no crash |
+| 1280×400 | `Strip` | every page and what opens over one in its [strip form](ui.md#strip-layout); no overflow |
 | 800×480 | `Wide` | no crash; no overflow on the pages with a [wide form](ui.md#wide-layout) |
 | 1280×720, 1024×600, 1280×800 | `Wide` | every page, what opens over one in its wide form, and a slide between two pages; no overflow |
 

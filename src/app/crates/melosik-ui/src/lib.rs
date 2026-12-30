@@ -92,31 +92,23 @@ pub fn new_window() -> Result<AppWindow, slint::PlatformError> {
 
 pub use nav::Navigator;
 pub use render::{Capture, CaptureError, offscreen_window, render_capture};
-pub use scale::{Layout, ScreenInfo, fits_strip, layout_for, scale_for, strip_scale};
+pub use scale::{Layout, ScreenInfo, layout_for, scale_for, strip_scale};
 pub use text::Lang;
 pub use view::{Model, TransportKey, VOLUME_STEP, WallClock};
 
 /// Sets the theme scale for a screen; returns the layout and the scale.
 pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (Layout, f32) {
-    let scale = scale_for(screen, forced);
     let layout = layout_for(screen.width_px, screen.height_px);
-    ui.global::<Theme>().set_strip(false);
+    let strip = layout == Layout::Strip;
+    let scale = if strip {
+        strip_scale(screen.height_px)
+    } else {
+        scale_for(screen, forced)
+    };
+    ui.global::<Theme>().set_strip(strip);
     ui.global::<Theme>().set_scale(scale);
     ui.set_wide(layout == Layout::Wide);
     (layout, scale)
-}
-
-/// Draws the strip pages, that `layout_for` never chooses: a page without a strip form is cut.
-/// False, and nothing changed, on a screen of another shape.
-pub fn set_strip(ui: &AppWindow, screen: ScreenInfo) -> bool {
-    let fits = fits_strip(screen.width_px, screen.height_px);
-    if fits {
-        ui.global::<Theme>().set_strip(true);
-        ui.global::<Theme>()
-            .set_scale(strip_scale(screen.height_px));
-        ui.set_wide(false);
-    }
-    fits
 }
 
 pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
@@ -1284,9 +1276,7 @@ pub fn show_scene(
         height_px: height,
         diagonal_mm: None,
     };
-    if !(scene.strip && set_strip(ui, screen)) {
-        set_screen(ui, screen, None);
-    }
+    set_screen(ui, screen, None);
     // The bars of the waveform and the ends of the lists follow the size of the window.
     ui.window()
         .set_size(slint::PhysicalSize::new(width, height));
@@ -1567,6 +1557,19 @@ mod tests {
         SIZES.into_iter().chain(WIDE_SIZES).collect()
     }
 
+    /// For what a strip lays out in its own way: a low window that stays a centered square
+    /// takes its place.
+    fn squares() -> [(u32, u32); SIZES.len()] {
+        SIZES.map(|(w, h)| match layout_for(w, h) {
+            Layout::Strip => (1000, 400),
+            _ => (w, h),
+        })
+    }
+
+    fn squares_and_wide() -> Vec<(u32, u32)> {
+        squares().into_iter().chain(WIDE_SIZES).collect()
+    }
+
     #[test]
     fn an_answer_goes_to_those_who_read_its_lane() {
         let readers = [
@@ -1640,7 +1643,7 @@ mod tests {
             let night =
                 !ui.get_ringing() && (ui.get_asleep() || ui.get_page() == Page::NightPreview);
             let least = (side * side / if night { 100 } else { 4 }) as usize;
-            let beside = if scene.strip {
+            let beside = if ui.global::<Theme>().get_strip() {
                 None
             } else if ui.get_wide() {
                 beside_the_question(&ui)
@@ -1743,7 +1746,7 @@ mod tests {
             ((720, 720), 300),
             ((1280, 720), 592),
             ((1024, 600), 493),
-            ((1280, 400), 167),
+            ((1280, 400), 368),
             ((800, 480), 395),
             ((1280, 800), 658),
             ((720, 720), 300),
@@ -3329,7 +3332,7 @@ mod tests {
     fn the_waveform_has_all_its_bars_at_every_size() {
         let ui = offscreen_window().unwrap();
         let scene = scene_named("now-waveform-light");
-        for (w, h) in every_size() {
+        for (w, h) in squares_and_wide() {
             show_scene(&ui, &scene, w, h).unwrap();
             let wave = Wave::at(w, h);
             let (scale, area) = (wave.scale, wave.area);
@@ -3370,7 +3373,7 @@ mod tests {
     fn the_waveform_line_is_drawn_at_every_size() {
         let ui = offscreen_window().unwrap();
         let scene = scene_named("now-waveform-dark");
-        for (w, h) in every_size() {
+        for (w, h) in squares_and_wide() {
             show_scene(&ui, &scene, w, h).unwrap();
             let line = waveform_of(&ui, &[], w, h);
             let wave = Wave::at(w, h);
@@ -3389,7 +3392,7 @@ mod tests {
     fn the_waveform_and_the_bar_take_the_same_place() {
         let ui = offscreen_window().unwrap();
         let scene = scene_named("now-waveform-light");
-        for (w, h) in every_size() {
+        for (w, h) in squares_and_wide() {
             show_scene(&ui, &scene, w, h).unwrap();
             assert!(ui.get_wave_shown());
             let waveform = render_capture(&ui, w, h).unwrap();
@@ -3525,7 +3528,7 @@ mod tests {
         ];
         for (name, above, rows) in scenes {
             let scene = scenes::all().into_iter().find(|s| s.name == name).unwrap();
-            for (w, h) in SIZES {
+            for (w, h) in squares() {
                 show_scene(&ui, &scene, w, h).unwrap();
                 let drawn = rules(&render_capture(&ui, w, h).unwrap());
                 // One design pixel in whole physical pixels, never none.

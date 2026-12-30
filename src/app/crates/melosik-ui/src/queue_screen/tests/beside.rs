@@ -285,6 +285,122 @@ fn another_playlist_is_followed_like_another_track() {
     assert!(picture(&rig) == expected);
 }
 
+/// What the player says, with every page then read, `total` tracks long.
+fn says(rig: &Rig, np: NowPlaying) {
+    let (current, total) = (np.index, np.tracks);
+    rig.player(np);
+    for _ in 0..3 {
+        turn(rig, STRIP);
+        rig.settle(total, current);
+    }
+}
+
+#[test]
+fn another_server_shows_its_track_beside_it() {
+    let mut wrong = Vec::new();
+    for (opened, current, total) in [(40, 60, 80), (40, 40, 80), (40, 3, 12), (0, 50, 80)] {
+        let expected = picture(&beside(current, total));
+        let rig = beside(opened, 80);
+        rig.update(UiUpdate::ServerChanged);
+        turn(&rig, STRIP);
+        says(&rig, NowPlaying::default());
+        says(&rig, playing(current, total, 2.0));
+        let at = format!("{opened} then {current} of {total}");
+        if picture(&rig) != expected {
+            wrong.push((at, first_seen(&rig), rig.marked()));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[test]
+fn a_queue_emptied_then_filled_again_shows_its_track() {
+    let mut wrong = Vec::new();
+    for (opened, current, total) in [(40, 60, 80), (40, 40, 80), (40, 3, 12), (0, 50, 80)] {
+        let expected = picture(&beside(current, total));
+        let rig = beside(opened, 80);
+        says(&rig, NowPlaying::default());
+        assert_eq!(rig.data().total, 0);
+        says(&rig, playing(current, total, 2.0));
+        let at = format!("{opened} then {current} of {total}");
+        if picture(&rig) != expected {
+            wrong.push((at, first_seen(&rig), rig.marked()));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[test]
+fn a_shorter_queue_shows_its_track() {
+    let mut wrong = Vec::new();
+    for current in [0, 3, 11] {
+        let expected = picture(&beside(current, 12));
+        for opened in [40, 71] {
+            let rig = beside(opened, 80);
+            says(&rig, playing(current, 12, 2.0));
+            let at = format!("{opened} of 80 then {current} of 12");
+            if picture(&rig) != expected {
+                wrong.push((at, first_seen(&rig), rig.marked()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[test]
+fn a_shorter_queue_that_loses_the_track_in_view_shows_the_new_one() {
+    let expected = picture(&beside(3, 12));
+    let rig = beside(10, 80);
+    plays(&rig, 14, 1.0);
+    assert_eq!(first_seen(&rig), 10);
+    says(&rig, playing(3, 12, 2.0));
+    assert!(picture(&rig) == expected);
+}
+
+#[test]
+fn a_shorter_queue_leaves_a_list_taken_away_where_it_can() {
+    let rig = beside(10, 80);
+    for _ in 0..5 {
+        scroll(&rig, 160.0, 560.0);
+    }
+    assert_eq!(first_seen(&rig), 0);
+    plays(&rig, 40, 1.0);
+    says(&rig, playing(9, 12, 2.0));
+    assert_eq!(first_seen(&rig), 0);
+    assert_eq!(rig.marked(), [9]);
+}
+
+/// A server that does not answer takes the whole page: the list goes, then comes back.
+#[test]
+fn a_list_back_before_its_first_page_shows_its_track() {
+    let answers = |rig: &Rig, state| {
+        let mut now = rig.ui.get_now();
+        now.state = state;
+        rig.ui.set_now(now);
+        turn(rig, STRIP);
+    };
+    let mut wrong = Vec::new();
+    for changed in [false, true] {
+        for current in [40, 60] {
+            let expected = picture(&beside(current, 80));
+            let rig = beside(40, 80);
+            let state = rig.ui.get_now().state;
+            answers(&rig, crate::NowState::Unreachable);
+            if changed {
+                rig.update(UiUpdate::ServerChanged);
+            } else {
+                rig.player(NowPlaying::default());
+            }
+            answers(&rig, state);
+            says(&rig, playing(current, 80, 2.0));
+            if picture(&rig) != expected {
+                wrong.push((current, changed, first_seen(&rig), rig.marked()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
 #[test]
 fn a_row_beside_the_track_plays_and_a_refusal_is_told_there() {
     let rig = beside(2, 6);

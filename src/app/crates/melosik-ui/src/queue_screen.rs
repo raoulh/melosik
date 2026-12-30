@@ -170,6 +170,7 @@ impl QueueScreen {
         if ui.get_page() != Page::Queue && !self.queue.shown() && self.queue.current() != current {
             self.placed = false;
         }
+        self.reopen(ui);
         self.place();
         self.lead(ui);
         self.pump(ui);
@@ -193,7 +194,9 @@ impl QueueScreen {
             self.sheet_closed();
             self.queue.server_changed();
             self.watch(ui);
-            if !self.queue.shown() {
+            if self.queue.shown() {
+                self.reopen(ui);
+            } else {
                 self.placed = false;
                 self.place();
             }
@@ -229,10 +232,12 @@ impl QueueScreen {
                 self.show(ui);
             }
             Change::Reload => {
-                if !self.queue.shown() {
+                if self.queue.shown() {
+                    self.reopen(ui);
+                } else {
                     self.placed = false;
-                    self.place();
                 }
+                self.place();
                 self.covers.clear();
                 self.lead(ui);
                 self.pump(ui);
@@ -245,6 +250,17 @@ impl QueueScreen {
     fn lead(&mut self, ui: &AppWindow) {
         if ui.get_queue_beside() && self.queue.shown() {
             self.start = self.queue.current().unwrap_or(self.start);
+        }
+    }
+
+    /// Beside the track, a queue that lost the rows in view, or its track among them, opens on
+    /// its new track: the list alone would stop at its last rows.
+    fn reopen(&mut self, ui: &AppWindow) {
+        let (total, (first, count)) = (self.queue.total(), self.visible);
+        let lost =
+            (first..first.saturating_add(count)).contains(&self.start) && self.start >= total;
+        if ui.get_queue_beside() && (first >= total || lost) {
+            self.placed = false;
         }
     }
 

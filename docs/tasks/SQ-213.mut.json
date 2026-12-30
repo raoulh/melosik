@@ -1,0 +1,59 @@
+{
+ "task": "SQ-213",
+ "repo": "melosik",
+ "mutants": [
+  {
+   "id": "no-second-attach",
+   "file": "src/app/crates/melosik-linux/src/alsa.rs",
+   "old": "        if worked {\n",
+   "new": "        if false {\n",
+   "why": "A bridge plugged in again keeps the level of its firmware, and the volume goes to software.",
+   "expect": [
+    "a_control_that_came_back_is_attached_again_and_takes_the_volume",
+    "a_control_that_fails_right_after_it_came_back_is_given_up"
+   ]
+  },
+  {
+   "id": "new-control-not-set",
+   "file": "src/app/crates/melosik-linux/src/alsa.rs",
+   "old": "                *v = new;\n                v.set(gain)\n",
+   "new": "                *v = new;\n                Ok(())\n",
+   "why": "The new control stays at its power-on level although the volume is told as set.",
+   "expect": [
+    "a_control_that_came_back_is_attached_again_and_takes_the_volume",
+    "a_control_that_fails_right_after_it_came_back_is_given_up"
+   ]
+  },
+  {
+   "id": "ring-after-choice-not-sent",
+   "file": "src/app/crates/melosik-alarm/src/lib.rs",
+   "old": "            to_send,\n            due,",
+   "new": "            to_send: false,\n            due,",
+   "why": "An alarm just after a notch for the music rings at the volume of the music.",
+   "expect": [
+    "a_ring_that_follows_a_choice_for_the_music_sends_its_level_once",
+    "the_level_of_a_ring_that_follows_a_choice_is_sent_again_when_lost_not_for_ever"
+   ]
+  },
+  {
+   "id": "old-choice-still-counts",
+   "file": "src/app/crates/melosik-alarm/src/mixer.rs",
+   "old": "            .is_some_and(|at| now.saturating_sub(at) < SETTLED)\n",
+   "new": "            .is_some()\n",
+   "why": "Every ring after any notch would send a volume, however long ago the choice was.",
+   "expect": [
+    "a_ring_long_after_a_choice_for_the_music_sends_nothing"
+   ]
+  },
+  {
+   "id": "request-in-the-trace",
+   "file": "src/app/crates/melosik-net/src/slimproto.rs",
+   "old": "                            command = ?s.command,\n",
+   "new": "                            command = ?s,\n",
+   "why": "The request of a stream, with its token, would be written in the log.",
+   "expect": [
+    "each_strm_and_each_stat_leaves_one_line_without_the_request"
+   ]
+  }
+ ]
+}

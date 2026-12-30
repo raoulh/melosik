@@ -322,6 +322,8 @@ State as of 2026-12-29.
   The strip form 1280×400 has its canvas, its common parts, its Clock and its menu (SQ-197); the
   app does not show it before every page has it.
   The percentage of the battery follows a measured discharge curve (SQ-164).
+  The volume comes back right after the bridge is plugged in again, and an alarm just after a notch
+  for the music rings at its own level (SQ-213): [software/audio.md](software/audio.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -559,6 +561,7 @@ State as of 2026-12-29.
 - SQ-198: the trials of `scratch/SQ-198/notes.md`, with an image that contains it.
 - SQ-164: loud music on battery and starts on mains, `scratch/SQ-164/notes.md`, with an image that
   contains it.
+- SQ-213: the trials of `scratch/SQ-213/notes.md`, with an image that contains it.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains

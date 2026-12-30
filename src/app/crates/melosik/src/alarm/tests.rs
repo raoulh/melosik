@@ -209,6 +209,7 @@ async fn rig_full(
             tell_server(ip, what)
         }),
         start_timeout: START_TIMEOUT,
+        sound_timeout: START_TIMEOUT,
         snoozed: snoozed_tx,
     };
     let start = tokio::time::Instant::now();
@@ -1421,8 +1422,16 @@ async fn sync_asks_again_after_a_failed_lookup() {
     assert_eq!(asked, 2);
 }
 
+/// In real time, for what must not be reached: a machine that stops for seconds stays under it.
+const NEVER: Duration = Duration::from_secs(60);
+
 async fn serve_once(body: &'static str) -> u16 {
     serve(vec![body]).await.0
+}
+
+async fn nobody_listens() -> u16 {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    listener.local_addr().unwrap().port()
 }
 
 /// Answers each connection with the next of `bodies`, and hands over the requests.
@@ -1440,12 +1449,15 @@ async fn serve(bodies: Vec<&'static str>) -> (u16, mpsc::UnboundedReceiver<Strin
     (port, seen_rx)
 }
 
-async fn answer(mut sock: tokio::net::TcpStream, body: &str) -> String {
+/// `None` when the client gives up before the end of its request.
+async fn request(sock: &mut tokio::net::TcpStream) -> Option<String> {
     let mut seen = Vec::new();
     let mut buf = [0; 4096];
     loop {
-        let n = sock.read(&mut buf).await.unwrap();
-        assert!(n > 0, "request cut short");
+        let n = sock.read(&mut buf).await.unwrap_or(0);
+        if n == 0 {
+            return None;
+        }
         seen.extend_from_slice(&buf[..n]);
         let text = String::from_utf8_lossy(&seen);
         if let Some(end) = text.find("\r\n\r\n") {
@@ -1458,17 +1470,25 @@ async fn answer(mut sock: tokio::net::TcpStream, body: &str) -> String {
                 })
                 .unwrap_or(0);
             if seen.len() >= end + 4 + length {
-                break;
+                return Some(text.into_owned());
             }
         }
     }
+}
+
+async fn answer(mut sock: tokio::net::TcpStream, body: &str) -> String {
+    let request = request(&mut sock).await.expect("request cut short");
+    reply(&mut sock, body).await;
+    request
+}
+
+async fn reply(sock: &mut tokio::net::TcpStream, body: &str) {
     let reply = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
          Connection: close\r\n\r\n{body}",
         body.len()
     );
     sock.write_all(reply.as_bytes()).await.unwrap();
-    String::from_utf8_lossy(&seen).into_owned()
 }
 
 const UUID: &str = r#"{"id": 4, "result": {"uuid": "one"}}"#;
@@ -1558,6 +1578,17 @@ const DONE: [&str; 3] = [
     r#"{"id": 3, "result": {}}"#,
 ];
 
+/// Tells a server at `port`, which has `end` to end its alarm and all its time for the rest.
+async fn tell_at(port: u16, told: Told, end: Duration) -> Result<(), String> {
+    let transport = HyperTransport::new("127.0.0.1", port, NEVER);
+    tell(
+        &Client::new(transport, Mac([2, 0, 0, 0, 0, 1])),
+        told,
+        end,
+    )
+    .await
+}
+
 #[tokio::test]
 async fn what_an_alarm_does_here_reaches_the_server_as_player_commands() {
     const PLAYING: &str = r#"{"id": 2, "result": {"mode": "play"}}"#;
@@ -1580,10 +1611,7 @@ async fn what_an_alarm_does_here_reaches_the_server_as_player_commands() {
         // One reply more than expected, so that a request too many would be seen.
         let bodies = exchange.iter().map(|(_, body)| *body);
         let (port, mut requests) = serve(bodies.chain([DONE[0]]).collect()).await;
-        let mac = Mac([2, 0, 0, 0, 0, 1]);
-        tell_server(Ipv4Addr::LOCALHOST, port, mac, told)
-            .await
-            .unwrap();
+        tell_at(port, told, NEVER).await.unwrap();
         for (args, _) in exchange {
             let request = requests.recv().await.unwrap();
             assert!(request.contains(args), "{told:?}: {request}");
@@ -1594,9 +1622,8 @@ async fn what_an_alarm_does_here_reaches_the_server_as_player_commands() {
 
 #[tokio::test]
 async fn the_music_is_stopped_even_when_the_server_does_not_end_its_alarm() {
-    let mac = Mac([2, 0, 0, 0, 0, 1]);
     let (port, mut requests) = serve(vec!["not json", DONE[1]]).await;
-    let refused = tell_server(Ipv4Addr::LOCALHOST, port, mac, Told::Stopped).await;
+    let refused = tell_at(port, Told::Stopped, NEVER).await;
     assert!(refused.unwrap_err().contains("not valid JSON"));
     assert!(requests.recv().await.unwrap().contains("jivealarm"));
     assert!(requests.recv().await.unwrap().contains(r#"["stop"]"#));
@@ -1604,15 +1631,29 @@ async fn the_music_is_stopped_even_when_the_server_does_not_end_its_alarm() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = tokio::spawn(async move {
-        let unanswered = listener.accept().await.unwrap();
-        let (sock, _) = listener.accept().await.unwrap();
-        let request = answer(sock, DONE[1]).await;
-        drop(unanswered);
-        request
+        let mut unanswered = Vec::new();
+        loop {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let asked = request(&mut sock).await;
+            if asked.is_some_and(|r| r.contains(r#"["stop"]"#)) {
+                reply(&mut sock, DONE[1]).await;
+                return;
+            }
+            unanswered.push(sock);
+        }
     });
-    let late = tell_server(Ipv4Addr::LOCALHOST, port, mac, Told::Stopped).await;
+    let late = tell_at(port, Told::Stopped, END_TIMEOUT).await;
     assert!(late.unwrap_err().contains("not ended"));
-    assert!(server.await.unwrap().contains(r#"["stop"]"#));
+    server.await.unwrap();
+    assert!(END_TIMEOUT * 2 < TELL_TIMEOUT, "it would not be cut first");
+}
+
+#[tokio::test]
+async fn a_server_that_cannot_be_told_is_an_error() {
+    let port = nobody_listens().await;
+    let mac = Mac([2, 0, 0, 0, 0, 1]);
+    let told = tell_server(Ipv4Addr::LOCALHOST, port, mac, Told::Snoozed).await;
+    assert!(told.is_err());
 }
 
 #[tokio::test]
@@ -1639,9 +1680,7 @@ async fn alarm_sound_names_are_read_over_json_rpc() {
 
 #[tokio::test]
 async fn unreachable_server_alarms_are_an_error() {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
+    let port = nobody_listens().await;
     let mac = Mac([2, 0, 0, 0, 0, 1]);
     assert!(fetch_alarms(Ipv4Addr::LOCALHOST, port, mac).await.is_err());
 }
@@ -2796,13 +2835,13 @@ async fn stuck_sound_file_gives_the_built_in_sound_and_keeps_the_saved_alarms() 
     // Opening a FIFO for reading blocks until a writer comes: a disk that never answers.
     let fifo = fifo(&dir, "sound.wav");
     let (mut setup, _wanted) = stuck_setup(path, Some(fifo.clone()));
+    setup.sound_timeout = Duration::from_millis(200);
     setup.rates = vec![48_000];
     let (engine, queue) = sync_channel(4);
     let (ringing, _rung) = watch::channel(None);
-    let mut alarm =
-        tokio::time::timeout(Duration::from_secs(5), Alarm::start(setup, engine, ringing))
-            .await
-            .expect("the start does not wait for the sound");
+    let mut alarm = tokio::time::timeout(NEVER / 2, Alarm::start(setup, engine, ringing))
+        .await
+        .expect("the start does not wait for the sound");
     assert_eq!(alarm.scheduler.alarms(), [seven(None)]);
     assert!(alarm.writable);
     alarm.feed(AlarmInput::Boot, base()).await;
@@ -2855,7 +2894,8 @@ fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver
         turns: Arc::default(),
         owner: watch::channel(AlarmsOwner::Unread).0,
         tell: Arc::new(|_, _| Box::pin(async { Ok(()) })),
-        start_timeout: Duration::from_millis(200),
+        start_timeout: NEVER,
+        sound_timeout: NEVER,
     };
     (setup, wanted)
 }
@@ -2864,13 +2904,13 @@ fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver
 async fn stuck_alarm_file_gives_the_defaults_and_is_never_written() {
     let dir = tempfile::tempdir().unwrap();
     let path = fifo(&dir, FILE);
-    let (setup, wanted) = stuck_setup(path.clone(), None);
+    let (mut setup, wanted) = stuck_setup(path.clone(), None);
+    setup.start_timeout = Duration::from_millis(200);
     let (engine, _queue) = sync_channel(4);
     let (ringing, _rung) = watch::channel(None);
-    let mut alarm =
-        tokio::time::timeout(Duration::from_secs(5), Alarm::start(setup, engine, ringing))
-            .await
-            .expect("the start does not wait for the alarm file");
+    let mut alarm = tokio::time::timeout(NEVER / 2, Alarm::start(setup, engine, ringing))
+        .await
+        .expect("the start does not wait for the alarm file");
     assert_eq!(alarm.scheduler.alarms(), []);
     alarm.feed(AlarmInput::Boot, base()).await;
     alarm
@@ -3007,15 +3047,17 @@ async fn spawned_alarm_beats_while_its_alarm_file_hangs() {
         }
     }
     let _unblock = Unblock(path);
-    let handle = spawn(&mut tasks, &config, Mac([2, 0, 0, 0, 0, 1]), None, link);
-    // Real time: the read is a blocking task, which holds a paused clock still.
-    tokio::time::sleep(TICK * 2 + TICK / 2).await;
-    assert!(START_TIMEOUT > TICK * 3);
-    assert!(
-        handle.beats.load(Relaxed) >= 2,
-        "{}",
-        handle.beats.load(Relaxed)
-    );
+    let mac = Mac([2, 0, 0, 0, 0, 1]);
+    let handle = spawn_within(NEVER, &mut tasks, &config, mac, None, link);
+    // Real time: the read is a blocking task, which holds a paused clock still. Within half the
+    // limit of the read, the beats can only come from the start.
+    let beats = async {
+        while handle.beats.load(Relaxed) < 3 {
+            tokio::time::sleep(TICK / 100).await;
+        }
+    };
+    let beat = tokio::time::timeout(NEVER / 2, beats).await;
+    assert!(beat.is_ok(), "{}", handle.beats.load(Relaxed));
     tasks.abort_all();
 }
 

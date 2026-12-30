@@ -349,6 +349,8 @@ mod tests {
     use tokio::time::timeout;
 
     const MS: Duration = Duration::from_millis(10);
+    /// For what a real command must not reach: a machine that stops for seconds stays under it.
+    const NEVER: Duration = Duration::from_secs(60);
 
     fn good() -> Snapshot {
         Snapshot {
@@ -364,11 +366,11 @@ mod tests {
         Plan {
             command,
             start: Instant::now(),
-            window: Duration::from_secs(5),
+            window: NEVER,
             hold: 3 * MS,
             poll: MS,
-            stall: Duration::from_secs(5),
-            run_limit: Duration::from_secs(5),
+            stall: NEVER,
+            run_limit: NEVER,
             attempts: 3,
             retry_gap: MS,
             record: Record::default(),
@@ -383,6 +385,28 @@ mod tests {
             .unwrap();
         let ran = Cell::new(false);
         let (out, log) = logged(|| rt.block_on(confirm(plan, probe, || ran.set(true))));
+        (out, log, ran.get())
+    }
+
+    /// `go` for what ends before the command, `age` after the start of the process: on a paused
+    /// clock, so that only the limits of the plan count.
+    fn go_paused(
+        mut plan: Plan,
+        age: Duration,
+        probe: impl FnMut() -> Snapshot,
+    ) -> (Outcome, String, bool) {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()
+            .unwrap();
+        let ran = Cell::new(false);
+        let (out, log) = logged(|| {
+            rt.block_on(async {
+                plan.start = Instant::now() - age;
+                confirm(&plan, probe, || ran.set(true)).await
+            })
+        });
         (out, log, ran.get())
     }
 
@@ -497,7 +521,7 @@ mod tests {
         };
         let mut p = plan(touch(&mark));
         p.window = 20 * MS;
-        let (out, log, ran) = go(&p, move || snap);
+        let (out, log, ran) = go_paused(p, Duration::ZERO, move || snap);
         assert_eq!(out, Outcome::NotAlive);
         assert!(ran, "running is reported without audio");
         assert!(!mark.exists());
@@ -516,7 +540,7 @@ mod tests {
         };
         let mut p = plan(touch(&mark));
         p.window = 20 * MS;
-        let (out, log, ran) = go(&p, move || snap);
+        let (out, log, ran) = go_paused(p, Duration::ZERO, move || snap);
         assert_eq!(out, Outcome::NotAlive);
         assert!(ran && !mark.exists());
         assert!(log.contains("display (failed"), "{log}");
@@ -606,16 +630,18 @@ mod tests {
     #[test]
     fn the_deadline_counts_from_the_start_of_the_process() {
         let mut p = plan(sh("exit 0"));
-        p.start = Instant::now() - Duration::from_secs(4);
         p.window = Duration::from_secs(2);
-        let snap = Snapshot {
-            audio_open: false,
-            ..good()
+        let probes = Cell::new(0);
+        let probe = || {
+            probes.set(probes.get() + 1);
+            Snapshot {
+                audio_open: false,
+                ..good()
+            }
         };
-        let began = std::time::Instant::now();
-        let (out, log, _) = go(&p, move || snap);
+        let (out, log, _) = go_paused(p, Duration::from_secs(4), probe);
         assert_eq!(out, Outcome::NotAlive);
-        assert!(began.elapsed() < Duration::from_secs(1));
+        assert_eq!(probes.get(), 1, "the window runs again");
         assert!(log.contains("not alive after 2s"), "{log}");
     }
 
@@ -633,7 +659,7 @@ mod tests {
         };
         let mut p = plan(touch(&mark));
         p.hold = 200 * MS;
-        let (out, log, _) = go(&p, probe);
+        let (out, log, _) = go_paused(p, Duration::ZERO, probe);
         assert_eq!(out, Outcome::Lost);
         assert!(!mark.exists());
         assert!(log.contains("lost within") && log.contains(AUDIO), "{log}");
@@ -646,7 +672,7 @@ mod tests {
         let mut p = plan(touch(&mark));
         p.hold = 300 * MS;
         p.stall = 5 * MS;
-        let (out, log, _) = go(&p, good);
+        let (out, log, _) = go_paused(p, Duration::ZERO, good);
         assert_eq!(out, Outcome::Lost);
         assert!(!mark.exists());
         assert!(log.contains(UI_STALLED), "{log}");
@@ -667,7 +693,7 @@ mod tests {
         let mut p = plan(touch(&mark));
         p.hold = 300 * MS;
         p.stall = 5 * MS;
-        let (out, log, _) = go(&p, probe);
+        let (out, log, _) = go_paused(p, Duration::ZERO, probe);
         assert_eq!(out, Outcome::Lost);
         assert!(!mark.exists());
         assert!(log.contains(ALARM_STALLED), "{log}");
@@ -803,7 +829,7 @@ mod tests {
         assert_eq!(go(&p, bare).0, Outcome::NotAlive);
         assert_eq!(p.record.standing(), Standing::New("1.0".into()));
         p.start = Instant::now();
-        p.window = Duration::from_secs(5);
+        p.window = NEVER;
         let (out, log, _) = go(&p, good);
         assert_eq!(out, Outcome::Confirmed);
         assert!(!log.contains("WARN"), "{log}");
@@ -825,7 +851,7 @@ mod tests {
                 std::fs::write(dir.path().join(crate::confirmed::FILE), content).unwrap();
             }
             p.window = 20 * MS;
-            let (out, log, _) = go(&p, bare);
+            let (out, log, _) = go_paused(p, Duration::ZERO, bare);
             assert_eq!(out, Outcome::NotAlive, "{version:?} {content:?}");
             assert!(!mark.exists());
             assert!(log.contains(AUDIO) && log.contains(DISPLAY), "{log}");
@@ -881,7 +907,7 @@ mod tests {
                     ..good()
                 }
             };
-            let (out, log, _) = go(&p, probe);
+            let (out, log, _) = go_paused(p, Duration::ZERO, probe);
             assert_eq!(out, Outcome::Lost);
             assert!(!mark.exists());
             assert!(log.contains(expected), "{log}");
@@ -949,27 +975,31 @@ mod tests {
         assert!(log.len() < 8000, "{}", log.len());
     }
 
+    /// Runs `script` once, where `$held` leaves a process that keeps the pipes open for 20 s.
+    /// Returns the outcome and whether that process had ended by then.
+    fn with_pipes_held(script: &str, run_limit: Duration) -> (Outcome, bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let ended = dir.path().join("ended");
+        let held = format!("(sleep 20; touch '{}') &", ended.display());
+        let mut p = plan(sh(&script.replace("$held", &held)));
+        p.run_limit = run_limit;
+        p.attempts = 1;
+        let (out, _, _) = go(&p, good);
+        (out, ended.exists())
+    }
+
     #[test]
     fn a_background_process_holding_the_pipes_does_not_extend_the_bound() {
-        for script in ["sleep 4 & exit 1", "sleep 4 & wait"] {
-            let mut p = plan(sh(script));
-            p.run_limit = 200 * MS;
-            p.attempts = 1;
-            let began = std::time::Instant::now();
-            let (out, _, _) = go(&p, good);
-            assert_eq!(out, Outcome::Failed, "{script}");
-            assert!(began.elapsed() < Duration::from_secs(3), "{script}");
+        for script in ["$held exit 1", "$held wait"] {
+            let got = with_pipes_held(script, 20 * MS);
+            assert_eq!(got, (Outcome::Failed, false), "{script}");
         }
     }
 
     #[test]
     fn a_successful_command_is_not_held_by_a_background_process() {
-        let mut p = plan(sh("sleep 4 & exit 0"));
-        p.attempts = 1;
-        let began = std::time::Instant::now();
-        let (out, _, _) = go(&p, good);
-        assert_eq!(out, Outcome::Confirmed);
-        assert!(began.elapsed() < Duration::from_secs(3));
+        let got = with_pipes_held("$held exit 0", NEVER);
+        assert_eq!(got, (Outcome::Confirmed, false));
     }
 
     #[test]

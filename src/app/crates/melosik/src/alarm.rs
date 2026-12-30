@@ -393,6 +393,17 @@ pub fn spawn(
     rtc: Option<Box<dyn Rtc>>,
     link: AlarmLink,
 ) -> AlarmHandle {
+    spawn_within(START_TIMEOUT, tasks, config, mac, rtc, link)
+}
+
+fn spawn_within(
+    start_timeout: Duration,
+    tasks: &mut JoinSet<()>,
+    config: &Config,
+    mac: Mac,
+    rtc: Option<Box<dyn Rtc>>,
+    link: AlarmLink,
+) -> AlarmHandle {
     let (inputs, received) = mpsc::channel(16);
     let (ringing, rung) = watch::channel(None);
     let (snoozed, snoozed_rx) = watch::channel(None);
@@ -474,7 +485,8 @@ pub fn spawn(
         turns: turns.clone(),
         owner: owner_tx,
         tell: Arc::new(move |ip, told| Box::pin(tell_server(ip, port(), mac, told))),
-        start_timeout: START_TIMEOUT,
+        start_timeout,
+        sound_timeout: start_timeout,
         snoozed,
     };
     let beat = beats.clone();
@@ -1006,22 +1018,24 @@ pub async fn fetch_sound_names(
 
 /// Snoozes or stops the alarm the server rings on this player, or silences what it plays.
 pub async fn tell_server(ip: Ipv4Addr, port: u16, mac: Mac, told: Told) -> Result<(), String> {
-    let client = Client::new(
-        HyperTransport::new(&ip.to_string(), port, TELL_TIMEOUT),
-        mac,
-    );
+    let transport = HyperTransport::new(&ip.to_string(), port, TELL_TIMEOUT);
+    tell(&Client::new(transport, mac), told, END_TIMEOUT).await
+}
+
+/// `end`: see [`END_TIMEOUT`].
+async fn tell(client: &Client<HyperTransport>, told: Told, end: Duration) -> Result<(), String> {
     let told = match told {
         Told::Snoozed => client.answer_alarm(true).await,
         Told::SnoozeStopped => client.answer_alarm(false).await,
         Told::Stopped => {
-            let ended = tokio::time::timeout(END_TIMEOUT, client.answer_alarm(false)).await;
+            let ended = tokio::time::timeout(end, client.answer_alarm(false)).await;
             client.stop().await.map_err(|e| e.to_string())?;
             return match ended {
                 Ok(ended) => ended.map_err(|e| e.to_string()),
-                Err(_) => Err(format!("alarm not ended within {END_TIMEOUT:?}")),
+                Err(_) => Err(format!("alarm not ended within {end:?}")),
             };
         }
-        Told::Pause => pause_or_stop(&client).await,
+        Told::Pause => pause_or_stop(client).await,
         Told::Volume(volume) => client
             .perform(&LmsAction::SetVolume(volume))
             .await
@@ -1148,8 +1162,9 @@ pub struct Setup {
     pub copy: watch::Sender<CopyOwner>,
     pub owner: watch::Sender<AlarmsOwner>,
     pub tell: Teller,
-    /// See [`START_TIMEOUT`].
+    /// See [`START_TIMEOUT`]: for the alarm file, then for the sound.
     pub start_timeout: Duration,
+    pub sound_timeout: Duration,
     pub snoozed: watch::Sender<Option<SnoozeEnd>>,
 }
 
@@ -1206,14 +1221,13 @@ impl Alarm {
         engine: SyncSender<EngineCommand>,
         ringing: watch::Sender<Option<Ringing>>,
     ) -> Self {
-        let limit = setup.start_timeout;
         let path = setup.path.clone();
-        let (saved, writable) = bounded(limit, "alarm file", move || load_saved(&path))
+        let (saved, writable) = bounded(setup.start_timeout, "alarm file", move || load_saved(&path))
             .await
             .unwrap_or_else(|| (Saved::default(), false));
         let sound_path = setup.sound.clone();
         let (rates, resample) = (setup.rates.clone(), setup.resample);
-        let sound = bounded(limit, "alarm sound", move || {
+        let sound = bounded(setup.sound_timeout, "alarm sound", move || {
             load_sound(sound_path.as_deref(), &rates, resample)
         })
         .await

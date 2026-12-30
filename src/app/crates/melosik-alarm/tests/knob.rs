@@ -601,7 +601,7 @@ fn rings_after_a_notch(before: Duration) -> Scheduler {
     let notch = at(7, 0, 0) - before;
     tell(&mut s, Idle, true, MUSIC - 2, at(6, 59, 1));
     s.on_input(Player { playing: true }, at(6, 59, 1));
-    let mut out = s.on_input(VolumeChosen, notch);
+    let mut out = s.on_input(VolumeChosen(MUSIC), notch);
     assert_eq!(s.volume_owed(), None);
     out.extend(tell(&mut s, Idle, true, MUSIC, notch + SEC / 2));
     out.extend(s.on_input(Tick, at(7, 0, 0)));
@@ -626,6 +626,78 @@ fn a_ring_just_after_an_ordinary_notch_sends_its_level_once_and_the_music_gets_i
         let back = ServerVolume { volume: MUSIC };
         assert_eq!(volumes(&out), [back], "{before:?}");
     }
+}
+
+/// Music at 40 turned to 42 a second before the ring of 7:00:00: the server told nothing since.
+fn rings_after_an_untold_notch() -> Scheduler {
+    let mut s = booted(alarm(ALARM), true);
+    tell(&mut s, Idle, false, 40, at(6, 59, 1));
+    s.on_input(VolumeChosen(42), at(6, 59, 59));
+    s
+}
+
+/// Its ring begins with the server at `volume`, here first or not, and gets its own level.
+fn begins_at(s: &mut Scheduler, volume: u8, here_first: bool) {
+    let ringing = ServerAlarmState::Ringing;
+    let mut out = vec![];
+    if here_first {
+        out.extend(s.on_input(Tick, at(7, 0, 0)));
+    }
+    out.extend(tell(s, ringing, true, volume, at(7, 0, 0)));
+    assert_eq!(volumes(&out), [ServerVolume { volume: ALARM }]);
+    s.on_input(Player { playing: true }, at(7, 0, 0));
+    let mut out = tell(s, ringing, true, ALARM, at(7, 0, 1));
+    out.extend(wait(s, at(7, 0, 1), at(7, 0, 40)));
+    out.extend(s.on_input(Stop, at(7, 0, 41)));
+    assert_eq!(volumes(&out), []);
+}
+
+#[test]
+fn a_notch_taken_just_before_the_volume_of_a_ring_is_the_one_of_the_music_after_it() {
+    for here_first in [false, true] {
+        let mut s = rings_after_an_untold_notch();
+        begins_at(&mut s, ALARM, here_first);
+        let out = tell(&mut s, Idle, false, ALARM, at(7, 0, 42));
+        assert_eq!(volumes(&out), [ServerVolume { volume: 42 }]);
+        assert_eq!(told_every_second(&mut s, 42, 43), []);
+        assert_eq!(s.volume_owed(), None);
+    }
+}
+
+#[test]
+fn a_notch_taken_just_after_the_volume_of_a_ring_is_the_one_of_the_music_after_it() {
+    for here_first in [false, true] {
+        let mut s = rings_after_an_untold_notch();
+        begins_at(&mut s, 42, here_first);
+        // It noted 40 before its alarm, and puts it back itself.
+        let out = tell(&mut s, Idle, false, 40, at(7, 0, 42));
+        assert_eq!(s.volume_owed(), Some(42));
+        assert_eq!(volumes(&out), [ServerVolume { volume: 42 }]);
+        assert_eq!(told_every_second(&mut s, 42, 43), []);
+        assert_eq!(s.volume_owed(), None);
+    }
+}
+
+#[test]
+fn a_volume_told_between_a_notch_and_the_ring_is_the_one_of_the_music_after_it() {
+    let mut s = rings_after_an_untold_notch();
+    tell(&mut s, Idle, false, 50, at(6, 59, 59) + SEC / 2);
+    begins_at(&mut s, ALARM, false);
+    let out = tell(&mut s, Idle, false, ALARM, at(7, 0, 42));
+    assert_eq!(volumes(&out), [ServerVolume { volume: 50 }]);
+}
+
+#[test]
+fn a_notch_counted_from_the_level_of_a_snoozed_ring_is_not_the_volume_of_the_music() {
+    let mut s = ringing_there();
+    s.on_input(Snooze, at(7, 0, 10));
+    tell(&mut s, Snoozed, false, ALARM, at(7, 0, 11));
+    let end = at(7, 9, 10);
+    s.on_input(VolumeChosen(ALARM + 2), end - SEC / 2);
+    assert!(rings_again(&mut s, end - SEC, end).contains(&Ringing(true)));
+    tell(&mut s, ServerAlarmState::Ringing, true, ALARM + 2, end);
+    s.on_input(Stop, end + 10 * SEC);
+    assert_eq!(s.volume_owed(), Some(MUSIC));
 }
 
 #[test]

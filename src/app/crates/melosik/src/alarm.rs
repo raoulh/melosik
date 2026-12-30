@@ -321,9 +321,9 @@ impl TellAlarm {
         self.tell(AlarmInput::Chosen(volume));
     }
 
-    /// A volume was chosen here for the music, which was owed none.
-    pub fn volume_chosen(&self) {
-        self.tell(AlarmInput::VolumeChosen);
+    /// This volume was chosen here for the music, which was owed none.
+    pub fn volume_chosen(&self, volume: u8) {
+        self.tell(AlarmInput::VolumeChosen(volume));
     }
 
     /// The knob set this volume for the alarm the server rings.

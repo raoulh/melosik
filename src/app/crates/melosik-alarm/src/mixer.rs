@@ -41,6 +41,11 @@ pub(crate) struct Mixer {
     asked: Option<Duration>,
     /// When a volume was last chosen here for the music. It is sent without the alarm.
     chosen: Option<Duration>,
+    /// That volume, until the server tells one.
+    untold: Option<u8>,
+    /// The volume of the music from before an untold choice. The server may have noted it as the
+    /// one to put back after the ring: told then, it is not chosen by anybody.
+    replaced: Option<u8>,
 }
 
 impl Mixer {
@@ -53,6 +58,10 @@ impl Mixer {
         }
         if !self.idle && alarm.volume.is_some() {
             self.during = alarm.volume;
+        }
+        // While it rings, the volume told is the one of the alarm, or a choice taken after it.
+        if state != ServerAlarmState::Ringing && alarm.volume.is_some() {
+            self.untold = None;
         }
     }
 
@@ -71,7 +80,9 @@ impl Mixer {
     pub(crate) fn send(&mut self, volume: u8, now: Duration) {
         self.sent = Some(Sent {
             volume,
-            levels: self.sent.map_or(0, |sent| sent.levels) | bit(volume),
+            levels: self.sent.map_or(0, |sent| sent.levels)
+                | bit(volume)
+                | self.replaced.map_or(0, bit),
             at: now,
             seen: false,
             owed: Some(now),
@@ -83,6 +94,10 @@ impl Mixer {
     pub(crate) fn begin(&mut self, now: Duration) -> bool {
         if let Some(sent) = self.sent.as_mut() {
             sent.owed = None;
+        }
+        self.replaced = None;
+        if let Some(volume) = self.untold.take() {
+            self.replaced = self.music.replace(volume);
         }
         self.chosen
             .is_some_and(|at| now.saturating_sub(at) < SETTLED)
@@ -126,11 +141,14 @@ impl Mixer {
     /// The knob counted from the volume owed: this one takes its place.
     pub(crate) fn choose(&mut self, volume: u8, now: Duration) {
         self.music = Some(volume);
-        self.chosen_at(now);
+        self.untold = None;
+        self.chosen = Some(now);
     }
 
     /// Its order may still replace the volume that the server sets for a ring.
-    pub(crate) fn chosen_at(&mut self, now: Duration) {
+    pub(crate) fn choose_untold(&mut self, volume: u8, now: Duration) {
+        // During a snooze the knob counts from the level of the ring: that is not for the music.
+        self.untold = self.owed().is_none().then_some(volume);
         self.chosen = Some(now);
     }
 

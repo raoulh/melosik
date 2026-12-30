@@ -317,9 +317,9 @@ pub enum AlarmInput {
     Turned(u8),
     /// The knob set the volume in LMS after a ring, counted from [`Scheduler::volume_owed`].
     Chosen(u8),
-    /// The volume of the music was changed on this device while none was owed: only when it was
-    /// counts, the server tells the volume itself.
-    VolumeChosen,
+    /// The volume of the music was set in LMS by this device while none was owed. The one that
+    /// the server tells next replaces it, unless a ring begins before.
+    VolumeChosen(u8),
     /// The last `SetRtcWake` or `ClearRtcWake` failed: nothing is armed.
     RtcFailed,
     /// The system time zone changed.
@@ -855,7 +855,7 @@ impl Scheduler {
             AlarmInput::PowerAsked => self.power_asked = Some(self.uptime),
             AlarmInput::Turn(by) => self.turn(by, &mut out),
             AlarmInput::Chosen(volume) => self.mixer.choose(volume, self.uptime),
-            AlarmInput::VolumeChosen => self.mixer.chosen_at(self.uptime),
+            AlarmInput::VolumeChosen(volume) => self.mixer.choose_untold(volume, self.uptime),
             AlarmInput::Turned(volume) => {
                 if let Some(r) = self.ring.as_mut() {
                     self.turned |= r.turned != Some(volume);

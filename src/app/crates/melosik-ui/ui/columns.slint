@@ -1,0 +1,71 @@
+import { Form } from "form.slint";
+import { Theme } from "theme.slint";
+import { Banner, ScrollMark } from "components.slint";
+
+export struct RowSpot {
+    line: int,
+    right: bool,
+    // The title of a section, over both columns.
+    whole: bool,
+}
+
+// The two columns of a list on a strip, read row by row. The rule is in src/columns.rs.
+// `titles`: the indexes of the section titles, in order, `[]` without sections.
+export global Columns {
+    pure callback spot([int], int) -> RowSpot;
+    pure callback lines([int], int) -> int;
+    // The first row of a line.
+    pure callback first-of([int], int) -> int;
+    // The row of a line, in the right column or not; -1 where there is none.
+    pure callback row-at([int], int, int, bool) -> int;
+
+    public pure function w-of(spot: RowSpot, page-w: length) -> length {
+        spot.whole ? page-w : (page-w - Theme.cols-strip-gap) / 2
+    }
+    public pure function x-of(spot: RowSpot, page-w: length) -> length {
+        spot.right ? (page-w + Theme.cols-strip-gap) / 2 : 0
+    }
+    // The row under a finger, at `y` below the top of the first line.
+    public pure function row-under(titles: [int], total: int, x: length, y: length, page-w: length) -> int {
+        self.row-at(titles, total, floor(y / Form.row-pitch), x >= page-w / 2)
+    }
+    // Where the list starts, and what is said in its place.
+    public pure function top(banner: bool) -> length {
+        banner ? Theme.cols-strip-banner-top : Theme.cols-strip-top
+    }
+    public pure function state-top(banner: bool) -> length {
+        banner ? Theme.cols-strip-state-banner-top : Theme.cols-strip-state-top
+    }
+    // The lines scrolled past, once the same rows are `per` to a line instead of `was`.
+    // Two returns: a choice between this float and the int of `floor` drops the part of a row.
+    public pure function passed-at(passed: float, was: int, per: int) -> float {
+        if was == per || was == 0 {
+            return passed;
+        }
+        return floor(passed * was / per);
+    }
+}
+
+// The scroll bar of a list in two columns that goes down to the bottom of the page. Without
+// `page-w` it leaves the page and nothing tells it.
+export component ColumnsMark inherits ScrollMark {
+    in property <length> top;
+    in property <length> page-h;
+    y: root.top + Theme.cols-strip-mark-gap;
+    height: root.page-h - self.y;
+    view: root.page-h - root.top;
+}
+
+// The banner of a list on a strip: between the header and the list, which starts lower.
+export component ColumnsBanner inherits Banner {
+    in property <length> page-w;
+    x: Theme.gap;
+    y: Theme.cols-strip-top + (Theme.touch - self.height) / 2;
+    width: root.page-w - 2 * Theme.gap;
+    height: Theme.bt-page-h;
+    icon-y: Theme.bt-page-icon-top;
+    text-y: Theme.bt-page-text-top;
+    text-h: Theme.bt-page-text-h;
+    text-w: root.width - Theme.banner-text-x - Theme.gap;
+    wrap: root.subtitle == "";
+}

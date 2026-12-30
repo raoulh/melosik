@@ -888,12 +888,14 @@ export component Header inherits Rectangle {
     in property <string> beside-text;
     in property <bool> beside-dim;
     in property <length> beside-w: Theme.hdr-text-w;
+    // The width of the keys that the page draws at the left of the right key.
+    in property <length> keys-w;
     callback left-clicked;
     callback right-clicked;
     callback beside-clicked;
     property <length> beside-room: root.beside-text == "" ? 0 : root.beside-w + Theme.hdr-beside-gap;
-    property <length> key-w: root.right-button == HeaderRight.none ? 0
-        : root.right-button == HeaderRight.text ? root.right-w + root.beside-room : Theme.touch;
+    property <length> key-w: root.keys-w + (root.right-button == HeaderRight.none ? 0
+        : root.right-button == HeaderRight.text ? root.right-w + root.beside-room : Theme.touch);
     // The battery stands between the title and the right key.
     property <bool> narrow: BatteryLook.mark != BatteryMark.none && root.key-w > 0;
     property <length> title-x: !root.centered ? Theme.hdr-t-x

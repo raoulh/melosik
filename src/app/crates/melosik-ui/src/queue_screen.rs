@@ -685,7 +685,11 @@ impl QueueScreen {
     }
 
     fn swiped(&mut self, ui: &AppWindow, index: i32, dx: f32, dy: f32) {
-        self.swipe_by(ui, |s| s.moved(usize::try_from(index).unwrap_or(0), dx, dy));
+        // -1: the empty place at the end of a list in two columns.
+        let Ok(row) = usize::try_from(index) else {
+            return;
+        };
+        self.swipe_by(ui, |s| s.moved(row, dx, dy));
     }
 
     /// Whether a tap on the row is one, and not the end of a swipe or what puts one back.

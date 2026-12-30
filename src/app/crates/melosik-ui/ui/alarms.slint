@@ -1,3 +1,5 @@
+import { Columns, ColumnsBanner, ColumnsMark, RowSpot } from "columns.slint";
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import { BigTime, TimeSize, WrittenTime } from "written_time.slint";
 import {
@@ -39,21 +41,24 @@ export struct AlarmsData {
 component AbsentBanner inherits Rectangle {
     in property <AlarmsData> data;
     callback choose <=> key.clicked;
-    height: Theme.gone-h;
+    // The key stands beside the text on a strip, under it elsewhere.
+    property <length> key-room: Theme.strip ? Theme.al-strip-gone-btn-w + Theme.al-strip-gone-in : 0;
+    height: Theme.strip ? Theme.al-strip-gone-h : Theme.gone-h;
     border-radius: Theme.radius;
     background: Theme.card-solid;
     border-width: Theme.line;
     border-color: Theme.inset;
     CloudIcon {
         x: Theme.gone-icon-x;
-        y: Theme.gone-icon-y;
+        y: Theme.strip ? Theme.al-strip-gone-title-y + (Theme.gone-title-h - self.height) / 2
+            : Theme.gone-icon-y;
         width: Theme.ic-s;
         height: Theme.ic-s;
     }
     Text {
         x: Theme.gone-title-x;
-        y: Theme.gone-title-y;
-        width: root.width - self.x - Theme.gone-title-r;
+        y: Theme.strip ? Theme.al-strip-gone-title-y : Theme.gone-title-y;
+        width: root.width - self.x - Theme.gone-title-r - root.key-room;
         height: Theme.gone-title-h;
         text: root.data.banner-title;
         color: Theme.fg;
@@ -63,18 +68,18 @@ component AbsentBanner inherits Rectangle {
         overflow: elide;
     }
     Lines {
-        x: Theme.gone-icon-x;
-        y: Theme.gone-sub-y;
-        width: root.width - self.x - Theme.gone-sub-r;
-        height: Theme.gone-sub-h;
+        x: Theme.strip ? Theme.gone-title-x : Theme.gone-icon-x;
+        y: Theme.strip ? Theme.al-strip-gone-sub-y : Theme.gone-sub-y;
+        width: root.width - self.x - Theme.gone-sub-r - root.key-room;
+        height: Theme.strip ? Theme.al-strip-gone-sub-h : Theme.gone-sub-h;
         text: root.data.banner-sub;
         color: Theme.fg-dim;
         horizontal-alignment: left;
     }
     key := Button {
-        x: Theme.gone-btn-x;
-        y: Theme.gone-btn-y;
-        width: root.width - 2 * self.x;
+        x: Theme.strip ? root.width - root.key-room : Theme.gone-btn-x;
+        y: Theme.strip ? Theme.al-strip-gone-in : Theme.gone-btn-y;
+        width: Theme.strip ? Theme.al-strip-gone-btn-w : root.width - 2 * self.x;
         text: root.data.choose;
         strong: true;
     }
@@ -85,6 +90,8 @@ export component AlarmsPage inherits Rectangle {
     in property <AlarmsData> data;
     in property <image> backdrop;
     in property <bool> has-backdrop;
+    // The low battery banner lies on the bottom of the page.
+    in property <bool> low;
     callback back;
     callback toggle(int);
     callback add;
@@ -103,9 +110,20 @@ export component AlarmsPage inherits Rectangle {
     // The key holds one word whole, longer in some languages.
     property <length> key-w: max(Theme.al-del-w, key-word.preferred-width + Theme.gap);
     property <bool> wide: self.width > self.height;
-    property <length> row-h: root.wide ? Theme.al-wide-row-h : Theme.al-row-h;
-    property <length> row-pitch: root.data.absent ? Theme.gone-row-pitch
+    property <int> per: Theme.strip ? 2 : 1;
+    property <length> row-h: Theme.strip ? Theme.row-h : root.wide ? Theme.al-wide-row-h : Theme.al-row-h;
+    property <length> row-pitch: Theme.strip ? Form.row-pitch : root.data.absent ? Theme.gone-row-pitch
         : root.wide ? Theme.al-wide-row-pitch : Theme.al-row-pitch;
+    property <length> rows-h: (Theme.strip ? Columns.lines([], root.data.rows.length)
+        : root.data.rows.length) * root.row-pitch;
+    property <length> list-y: Theme.strip
+        ? (root.data.absent ? Theme.al-strip-gone-list-y : Columns.top(root.data.banner))
+        : root.data.absent ? Theme.gone-list-y : Theme.row-top;
+    // On a strip the key that adds an alarm is in the header, and so is what is said over it.
+    property <bool> notices: root.data.absent && root.data.notice != "";
+    property <length> add-w: !Theme.strip ? root.width - 2 * Theme.gap
+        : root.notices ? Theme.al-strip-notice-w : Theme.al-strip-add-w;
+    property <length> add-x: Theme.strip ? root.width - Theme.hdr-side - root.add-w : Theme.gap;
     background: Theme.base;
     clip: true;
     key-word := Text {
@@ -129,15 +147,16 @@ export component AlarmsPage inherits Rectangle {
     }
     Header {
         title: root.data.title;
+        keys-w: Theme.strip && (root.data.absent || root.data.rows.length > 0) ? root.add-w : 0;
         left-button: HeaderLeft.back;
         left-clicked => {
             root.back();
         }
     }
     if root.data.rows.length > 0: Rectangle {
-        x: root.wide ? Theme.gap : 0;
-        y: root.data.absent ? Theme.gone-list-y : Theme.row-top;
-        height: root.data.absent ? Theme.gone-list-h
+        x: root.wide && !Theme.strip ? Theme.gap : 0;
+        y: root.list-y;
+        height: Theme.strip ? root.height - root.list-y : root.data.absent ? Theme.gone-list-h
             : root.data.banner ? Theme.al-list-banner-h : Theme.al-list-h;
         width: parent.width - 2 * self.x;
         watch := DragWatch {
@@ -146,27 +165,35 @@ export component AlarmsPage inherits Rectangle {
                 root.elsewhere();
             }
             list := PlacedList {
-                viewport-height: root.data.rows.length * root.row-pitch;
-                // Rows scrolled past at the pitch `placed`: at another size, the same rows stay
-                // in view. Kept, as Slint clamps the old scroll to the new list before any
-                // handler runs.
+                viewport-height: root.rows-h + (Theme.strip && root.low ? Theme.cols-strip-low : 0);
+                changed scroll-end => {
+                    if Theme.strip {
+                        self.keep-in-view();
+                    }
+                }
+                // Lines scrolled past at the pitch `placed`, with `placed-per` rows each: at another
+                // size, the same rows stay in view. Kept, as Slint clamps the old scroll to the
+                // new list before any handler runs.
                 property <float> passed;
                 property <length> placed;
                 property <bool> placed-absent;
+                property <int> placed-per;
                 property <length> pitch: root.row-pitch;
                 init => {
                     self.placed = self.pitch;
                     self.placed-absent = root.data.absent;
+                    self.placed-per = root.per;
                 }
                 changed viewport-y => {
-                    if self.placed == self.pitch {
+                    if self.placed == self.pitch && self.placed-per == root.per {
                         self.passed = -self.viewport-y / self.pitch;
                     }
                 }
                 changed pitch => {
                     if self.placed-absent == root.data.absent {
-                        self.put(self.passed * self.pitch);
+                        self.put(Columns.passed-at(self.passed, self.placed-per, root.per) * self.pitch);
                     }
+                    self.placed-per = root.per;
                     self.placed = self.pitch;
                     self.placed-absent = root.data.absent;
                     self.passed = -self.viewport-y / self.pitch;
@@ -178,13 +205,18 @@ export component AlarmsPage inherits Rectangle {
                 // Takes the vertical moves too, or a row would follow a finger that turned
                 // sideways, in a list too short to scroll.
                 rows := SwipeGestureHandler {
-                    height: root.data.rows.length * root.row-pitch;
+                    // A child shorter than the viewport would be centred in it.
+                    y: 0;
+                    height: root.rows-h;
                     handle-swipe-left: true;
                     handle-swipe-right: root.swipe.shown > 0;
                     handle-swipe-up: true;
                     handle-swipe-down: true;
                     moved => {
-                        root.swiped(floor(self.pressed-position.y / root.row-pitch),
+                        root.swiped(Theme.strip
+                            ? Columns.row-under([], root.data.rows.length, self.pressed-position.x,
+                                self.pressed-position.y, root.width)
+                            : floor(self.pressed-position.y / root.row-pitch),
                             (self.current-position.x - self.pressed-position.x) / root.key-w,
                             (self.current-position.y - self.pressed-position.y) / root.key-w);
                     }
@@ -197,8 +229,14 @@ export component AlarmsPage inherits Rectangle {
                     for row[i] in root.data.rows: Rectangle {
                         property <length> shown: root.swipe.row == i
                             ? root.swipe.shown * root.key-w : 0;
-                        y: i * root.row-pitch;
-                        height: root.data.absent ? root.row-pitch : root.row-h;
+                        property <RowSpot> spot: Theme.strip ? Columns.spot([], i)
+                            : { line: i, right: false, whole: false };
+                        x: Theme.strip ? Columns.x-of(self.spot, root.width) : 0;
+                        y: self.spot.line * root.row-pitch;
+                        width: Theme.strip ? Columns.w-of(self.spot, root.width) : parent.width;
+                        // A row moved aside stops at the edge of its column.
+                        clip: Theme.strip && self.shown > 0;
+                        height: root.data.absent && !Theme.strip ? root.row-pitch : root.row-h;
                         Rectangle {
                             x: -parent.shown;
                             width: parent.width;
@@ -220,13 +258,15 @@ export component AlarmsPage inherits Rectangle {
                             Lines {
                                 x: root.wide ? Theme.al-wide-lbl-x : Theme.al-lbl-x;
                                 y: (parent.height - self.height) / 2;
-                                width: root.wide ? parent.width - self.x - Theme.al-wide-lbl-r : Theme.al-lbl-w;
+                                width: Theme.strip ? switch.x - self.x - Theme.gap
+                                    : root.wide ? parent.width - self.x - Theme.al-wide-lbl-r : Theme.al-lbl-w;
                                 height: Theme.al-lbl-h;
                                 text: row.label;
                                 horizontal-alignment: left;
                             }
                             switch := Switch {
-                                x: parent.width - self.width - Theme.al-sw-r;
+                                x: parent.width - self.width
+                                    - (Theme.strip ? Theme.row-strip-chev-r : Theme.al-sw-r);
                                 y: (parent.height - self.height) / 2;
                                 on: row.enabled;
                             }
@@ -263,31 +303,37 @@ export component AlarmsPage inherits Rectangle {
                 }
             }
         }
+        if Theme.strip: ColumnsMark {
+            page-w: root.width;
+            page-h: parent.height;
+            content: list.viewport-height;
+            above: -list.viewport-y;
+        }
     }
     if root.data.rows.length > 0 && !root.data.absent: AddButton {
-        x: Theme.gap;
-        y: Theme.al-btn-y;
-        width: root.width - 2 * Theme.gap;
+        x: root.add-x;
+        y: Theme.strip ? 0 : Theme.al-btn-y;
+        width: root.add-w;
         text: root.data.add;
         clicked => {
             root.add();
         }
     }
     // Greyed, and still there to say why it does nothing.
-    if root.data.absent && root.data.notice == "": AddButton {
-        x: Theme.gap;
-        y: Theme.gone-add-y;
-        width: root.width - 2 * Theme.gap;
+    if root.data.absent && !root.notices: AddButton {
+        x: root.add-x;
+        y: Theme.strip ? 0 : Theme.gone-add-y;
+        width: root.add-w;
         text: root.data.add;
         opacity: Theme.al-locked-key;
         clicked => {
             root.locked();
         }
     }
-    if root.data.absent && root.data.notice != "": Rectangle {
-        x: Theme.gap;
-        y: Theme.gone-add-y;
-        width: root.width - 2 * Theme.gap;
+    if root.notices: Rectangle {
+        x: root.add-x;
+        y: Theme.strip ? 0 : Theme.gone-add-y;
+        width: root.add-w;
         height: Theme.touch;
         border-radius: Theme.radius;
         background: Theme.card-solid;
@@ -300,7 +346,9 @@ export component AlarmsPage inherits Rectangle {
         }
     }
     if root.data.rows.length == 0: StatePanel {
-        y: root.data.absent ? Theme.gone-list-y
+        y: Theme.strip ? (root.data.absent ? Theme.al-strip-gone-list-y
+                : Columns.state-top(root.data.banner))
+            : root.data.absent ? Theme.gone-list-y
             : root.data.banner ? Theme.al-state-banner-y : Theme.al-state-y;
         width: parent.width;
         alarm: true;
@@ -321,7 +369,12 @@ export component AlarmsPage inherits Rectangle {
             root.choose-server();
         }
     }
-    if root.data.banner: Banner {
+    if root.data.banner && Theme.strip: ColumnsBanner {
+        page-w: root.width;
+        title: root.data.banner-title;
+        subtitle: root.data.banner-sub;
+    }
+    if root.data.banner && !Theme.strip: Banner {
         x: Theme.gap;
         y: root.data.rows.length > 0 ? Theme.al-banner-y : Theme.row-top;
         width: root.width - 2 * Theme.gap;
@@ -334,8 +387,9 @@ export component AlarmsPage inherits Rectangle {
     }
     if root.data.banner && root.swipe.shown > 0: Tap {
         inert: true;
-        y: root.data.rows.length > 0 ? Theme.al-banner-y : Theme.row-top;
-        height: Theme.err-h;
+        y: Theme.strip ? Theme.cols-strip-top
+            : root.data.rows.length > 0 ? Theme.al-banner-y : Theme.row-top;
+        height: Theme.strip ? Theme.touch : Theme.err-h;
         clicked => {
             root.elsewhere();
         }

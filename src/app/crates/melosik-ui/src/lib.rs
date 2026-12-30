@@ -5,6 +5,7 @@ pub mod art;
 pub mod browse;
 pub mod browse_screen;
 mod clock_screen;
+pub mod columns;
 mod covers;
 mod delete;
 pub mod editor;
@@ -84,6 +85,7 @@ pub fn new_window() -> Result<AppWindow, slint::PlatformError> {
     let ui = AppWindow::new()?;
     fonts::register();
     power_motion::wire(&ui);
+    columns::wire(&ui);
     Ok(ui)
 }
 

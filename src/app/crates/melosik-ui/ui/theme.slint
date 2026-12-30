@@ -1382,4 +1382,34 @@ export global Theme {
     out property <length> cf-strip-banner-text-h: 68px * scale;
     // The title of a page has a second line, over the first.
     out property <length> qc-strip-title-y: 4px * scale;
+
+    // The lists of a strip, in two columns: from under the header or from under the banner that
+    // lies there, and the room that the low battery banner takes at the end of the scroll.
+    out property <length> cols-strip-gap: 16px * scale;
+    out property <length> cols-strip-top: 88px * scale;
+    out property <length> cols-strip-banner-top: 176px * scale;
+    out property <length> cols-strip-mark-gap: 4px * scale;
+    out property <length> cols-strip-low: 88px * scale;
+    // What a list says in place of its rows, its key clear of the low battery banner.
+    out property <length> cols-strip-state-top: 148px * scale;
+    out property <length> cols-strip-state-banner-top: 180px * scale;
+    out property <length> cols-strip-wait-top: 330px * scale;
+
+    // The queue on a strip: its mode keys in the header, and the hint of a move, which rises
+    // over the low battery banner.
+    out property <length> q-strip-mode-w: 336px * scale;
+    out property <length> q-strip-hint-y: 494px * scale;
+    out property <length> q-strip-hint-low-y: 414px * scale;
+
+    // The alarms on a strip: the key that adds one in the header, and the notice said in its
+    // place; the banner of a server that is not the one joined, on one line over the list.
+    out property <length> al-strip-add-w: 336px * scale;
+    out property <length> al-strip-notice-w: 672px * scale;
+    out property <length> al-strip-gone-h: 104px * scale;
+    out property <length> al-strip-gone-title-y: 16px * scale;
+    out property <length> al-strip-gone-sub-h: 40px * scale;
+    out property <length> al-strip-gone-sub-y: 52px * scale;
+    out property <length> al-strip-gone-btn-w: 336px * scale;
+    out property <length> al-strip-gone-in: 8px * scale;
+    out property <length> al-strip-gone-list-y: 204px * scale;
 }

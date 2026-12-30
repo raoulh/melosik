@@ -49,6 +49,7 @@ import {
 } from "about.slint";
 import { ModeData, ModesLabels, ModesSheet, PillData } from "modes.slint";
 import { ModesSheetStrip } from "modes_strip.slint";
+import { Columns, RowSpot } from "columns.slint";
 
 export {
     FieldData, KeyboardCounter, KeyboardData, KeyData, KeyGrid, KeyIcon, KeyPlace, KeyTone, NameData, NameStage,
@@ -64,6 +65,7 @@ export {
     BrightnessData, LevelData, NightChoice, NightPageData,
     PowerCurve, PowerFrame, PowerWay,
     Spin, TrackErrorData, BatteryBanner, BatteryLevelData, BatteryLine, BatteryLook, BatteryMark,
+    Columns, RowSpot,
 }
 
 export component AppWindow inherits Window {
@@ -205,6 +207,8 @@ export component AppWindow inherits Window {
     in property <OffData> off-data;
     // A Clock covers the pages: that of the night, or that of the player turned off.
     out property <bool> covered: root.asleep || root.off || root.power-moves;
+    // The low battery banner lies on the bottom of a page.
+    property <bool> battery-low: root.battery-banner.open && root.banner-fits;
     // Not over what is being asked, typed or previewed.
     property <bool> banner-fits: !root.covered && !root.ringing && !root.keyboard.open
         && !root.confirm.open && !root.queue-confirm.open && !root.playlist-confirm.open
@@ -680,6 +684,8 @@ export component AppWindow inherits Window {
     // What the header of an opened list does with the whole of it.
     callback browse-whole(ListAct);
     callback browse-back;
+    // The search key of a list on a strip.
+    callback browse-search;
     callback browse-toggle;
     callback browse-retry;
     callback browse-slow;
@@ -773,7 +779,8 @@ export component AppWindow inherits Window {
     // The pages that have a strip form. Another one is drawn in the square, cut: its height is
     // 720 units and a strip has 594.
     public pure function has-strip(page: Page) -> bool {
-        page == Page.clock || page == Page.now-playing
+        page == Page.clock || page == Page.now-playing || page == Page.browse || page == Page.queue
+            || page == Page.alarms
     }
     // How many bars of the waveform would start in its width.
     out property <float> wave-pitches: playing-page.bar-w / Theme.pl-wave-pitch;
@@ -945,6 +952,7 @@ export component AppWindow inherits Window {
                 rows: root.browse-rows;
                 search-rows: root.browse-searches;
                 first: root.browse-first;
+                low: root.battery-low;
                 menu => { root.open-menu(); }
                 over: root.over-of(Page.browse);
                 back => {
@@ -955,6 +963,10 @@ export component AppWindow inherits Window {
                     }
                 }
                 toggle => { root.browse-toggle(); }
+                search => {
+                    root.browse-place = self.place;
+                    root.browse-search();
+                }
                 retry => { root.browse-retry(); }
                 open-home(i) => { root.browse-open-home(i); }
                 open(i) => {
@@ -985,6 +997,7 @@ export component AppWindow inherits Window {
                 still: root.menu-open || root.ringing || root.sliding || root.sheet-open;
                 rows: root.queue-rows;
                 first: root.queue-first;
+                low: root.battery-low;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 over: root.over-of(Page.queue);
@@ -1028,6 +1041,7 @@ export component AppWindow inherits Window {
                 width: root.w-of(Page.alarms);
                 height: root.side;
                 data: root.alarms;
+                low: root.battery-low;
                 backdrop: root.backdrop;
                 has-backdrop: root.has-backdrop;
                 back => { root.back(); }
@@ -1398,6 +1412,7 @@ export component AppWindow inherits Window {
                 data: root.pick-data;
                 still: root.ringing;
                 over: true;
+                low: root.battery-low;
                 home-rows: root.pick-home;
                 rows: root.pick-rows;
                 first: root.pick-first;

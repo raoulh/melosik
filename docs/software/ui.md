@@ -45,8 +45,8 @@ The UI adapts to the screen size and shape (D-16). The structure is proposed in
 - **Layouts by shape.** The width/height ratio picks the layout:
   - square: the SPEC one, which every page has;
   - wide, from 16:10 to 16:9: [below](#wide-layout), one page at a time;
-  - 1280×400 strip of enclosure B: to be mocked up later by a ui-designer round and a SPEC
-    section, before any code;
+  - strip, about three times as wide as high (1280×400): [below](#strip-layout), drawn for the
+    pages that have it, but not chosen for a screen yet;
   - other formats: fall back to the square layout, centered.
 - **Screen-independent models.** Now playing, menus, queue, alarms and settings know neither
   the size nor the layout. A new layout does not touch the models.
@@ -69,32 +69,32 @@ for it, and shows the centered square.
 - **The unit** is the height over 720, which is the scale of the square of that height: the tokens
   are the same, and only the width grows, to W = 720 × width / height units. A forced scale and a
   diagonal keep their meaning.
-- **The viewport** is the whole window. A page with a wide form fills it. Any other is drawn in the
-  square, in the middle, on the plain background of the theme, with nothing under a tap beside it.
-  A slide goes by the width of the viewport for both kinds, so neither shows over the other.
+- **The viewport** is the whole window, and every page has a wide form that fills it. A page that had
+  none would be drawn in the square, in the middle, on the plain background of the theme, with
+  nothing under a tap beside it. A slide goes by the width of the viewport.
 - **Over the pages**: the dialogs, the sheet of the playback modes and the toast have no wide form yet
   and stay in the square, but for the toast [on Now playing](#track-error). The alarm editor, the
   menu, the off view and the ringing screen have a wide form, whatever the page under them; the other
   sheets and the keyboard take that of the page they open over. Alarm volume, opened from the editor,
-  stays in the square: it lays a plain ground over the whole viewport first, otherwise the sides of
-  the editor would show, and take touches, beside it. Under a dialog or a sheet, the scrim lies over
-  the wide page itself, which stays in sight. A full-page question takes the whole window, in its own
-  colour. So does the keyboard: its page is hidden under it, and it is on the wallpaper, as in the
-  square.
+  covers the whole of it. Under a dialog or a sheet, the scrim lies over the wide page itself, which
+  stays in sight. A full-page question takes the whole window, in its own colour. So does the
+  keyboard: its page is hidden under it, and it is on the wallpaper, as in the square.
 - **Volume banner**: centered on the width, with its larger icon, over every page.
 
 The pages with a wide form:
 
 - the Clock, Now playing, Queue, Browse with its lists, its grid, an opened list and "Pick a source",
   and Alarms;
-- the Settings and their pages: Brightness, Night with its time sheet, Turn off when idle, Battery
-  level, Language, Date and time, Date format, Time zone and its cities, Set date and time, Network
-  and its lists, LMS server, About, its Network page, Licences and their text, Player name.
+- Alarm volume, for the default volume and for the volume of one alarm;
+- the Settings and their pages: Brightness, Night with its time sheet, Night theme and its preview,
+  Turn off when idle, Battery level, Language, Date and time, Date format, Time zone and its cities,
+  Set date and time, Network and its lists, LMS server, About, its Network page, Licences and their
+  text, Player name.
 
 Over the pages: the alarm editor, the menu, the off view, the ringing screen, the menu of an item, the
-sheet of the queue, the time sheet of the Night page and the keyboard. Still in the square: Alarm
-volume, Night theme with its preview, and the sheet of the playback modes, to which the SPEC gives no
-wide form. The rows have one component for both forms and take their width from the page.
+sheet of the queue, the time sheet of the Night page and the keyboard. Still in the square: the sheet
+of the playback modes, to which the SPEC gives no wide form, the dialogs and, but for Now playing, the
+toast of an action. The rows have one component for both forms and take their width from the page.
 
 **Giving a page its wide form**:
 
@@ -106,9 +106,16 @@ wide form. The rows have one component for both forms and take their width from 
    in place of `root.side`. Its place, its slides and its touch area follow.
 
 Then its scenes are rendered at the four wide sizes and its fingers pressed there, with nothing to
-add: `Scene::sizes` asks `has-wide`. A finger of `scenes/pressed.rs` whose target is elsewhere in the
-wide form gives its place with `wide_at`. A view that hides a page of the list and has no wide
-form itself needs a plain ground, as Alarm volume over the editor.
+add. A page left out of `has-wide` is drawn in the square, and a test refuses it. A finger of
+`scenes/pressed.rs` whose target is elsewhere in the wide form gives its place with `wide_at`.
+
+**A new page, whatever its form**. Its list is a `PlacedList`, or a `RowList` when the window keeps
+its place: it stops when its page is left and when an alarm rings. The page moves it with `put` or
+`keep-in-view`, never by writing `viewport-y`, which leaves a flick running. Only the window writes
+the place of a `RowList` it keeps, as `settings-scroll = 0`, and only while its page is not the one
+shown. What opens over a page starts with a `Barrier` or a `Veil`, which keep the touches and the
+wheel of a mouse from what is behind. The ground of a page is a `Shield`, which lets the wheel
+through to the volume.
 
 **The Clock**. By day: the time and the date in a column at the left, the two cards at the right, one
 over the other. The battery pill, the low banner and "No network" are in the column. While an alarm
@@ -166,10 +173,20 @@ Its limits:
 banner at the right. Only the right column grows with W. The banner takes no place from a row, so
 the volume stays in reach while it shows, unlike in the square.
 
+**Night theme and its preview**. The list has the three rows of the square over the whole width, the
+mark at their right end. The preview is black from edge to edge, everything on it in the colour of the
+theme; a swipe starts anywhere on it. What the SPEC leaves open: the names of the list keep the size
+of the square, 28, and the line of the next alarm its light weight.
+
+**Alarm volume**. The value is centred on the width, the bar goes from margin to margin and the two
+keys stand at its ends. The row "Use default" takes the whole width and answers over all of it. The
+switch is the one of every page, 112×64, centred in the height of the row. As in the square, only the
+page of the default volume has an error banner.
+
 **The menu**. Clock and Now playing in two large tiles, over the four keys. It fills the screen over
-every page, those drawn in their square included, so it needs no plain ground and is not in
-`has-wide`. The words, the states and the order of the knob are those of the square, and so is the
-side of the cover. The banner of the low battery takes the width of the menu while it is open.
+every page, whatever the form of the page, so it is not in `has-wide`. The words, the states and the
+order of the knob are those of the square, and so is the side of the cover. The banner of the low
+battery takes the width of the menu while it is open.
 
 Its limits:
 
@@ -208,6 +225,185 @@ that opens the keyboard has nothing to do for its wide form.
 
 Its limit: the popup of a letter and the counter are redrawn together, up to a quarter of the window
 at each letter. This cost is not measured on a board with a wide screen.
+
+### Strip layout
+
+Contract: [SPEC-strip.md](../design/ui/SPEC-strip.md), for a width / height from 2.8 to 3.6.
+
+**Not chosen for a screen yet.** `scale::layout_for` still gives a strip the centered square. A
+window has one scale: a page in its square needs 720 units of height, a strip page has 594 of
+them, so the two cannot stand side by side. The strip is chosen there once every page has its form.
+Before that, only `melosik_ui::set_strip` draws it, for the scenes and the tests; a page without a
+strip form is then cut at the bottom.
+
+- **The unit** is the height over 594, W = 594 × width / height units. The keys keep their 88
+  units, which are more pixels than on the square of the same height. Neither a diagonal nor a
+  forced scale enlarges them: the zones would be cut.
+- **The form** is `Theme.strip`, set together with the scale. A strip is also wider than high: a page
+  asks for the strip before it asks for the wide form, `!Theme.strip && self.width > self.height`.
+- **The parts that every page shares** (header, rows and their switch, scroll bar, banners, toast)
+  exist once and take their strip form by themselves; the scroll bar, `ScrollMark`, needs the width
+  of the page in `page-w`. Where the strip has another value than the
+  square, `theme.slint` holds both, `row-ic-x` and `row-strip-ic-x`, and the global `Form` of
+  `form.slint` gives the one of the form shown.
+- **Glyphs**: no size is embedded for the strip. At 1280×400 its texts fall within about 1 % of the
+  sizes of the 480 px square. At another height a text takes the nearest embedded size below, as in
+  the wide form.
+
+The pages with a strip form: the Clock by day and at night, Now playing with the queue beside it,
+Browse (its root, its lists and its search results), Pick a source, the queue and the alarms.
+Over any page: the menu, the ringing screen, the off view and its passage to and from the Clock, the
+sheets (menu of an item, queue menu, choices, playback modes), the dialogs and the questions on a
+page of their own, the keyboard and the alarm editor.
+
+Still in the square, cut at the bottom: the covers grid of Browse, an opened album, the Settings and
+all their pages, the volume of the alarms and the question that forgets a Wi-Fi network included.
+
+**Giving a page its strip form**:
+
+1. in the `.slint` file of the page, draw it when `Theme.strip`. Take the shared places from `Form`
+   (`Form.row-pitch`, `Form.row-lbl-x`…), and what depends on W from `root.width`. A value of the
+   page alone is a token of `theme.slint` with `strip` in its name, chosen in the page:
+   `Theme.strip ? Theme.mn-strip-top : Theme.mn-top`;
+2. in `app.slint`, add the page to `has-strip`. Its width, its place and its slides follow, if its
+   instance has `width: root.w-of(Page.<page>)`;
+3. in `scenes/strip.rs`, name the scenes of the page to draw on a strip. They are rendered at
+   1280×400, 1120×400 and 1440×400, beside their other form.
+
+A sheet, the keyboard, the alarm editor and a dialog are not values of `Page`: `has-strip` does not
+apply to them, they test `Theme.strip` themselves. Now playing also needs `by-cover`, `notice-x` and
+`notice-w` of `app.slint`: they place its notices clear of the cover in the wide form only.
+
+`scale.rs` has nothing to learn from a new page. Two pitfalls:
+
+- a list that multiplies `Form.row-pitch` by its rank rounds otherwise than with `Theme.row-pitch`, and
+  can move an edge of the square by one pixel. Put the choice around the product, `Theme.strip ?
+  i * Theme.row-strip-pitch : i * Theme.row-pitch`. The short form, `i * Form.row-pitch`, is allowed
+  only where the captures of the square and of the wide form were compared and are identical, as in
+  `browse.slint`, `queue.slint` and `server.slint`;
+- an element given a `width` and no `x` is centred in its parent, which a part as wide as the page
+  hides until the strip makes it narrower.
+
+**The Clock**. The time and the date in the left zone, the two cards at the right. What the SPEC
+leaves open:
+
+- the banner of a lost network or server, across the width, reaches under the top of the time and of
+  the cards: everything below it moves down by 53 units. That of the low battery lies on the bottom
+  edge and moves nothing;
+- without a server, the two rows take the place of the cards and the next alarm goes under the date;
+- while an alarm is snoozed by day, the Stop key is the bottom block of the ringing alarm;
+- the banner of a track error and the toast stand at the right, under the cards, or over
+  their bottom edge when a banner has moved them down.
+
+**The Clock at night**. The time, the bell and the next alarm, not the date. The battery line of the
+SPEC is not drawn yet. The menu key is only drawn: as in the square, the first touch wakes the
+screen. When a tap asks about the snooze, the Stop key stands at the right and the time leaves it
+the room.
+
+**The menu**. Six tiles in one row, the page it covers highlighted. The words, the states and the
+order of the knob are those of the square.
+
+**Now playing**. The cover, the column of the track and, from there to the right edge, the queue. The
+pane is `queue_pane.slint`; it exists only on the strip. What the SPEC leaves open:
+
+- the pane shows the queue of the Queue page: while `queue-beside` is true, `queue_screen.rs` reads,
+  marks and refuses on Now playing as it does on the Queue page. A tap plays a row; the item menu, the
+  removal and the move of a row stay on the Queue page;
+- the pane opens on the current track, then follows it, which the list of the Queue page does not do.
+  When the track changes, the mark moves and the list:
+  - stays if the whole row of the new track is in view. What the banner of the low battery hides is
+    out of view, and the list starts under the banner of the network;
+  - else, if the row of the track before was at least partly in view, puts the new row first, as when
+    the pane opens and without an animation;
+  - else stays: a finger took it elsewhere;
+  - never moves under a finger or during a glide. The next change then follows, also when the last row
+    the list followed is the one still in view;
+- the keys, the waveform and the texts keep their size at every width: the pane takes the difference;
+- when the page has nothing to show for want of a server, its message is centred on the whole width
+  and the pane is not there;
+- the banner of a lost network or server lies over the top of the cover; the texts and the list start
+  under it;
+- the banner of the low battery raises the transport and the pill by 68 units, and the texts and the
+  waveform close up above them. The list gains 88 units at the end of its scroll;
+- the notices and the banner of a refused reading or row stand over the pane, never over the
+  transport. On the narrowest strip they start left of it, where their words fit.
+
+**The sheets**: `sheet_strip.slint` and `modes_strip.slint`. What the SPEC leaves open:
+
+- a sheet is as high as its rows ask, 512 at most as drawn, and stands on the bottom edge. Past that
+  height the rows scroll under the keys, which stay, and the scroll bar shows it;
+- a sheet without keys, such as the queue menu, has its rows right under its title;
+- the playback modes take one row each, the words at the left and the three keys beside them, all
+  in sight. Their toast lies above the sheet; every other toast keeps the place of the page;
+- the veil covers the whole window, and a touch on it closes the sheet as in the square.
+
+**The questions**: `confirm_strip.slint`. A dialog and a question on a page of its own have the same
+box and the same keys. The dialog dims the page; the other hides it in its own colour, draws no box
+and may have a title on two lines, which grows upwards. The banner of a refusal is under the box.
+
+A sheet or a question stays open when the window changes shape; a list that had scrolled starts at its
+top again. The question that forgets a Wi-Fi network belongs to the network page, not to these.
+
+**The keyboard**. The field and the primary key in the header, four rows of keys, then the last
+searches. The places of the keys are the `strip` of each `KeySpot` in `keyboard/keys.rs`, in the
+twenty half columns of the wide form. What the SPEC leaves open:
+
+- the primary key keeps its place in the header for every use and every page of keys, the numeric
+  pad included; the space takes the end of the last row, and Delete is two rows high on the pad;
+- the error stands at the left under the keys, on one line, in the place of the last searches. While
+  the text is being sent only the primary key changes, as in the square;
+- the last searches are the words alone, without their day. The name of a player has no note;
+- the popup of a key of the first two rows starts under the header, over its own key;
+- no banner is shown while the keyboard is open, as on every other screen.
+
+**The alarm editor**. `editor_strip.slint`, an element apart from the square and wide form: `app.slint`
+draws one or the other, and releases the held key when the shape changes, because the element that
+held it goes away without hearing the finger lift. The hours and the minutes in two columns at the
+left, everything else at the right; nothing scrolls. What the SPEC leaves open:
+
+- "AM"/"PM" keep one place under the colon, right after the hour, and the digits do not move between
+  12 h and 24 h;
+- when a banner shows, that of the editor or the low battery one, the three rows are 88 high and
+  closer, so that they end above it. With the low battery one the two down keys rise too, not the
+  digits. With both, the banner of the editor takes the place of the volume row, as in the square;
+- the day pills are 101 wide at 1120×400, where seven of 132 do not fit;
+- "Once" and "Delete alarm" exist only in this form. "Delete alarm" shows for an alarm that exists,
+  is dimmed when the deletion cannot be sent, asks the question of the alarms list, and a deletion
+  that succeeds closes the editor. OK and "Delete alarm" are dimmed while the deletion waits for its
+  answer. "Delete alarm" is also dimmed for an alarm half replaced: the server still holds the old
+  one and its replacement, and deleting one would leave the other to ring;
+- the source row has an icon: the editor receives no cover;
+- at night the editor keeps its day form.
+
+**Lists in two columns**. The rule is `src/columns.rs`, the same for every list read row by row; the
+pages ask it through the global `Columns` of `columns.slint`:
+
+- the first row stands at the left, the second at the right, the third under the first. The last row
+  of an odd list leaves the place at its right empty, where no finger finds anything;
+- the title of a section takes a whole line, and the row after it starts at the left. No page has
+  sections yet: they pass `[]`;
+- a place depends only on the rows before it. A list that grows moves none of those it shows;
+- the scroll counts lines, not rows. A page builds the rows of the lines in sight and turns its
+  scroll into rows for the model, which knows nothing of the columns;
+- when the window takes or leaves the strip form, the first line in sight keeps its first row;
+- `ColumnsMark` is the scroll bar, and needs `page-w`. `ColumnsBanner` is the banner of the network,
+  under the header: the list starts lower. Under the banner of the low battery, 88 units are added
+  at the end of the scroll, so that the last line rises above it.
+
+Settings read column by column: this rule is not theirs.
+
+**Browse and Pick a source**. The key of the search stands in the header of a list, at the left of
+the key that shows covers; the root keeps its search row. Covers in a grid and an opened album have
+no strip form yet.
+
+**The queue**. The two mode keys stand in the header, at the left of its right key: a row of keys above
+the list would leave it three lines. While a track is moved, the hint lies at the bottom, above the
+banner of the low battery when there is one.
+
+**The alarms**. The key that adds an alarm stands in the header, which leaves the list the whole
+height. When it cannot answer, the notice that says why takes its place there. The banner of an
+absent server is one line, its key at the right. A row swiped to the left stops at the edge of its
+column.
 
 ## GPU-less rendering rules
 
@@ -1622,6 +1818,20 @@ by the same step: the page takes the knob with `UiCommand::TakeKnob`, and the co
 notches as `UiUpdate::Knob`. While an alarm rings the knob sets
 [the volume of the ring](alarm.md#volume-of-a-ring), whatever the page beneath.
 
+### Press of the knob
+
+A press is a touch of the play/pause key, on every page, those that take its turns included. It acts
+when the knob goes down, once, however long it is held.
+
+- `knob_to` (`melosik/src/ui.rs`) posts `UiUpdate::PlayPause`, and the model answers it as the key:
+  same request, same banner when it fails. Without a screen, the controller session chooses between
+  play and pause from what LMS last told, by the same function (`LmsAction::toggle`).
+- The press that lights the screen, from the off view or the night Clock, does only that. In standby
+  on a lit screen it plays, with the power on first, as the key does.
+- From the ring of an alarm to its end, snooze included, it only counts as a touch: a hand that looks
+  for the snooze button must neither start the music nor end the alarm. A play pressed just before the
+  ring may still reach LMS during it; a pause is [dropped](lms.md#a-pause-while-the-track-loads).
+
 ### Ringing screen
 
 While the local alarm rings (`UiUpdate::AlarmRinging(Some(ringing))`), the ring screen (D8-A) covers
@@ -1742,7 +1952,10 @@ after each change; the file and its rules are in
   says so at the bottom of the Settings page. The list ends above it, with a shorter scroll mark,
   and its last row can still be reached. Its subtitle gives the reason: storage unavailable (the
   marker `paths.data_unavailable` exists at start-up, or the last write failed) or saved by a
-  newer version of the app.
+  newer version of the app. When the marker `paths.data_repaired` exists at start-up, the same
+  banner says "Storage repaired", "Some settings may be missing" for the whole run
+  (`SettingsView::repaired`): changes are kept, and the banner of settings that are not kept
+  takes its place while it applies.
 
 ### Keyboard
 
@@ -1948,8 +2161,8 @@ page is there only when `SettingsView::light` is given.
 - **Knob**: on a device that has one (`SettingsView::knob`), it moves the circled slider by 5 % per
   notch, each notch being kept at once. Touching the other slider circles it. The page takes the
   knob with `UiCommand::TakeKnob`, like [Alarm volume](#alarm-volume), and gives it back when it
-  closes and while the menu, an alarm or the night Clock covers it. The click of the knob has no
-  action: it only counts as a use of the screen.
+  closes and while the menu, an alarm or the night Clock covers it. A
+  [press of the knob](#press-of-the-knob) plays or pauses here too.
 - A level just chosen stays shown until the settings that hold it come back: the slider does not
   jump back in between.
 
@@ -2214,8 +2427,8 @@ power key of the menu and any other controller put it on and off.
   the time.
 - By day as at night, the first touch or notch turns the player on without resuming the music
   ([lms.md](lms.md#power)) and does nothing else: no key acts under the finger, and the volume stays.
-  The day Clock and its level come at once, without waiting for LMS. A burst is one press. The click
-  of the knob counts as such a touch, and has no action of its own.
+  The day Clock and its level come at once, without waiting for LMS. A burst is one press. A
+  [press of the knob](#press-of-the-knob) counts as such a touch.
 - `AmbientView` tells standby (`OffDay`, `OffNight`) from the night Clock (`NightClock`) and from
   the day Clock of a snooze (`DayClock`).
 - During a snooze the player stays off whatever is touched: the power would end the alarm in LMS. The
@@ -2315,7 +2528,8 @@ Drawn only on a device with `[battery]`. The state, the charge and `low` come fr
 - **Icon** (`BatteryIcon`): one segment up to 20 %, two up to 60 %, three above; none before the first
   charge is known. It is one path whatever the state, since the renderer blends each item apart.
 - **Percentage**: with that choice, the words are followed by the charge to the nearest ten. The
-  voltage of the cells gives no better. The icon alone never has it, nor the banner.
+  voltage of the cells gives no better. "0%" shows only when the charge is 0; from 1 to 14 % it is
+  "10%". The icon alone never has it, nor the banner.
 - **In a header** the icon is at the right end, or left of the key which holds that end; the title is
   then narrower. Every `Header` reads the global `BatteryLook`, so no page carries the battery in its
   data. The Clock and Now playing have no `Header` and place `BatteryCorner` themselves.
@@ -2999,6 +3213,48 @@ above: do not compare them.
 
 Drawing a page slide straight in the screen buffer was tried and dropped: it is worth it only for
 flat pages, without a translucent part, and the slides of the app show more frames with the copy.
+
+#### Reading the frames of the app
+
+The app counts its own frames ([`log.metrics`](config.md#log)), with the finger on the glass and
+the music playing. The bench above draws one scene at a time: these are the figures of the app.
+
+From step 1 to step 4, the app lives in the SSH session: if the session drops, the app ends,
+nothing starts it again and no alarm rings. Do not do this near the time of an alarm. If the
+session drops or the trial is given up, do step 4 from a new session, or reboot.
+
+1. On the board, over SSH, stop the app of the system and start it by hand:
+
+   ```sh
+   /etc/init.d/S99melosik stop
+   NO_COLOR=1 melosik --config /etc/melosik/melosik.toml --metrics 2>/tmp/metrics.log
+   ```
+
+2. In a second session, `tail -f /tmp/metrics.log | grep melosik::metrics`: one line every 10 s.
+3. Right after a line, repeat one movement about once a second, stop when the next line comes, and
+   note that line. Leave the glass alone for one line before another movement.
+4. Ctrl-C in the first session, or `kill` the number that `pidof melosik` gives if that session is
+   lost. Once `pidof melosik` gives nothing, `/etc/init.d/S99melosik start`. Then `pidof melosik`
+   gives one process and the Clock shows the next alarm.
+
+| Movement | Read first |
+|---|---|
+| Clock ↔ Now playing, by swipes | `fps`, `fps_slowest` |
+| Menu opened and closed | `fps`, `fps_slowest` |
+| Menu → Browse and back | `fps`, `fps_slowest` |
+| Menu → Settings and back | `fps`, `fps_slowest` |
+| Power key of the menu, then a touch: the wake from the off view | `draw_max_ms`, then `fps` |
+| Nothing touched, on the Clock, music paused | `frames` near 0, no `fps`; `cpu_percent` at rest |
+
+- `fps` compares with the threshold of about 40 fps, and with the 48.9 Hz of the screen: at best
+  one frame per refresh.
+- On DRM, `wait_mean_ms` near 0 says that drawing takes all the time; a high value, that the
+  display sets the pace. On `/dev/fb0` nothing waits for the display: it is always near 0 and says
+  nothing about the drawing.
+- A gap of 100 ms or more ends a run and is in no `fps`. The time a page takes to be built before
+  its slide is not in `draw_max_ms` either when it is spent outside the drawing.
+- A slide of fewer than six frames makes no run: `runs` below the number of movements means slides
+  too poor to have a rate.
 
 ## To do
 

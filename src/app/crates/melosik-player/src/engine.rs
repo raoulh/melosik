@@ -71,6 +71,10 @@ pub struct EngineConfig {
     pub resample: bool,
     /// Idle time after which the output is closed and the device given back.
     pub close_idle: Option<Duration>,
+    /// Time between the output and the ear that the output does not know of: what follows it
+    /// holds audio of its own. It moves what is told and timed, never what the output is waited
+    /// for.
+    pub output_delay_ms: u32,
     pub eq: EqConfig,
 }
 
@@ -86,6 +90,7 @@ impl Default for EngineConfig {
             rates: Vec::new(),
             resample: true,
             close_idle: None,
+            output_delay_ms: 0,
             eq: EqConfig::default(),
         }
     }
@@ -310,7 +315,7 @@ pub struct Engine<O: AudioOutput> {
     was_held: bool,
     /// The stream was started at a set time, as LMS does for the players of a group.
     timed: bool,
-    /// When the last frame written is heard; without a device, when it would have been.
+    /// When the last frame written leaves the output; without a device, when it would have.
     heard_until: Option<Instant>,
     state: Out,
     /// The output has written audio since playback started: only then is an empty queue a
@@ -319,6 +324,8 @@ pub struct Engine<O: AudioOutput> {
     starved: bool,
     end_reported: bool,
     volume: Gain,
+    /// The volume the output took last, none after a failure.
+    written: Option<Gain>,
     gain: [i64; 2],
     target: [i64; 2],
     ramp: [i64; 2],
@@ -408,6 +415,7 @@ impl<O: AudioOutput> Engine<O> {
             starved: false,
             end_reported: true,
             volume: Gain::UNITY,
+            written: None,
             gain: [unity; 2],
             target: [unity; 2],
             ramp: [0; 2],
@@ -438,12 +446,8 @@ impl<O: AudioOutput> Engine<O> {
     /// Runs until the command channel closes.
     pub fn run(mut self, rx: &Receiver<EngineCommand>) {
         loop {
-            loop {
-                match rx.try_recv() {
-                    Ok(c) => self.handle(c),
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => return self.out.close(),
-                }
+            if !self.drain(rx) {
+                return self.out.close();
             }
             if let Step::Idle(d) = self.step() {
                 match rx.recv_timeout(d) {
@@ -451,6 +455,26 @@ impl<O: AudioOutput> Engine<O> {
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => return self.out.close(),
                 }
+            }
+        }
+    }
+
+    // A knob turned fast sends volumes faster than a slow mixer takes them: of those in a row,
+    // only the last is written. Returns false once the channel is closed.
+    fn drain(&mut self, rx: &Receiver<EngineCommand>) -> bool {
+        let mut volume = None;
+        loop {
+            let next = rx.try_recv();
+            if let Ok(EngineCommand::Player(PlayerCommand::Volume(g))) = next {
+                volume = Some(g);
+                continue;
+            }
+            if let Some(g) = volume.take() {
+                self.new_volume(g);
+            }
+            match next {
+                Ok(c) => self.handle(c),
+                Err(e) => return e == TryRecvError::Empty,
             }
         }
     }
@@ -559,7 +583,7 @@ impl<O: AudioOutput> Engine<O> {
                 self.requested = None;
             }
             PlayerCommand::Flush => self.reset(),
-            PlayerCommand::Volume(g) => self.volume(g),
+            PlayerCommand::Volume(g) => self.new_volume(g),
             PlayerCommand::PlayLocal(sound) => self.start_local(sound),
             PlayerCommand::LocalVolume(g) => self.local_volume(g),
             PlayerCommand::StopLocal => self.stop_local(),
@@ -606,6 +630,13 @@ impl<O: AudioOutput> Engine<O> {
         self.skip_frames = 0;
     }
 
+    // The mixer of a sound card can take milliseconds: an equal gain is not written again.
+    fn new_volume(&mut self, g: Gain) {
+        if self.local.is_some() || self.written != Some(g) {
+            self.volume(g);
+        }
+    }
+
     // The gain is applied in one place: by the device mixer when it has one, else here. The
     // alarm sound keeps the mixer at unity: the playback volume waits until it stops.
     fn volume(&mut self, g: Gain) {
@@ -613,12 +644,14 @@ impl<O: AudioOutput> Engine<O> {
         if self.local.is_some() {
             return;
         }
-        let g = self.under_limiter(g);
-        let hw = self.out.set_hw_volume(g).unwrap_or_else(|e| {
+        let held = self.under_limiter(g);
+        let set = self.out.set_hw_volume(held);
+        self.written = set.is_ok().then_some(g);
+        let hw = set.unwrap_or_else(|e| {
             tracing::warn!("hardware volume: {e}");
             false
         });
-        let g = if hw { Gain::UNITY } else { g };
+        let g = if hw { Gain::UNITY } else { held };
         self.target = [i64::from(g.left), i64::from(g.right)];
         if self.state != Out::Playing {
             self.gain = self.target;
@@ -1395,7 +1428,7 @@ impl<O: AudioOutput> Engine<O> {
                 tracing::debug!("output delay unreadable, start padded in full: {e}");
                 0
             });
-            self.pad += ahead.saturating_sub(delay);
+            self.pad += ahead.saturating_sub(delay + self.unreported(rate));
         }
         self.pad += frames_in(std::mem::take(&mut self.pause), rate);
         self.skip_frames += frames_in(std::mem::take(&mut self.skip), rate);
@@ -1484,6 +1517,11 @@ impl<O: AudioOutput> Engine<O> {
         self.out.delay_frames()
     }
 
+    /// Frames held after the output, which its delay leaves out.
+    fn unreported(&self, rate: u32) -> u64 {
+        frames_in(Duration::from_millis(self.cfg.output_delay_ms.into()), rate)
+    }
+
     /// Elapsed moves on with the clock while track audio is heard, up to the end of what the
     /// output holds of it: over silence or a skip written after it, while paused, or while the
     /// engine is stalled, until that audio has been heard. A write whose delay cannot be read
@@ -1509,7 +1547,7 @@ impl<O: AudioOutput> Engine<O> {
         };
         self.delay_read = true;
         let ms = |frames: u64| u32::try_from(frames * 1000 / u64::from(rate)).unwrap_or(u32::MAX);
-        let frames = self.timeline.elapsed(delay);
+        let frames = self.timeline.elapsed(delay + self.unreported(rate));
         let pos = ms(frames);
         let now = self.clock.monotonic();
         if self.fmt.is_some() {

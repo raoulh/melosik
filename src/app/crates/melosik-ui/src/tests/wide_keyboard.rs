@@ -135,7 +135,7 @@ fn a_finger_that_slides_to_the_neighbour_does_not_type_it() {
 }
 
 /// Where the white run around `x` starts and ends in a row of pixels, if `x` is white.
-fn white_around(row: &[Rgb8Pixel], x: usize) -> Option<(usize, usize)> {
+pub(super) fn white_around(row: &[Rgb8Pixel], x: usize) -> Option<(usize, usize)> {
     let is_white = |p: &Rgb8Pixel| (p.r, p.g, p.b) == (255, 255, 255);
     let before = row[..=x].iter().rev().take_while(|p| is_white(p)).count();
     let after = row[x..].iter().take_while(|p| is_white(p)).count();
@@ -292,7 +292,12 @@ fn unit((w, h): (u32, u32)) -> f32 {
 }
 
 /// `letter_key` in a window that is not at scale 1.
-fn key_at(ui: &AppWindow, model: &RefCell<Model>, key: Key, size: (u32, u32)) -> (f32, f32) {
+pub(super) fn key_at(
+    ui: &AppWindow,
+    model: &RefCell<Model>,
+    key: Key,
+    size: (u32, u32),
+) -> (f32, f32) {
     let (x, y) = letter_key(ui, model, key);
     (x * unit(size), y * unit(size))
 }

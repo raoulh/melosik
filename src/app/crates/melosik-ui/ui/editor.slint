@@ -1,7 +1,9 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import { BigTime, Digits, TimeSize, WrittenTime } from "written_time.slint";
 import {
     Banner,
+    Barrier,
     DownIcon,
     Header,
     HeaderLeft,
@@ -10,7 +12,6 @@ import {
     NoteIcon,
     RadioIcon,
     RepeatTap,
-    Shield,
     Tap,
     UpIcon,
 } from "components.slint";
@@ -36,6 +37,13 @@ export struct EditorData {
     source-sub: string,
     volume: string,
     volume-sub: string,
+    // The strip has room for the full name of the volume row, and for the two keys that follow.
+    alarm-volume: string,
+    once: string,
+    once-on: bool,
+    // Empty for a new alarm.
+    delete: string,
+    delete-enabled: bool,
     banner: bool,
     banner-title: string,
     banner-sub: string,
@@ -117,7 +125,7 @@ export component EditorScreen inherits Rectangle {
         source: root.backdrop;
         image-fit: fill;
     }
-    Shield { }
+    Barrier { }
     Header {
         title: root.data.title;
         left-button: HeaderLeft.back;
@@ -230,8 +238,8 @@ export component EditorScreen inherits Rectangle {
         y: root.wide ? Theme.ed-wide-src-y : Theme.ed-src-y;
         width: root.col-w;
         height: root.wide ? Theme.ed-wide-row-h : Theme.row-h;
-        icon-x: root.wide ? Theme.set-wide-ic-x : Theme.row-ic-x;
-        label-x: root.wide ? Theme.set-wide-lbl-x : Theme.row-lbl-x;
+        icon-x: root.wide ? Theme.set-wide-ic-x : Form.row-ic-x;
+        label-x: root.wide ? Theme.set-wide-lbl-x : Form.row-lbl-x;
         label-w: self.width - self.label-x - (root.wide ? Theme.set-wide-lbl-r : Theme.row-lbl-r);
         label: root.data.source;
         strong: true;
@@ -249,8 +257,8 @@ export component EditorScreen inherits Rectangle {
         y: root.wide ? Theme.ed-wide-vol-y : Theme.ed-vol-y;
         width: root.col-w;
         height: root.wide ? Theme.ed-wide-row-h : Theme.row-h;
-        icon-x: root.wide ? Theme.set-wide-ic-x : Theme.row-ic-x;
-        label-x: root.wide ? Theme.set-wide-lbl-x : Theme.row-lbl-x;
+        icon-x: root.wide ? Theme.set-wide-ic-x : Form.row-ic-x;
+        label-x: root.wide ? Theme.set-wide-lbl-x : Form.row-lbl-x;
         label-w: self.width - self.label-x - (root.wide ? Theme.set-wide-lbl-r : Theme.row-lbl-r);
         label: root.data.volume;
         strong: true;

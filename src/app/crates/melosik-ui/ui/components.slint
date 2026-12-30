@@ -1,3 +1,4 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import { BatteryCorner, BatteryLook, BatteryMark } from "battery.slint";
 
@@ -256,6 +257,7 @@ component KeyArea inherits Rectangle {
     property <bool> inside: touch.mouse-x >= 0 && touch.mouse-x <= touch.width
         && touch.mouse-y >= 0 && touch.mouse-y <= touch.height;
     out property <bool> lit: !self.inert && self.inside && (self.holding || touch.pressed);
+    out property <bool> pressed <=> touch.pressed;
     min-width: Theme.touch;
     min-height: Theme.touch;
     touch := TouchArea {
@@ -310,6 +312,8 @@ export component PressLayer inherits Rectangle {
 // background, under its content, in its own shape.
 export component Tap inherits Rectangle {
     callback clicked;
+    // Under a finger, also when inert.
+    out property <bool> pressed: key.pressed;
     out property <float> glow: layer.opacity;
     in property <brush> press-fill: Theme.disc;
     in property <bool> inert;
@@ -640,9 +644,21 @@ export component DragWatch inherits Rectangle {
     }
 }
 
-// Keeps taps and swipes from reaching what lies beneath.
+// Keeps taps and swipes from reaching what lies beneath. The wheel of a mouse goes through, to
+// the volume: for the ground of a page. What covers a page takes a Barrier.
 export component Shield inherits Rectangle {
+    min-width: Theme.touch;
+    min-height: Theme.touch;
     TouchArea { }
+}
+
+// A Shield that keeps the wheel of a mouse too: nothing scrolls behind what covers a page.
+export component Barrier inherits Rectangle {
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    TouchArea {
+        scroll-event => { return accept; }
+    }
 }
 
 // Over a page, under what is open on it: a tap beside that closes it.
@@ -655,6 +671,7 @@ export component Veil inherits Rectangle {
         clicked => {
             root.clicked();
         }
+        scroll-event => { return accept; }
     }
 }
 
@@ -728,6 +745,39 @@ export component NearArea inherits Rectangle {
         }
         changed mouse-x => { root.seen(); }
         changed mouse-y => { root.seen(); }
+        @children
+    }
+}
+
+// Tells whether a hand has the list inside, also at rest: a list does not say that it follows a
+// finger. A finger brings the hover with it, but a mouse has it without a press: past the time a
+// row takes to learn of its press, only a press or a scroll counts.
+export component GripArea inherits Rectangle {
+    // Set by the rows.
+    in-out property <bool> pressed;
+    out property <bool> held: touch.has-hover && (self.fresh || self.pressed || self.scrolled);
+    property <bool> fresh;
+    property <bool> scrolled;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    public function scrolls() {
+        root.scrolled = touch.has-hover;
+    }
+    Timer {
+        interval: Theme.near-time;
+        running: root.fresh;
+        triggered => {
+            root.fresh = false;
+        }
+    }
+    touch := TouchArea {
+        changed has-hover => {
+            root.fresh = self.has-hover;
+            if !self.has-hover {
+                root.pressed = false;
+                root.scrolled = false;
+            }
+        }
         @children
     }
 }
@@ -826,28 +876,43 @@ export component Header inherits Rectangle {
     in property <HeaderLeft> left-button;
     // The spoken name of the left key.
     in property <string> left-label;
+    // The power key with its name beside the icon.
+    in property <bool> left-wide;
+    in property <bool> centered: !Theme.strip;
     in property <HeaderRight> right-button;
     in property <string> right-text;
     in property <bool> right-dim;
     in property <length> right-w: Theme.hdr-text-w;
     in property <bool> right-small;
+    // A second text key, left of the right one when there is one to read.
+    in property <string> beside-text;
+    in property <bool> beside-dim;
+    in property <length> beside-w: Theme.hdr-text-w;
+    // The width of the keys that the page draws at the left of the right key.
+    in property <length> keys-w;
     callback left-clicked;
     callback right-clicked;
-    property <length> key-w: root.right-button == HeaderRight.none ? 0
-        : root.right-button == HeaderRight.text ? root.right-w : Theme.touch;
+    callback beside-clicked;
+    property <length> beside-room: root.beside-text == "" ? 0 : root.beside-w + Theme.hdr-beside-gap;
+    property <length> key-w: root.keys-w + (root.right-button == HeaderRight.none ? 0
+        : root.right-button == HeaderRight.text ? root.right-w + root.beside-room : Theme.touch);
     // The battery stands between the title and the right key.
     property <bool> narrow: BatteryLook.mark != BatteryMark.none && root.key-w > 0;
-    property <length> title-x: root.right-button == HeaderRight.text
+    property <length> title-x: !root.centered ? Theme.hdr-t-x
+        : root.right-button == HeaderRight.text
         ? (root.narrow ? Theme.hdr-t-x : Theme.hdr-t-text-x)
         : root.narrow ? Theme.bt-t-x : Theme.hdr-t-x;
-    property <length> title-w: root.right-button == HeaderRight.text
+    property <length> title-w: !root.centered
+        ? root.width - root.title-x - (root.key-w > 0 ? Theme.hdr-side + root.key-w : 0)
+            - (BatteryLook.mark == BatteryMark.none ? Theme.gap : 2 * Form.bt-key-gap + Form.bt-near-w)
+        : root.right-button == HeaderRight.text
         ? (root.narrow
-            ? root.width - Theme.hdr-side - root.key-w - 2 * Theme.bt-key-gap - Theme.bt-near-w - root.title-x
+            ? root.width - Theme.hdr-side - root.key-w - 2 * Form.bt-key-gap - Form.bt-near-w - root.title-x
             : max(Theme.hdr-t-text-w, root.width - 2 * Theme.hdr-t-text-x))
         : root.width - 2 * root.title-x;
     y: 0;
     height: Theme.touch;
-    if root.left-button != HeaderLeft.none: Tap {
+    if root.left-button != HeaderLeft.none && !root.left-wide: Tap {
         border-radius: self.height / 2;
         x: Theme.hdr-side;
         y: 0;
@@ -874,17 +939,50 @@ export component Header inherits Rectangle {
             height: Theme.ic;
         }
     }
+    if root.left-wide: Tap {
+        border-radius: self.height / 2;
+        x: Theme.hdr-side;
+        y: 0;
+        width: Theme.hdr-left-w;
+        height: Theme.touch;
+        accessible-role: button;
+        accessible-label: root.left-label;
+        accessible-action-default => {
+            root.left-clicked();
+        }
+        clicked => {
+            root.left-clicked();
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: Theme.hdr-left-gap;
+            VerticalLayout {
+                alignment: center;
+                PowerIcon {
+                    width: Theme.ic;
+                    height: Theme.ic;
+                }
+            }
+            Text {
+                text: root.left-label;
+                color: Theme.fg;
+                font-size: Theme.fs-body;
+                font-weight: 300;
+                vertical-alignment: center;
+            }
+        }
+    }
     Text {
         x: root.title-x;
         y: root.sub == "" ? 0 : Theme.hdr-t-up-y;
         width: root.title-w;
-        height: root.sub == "" ? Theme.touch : Theme.lh-title;
+        height: root.sub == "" ? Theme.touch : Theme.hdr-t-up-h;
         text: root.title;
         color: Theme.fg;
         font-size: Theme.fs-title;
         font-weight: 600;
         overflow: elide;
-        horizontal-alignment: center;
+        horizontal-alignment: root.centered ? center : left;
         vertical-alignment: center;
     }
     if root.sub != "": Text {
@@ -897,7 +995,7 @@ export component Header inherits Rectangle {
         font-size: Theme.fs-body;
         font-weight: 300;
         overflow: elide;
-        horizontal-alignment: center;
+        horizontal-alignment: root.centered ? center : left;
         vertical-alignment: center;
     }
     if BatteryLook.mark != BatteryMark.none: BatteryCorner {
@@ -954,6 +1052,23 @@ export component Header inherits Rectangle {
             font-size: Theme.fs-body;
         }
     }
+    if root.beside-text != "": Tap {
+        inert: root.beside-dim;
+        border-radius: self.height / 2;
+        x: root.width - Theme.hdr-side - root.key-w;
+        y: 0;
+        width: root.beside-w;
+        height: Theme.touch;
+        clicked => {
+            root.beside-clicked();
+        }
+        HeaderText {
+            room: root.beside-w;
+            text: root.beside-text;
+            opacity: root.beside-dim ? Theme.al-off : 1;
+            font-size: Theme.fs-body;
+        }
+    }
 }
 
 export component RadioMark inherits Rectangle {
@@ -976,9 +1091,9 @@ export component RadioMark inherits Rectangle {
 export component MenuRow inherits Tap {
     in property <string> label;
     in property <string> sub;
-    in property <length> label-x: Theme.row-lbl-x;
-    in property <length> label-w: max(Theme.row-lbl-w, root.width - Theme.row-lbl-x - Theme.row-lbl-r);
-    in property <length> icon-x: Theme.row-ic-x;
+    in property <length> label-x: Form.row-lbl-x;
+    in property <length> label-w: Theme.strip ? root.width - Form.row-lbl-x - Theme.row-lbl-r : max(Theme.row-lbl-w, root.width - Form.row-lbl-x - Theme.row-lbl-r);
+    in property <length> icon-x: Form.row-ic-x;
     in property <bool> chevron: true;
     // A lock in place of the chevron: the row shows a value that cannot be changed.
     in property <bool> locked;
@@ -987,19 +1102,22 @@ export component MenuRow inherits Tap {
     // One choice of a list where a single row is on; goes without the chevron.
     in property <bool> radio;
     in property <bool> on;
+    // A row higher than the others keeps its two lines in the middle.
+    property <length> line-y: (root.height - Theme.row-h) / 2;
     height: Theme.row-h;
     Rectangle {
         x: root.icon-x;
         y: (root.height - self.height) / 2;
-        width: Theme.ic;
-        height: Theme.ic;
+        width: Form.row-ic;
+        height: Form.row-ic;
         @children
     }
     Text {
         x: root.label-x;
-        y: root.sub == "" ? 0 : (root.height - 2 * Theme.lh-body) / 2;
+        y: root.sub == "" ? 0 : Theme.strip ? root.line-y + Theme.row-strip-t1-y
+            : (root.height - 2 * Theme.lh-body) / 2;
         width: root.label-w;
-        height: root.sub == "" ? root.height : Theme.lh-body;
+        height: root.sub == "" ? root.height : Theme.strip ? Theme.row-strip-t1-h : Theme.lh-body;
         text: root.label;
         color: Theme.fg;
         font-size: Theme.fs-body;
@@ -1009,9 +1127,9 @@ export component MenuRow inherits Tap {
     }
     if root.sub != "": Text {
         x: root.label-x;
-        y: root.height / 2;
+        y: Theme.strip ? root.line-y + Theme.row-strip-t2-y : root.height / 2;
         width: root.label-w;
-        height: Theme.lh-body;
+        height: Theme.strip ? Theme.row-strip-t2-h : Theme.lh-body;
         text: root.sub;
         color: Theme.fg-dim;
         font-size: Theme.fs-body;
@@ -1020,14 +1138,14 @@ export component MenuRow inherits Tap {
         vertical-alignment: center;
     }
     if root.locked: LockIcon {
-        x: root.width - Theme.row-chev-r - Theme.ic-s;
+        x: root.width - Form.row-chev-r - Theme.ic-s;
         y: (root.height - self.height) / 2;
         width: Theme.ic-s;
         height: Theme.ic-s;
         opacity: Theme.chev-opacity;
     }
     if root.chevron && !root.locked: ChevronIcon {
-        x: root.width - Theme.row-chev-r - Theme.ic-s;
+        x: root.width - Form.row-chev-r - Theme.ic-s;
         y: (root.height - self.height) / 2;
         width: Theme.ic-s;
         height: Theme.ic-s;
@@ -1098,7 +1216,7 @@ export component AddButton inherits Tap {
 // What was just done, said for a moment at the bottom of a page.
 export component Toast inherits Rectangle {
     in property <string> text;
-    height: Theme.touch;
+    height: Form.toast-h;
     border-radius: Theme.radius;
     background: Theme.card-solid;
     border-width: Theme.line;
@@ -1174,29 +1292,54 @@ export component Switch inherits Tap {
     height: Theme.touch;
     border-radius: self.height / 2;
     Rectangle {
-        width: Theme.sw-w;
-        height: Theme.sw-h;
+        width: Form.sw-w;
+        height: Form.sw-h;
         border-radius: self.height / 2;
         background: root.on ? Theme.fg : Theme.wave-off;
         Rectangle {
-            x: root.on ? parent.width - Theme.sw-pad - Theme.sw-thumb : Theme.sw-pad;
+            x: root.on ? parent.width - Theme.sw-pad - Form.sw-thumb : Theme.sw-pad;
             y: Theme.sw-pad;
-            width: Theme.sw-thumb;
-            height: Theme.sw-thumb;
+            width: Form.sw-thumb;
+            height: Form.sw-thumb;
             border-radius: self.height / 2;
             background: root.on ? Theme.base : Theme.fg;
         }
     }
 }
 
+// Tells every list that its page was left, or that an alarm rings over it.
+export global Lists {
+    in-out property <int> left;
+}
+
+// A list the page puts somewhere, or keeps within its content. Written to `viewport-y`, a place
+// moves a list that glides without stopping it: it glides on from there.
+export component PlacedList inherits Flickable {
+    out property <length> scroll-end: min(0, self.height - self.viewport-height);
+    // Shows what is this far under the top of the content, as far as the list goes.
+    public function put(above: length) {
+        self.scroll-to({ x: -self.viewport-x, y: above }, ScrollBehavior.instant);
+    }
+    // When only the content shrinks, the view keeping its size, Slint leaves it beyond the end
+    // of the list. A list still within it keeps its glide.
+    public function keep-in-view() {
+        if self.viewport-y < root.scroll-end {
+            root.put(-root.scroll-end);
+        }
+    }
+    // The page left stays until its slide ends, and is the one shown if it opens again meanwhile.
+    property <int> left: Lists.left;
+    changed left => { root.put(-root.viewport-y); }
+}
+
 // A list of rows whose position is owned by the window: the content may shorten or the view
 // grow, also while a sub-page has replaced the list.
-export component RowList inherits Flickable {
+export component RowList inherits PlacedList {
     // Any length that follows the scale: a list keeps its rows in view when the window grows.
     property <length> pitch: Theme.row-h;
-    property <length> scroll-end: min(0, root.height - root.viewport-height);
     // Rows scrolled past at the scale `placed`: a stored pitch may differ from the computed one.
-    // Kept, as Slint clamps the old scroll to the new list before any handler runs.
+    // Kept, as Slint clamps the old scroll before any handler runs when the view itself changes
+    // size.
     property <float> passed;
     property <float> placed;
     function keep() {
@@ -1205,11 +1348,11 @@ export component RowList inherits Flickable {
     }
     function keep-within() {
         if root.placed != Theme.scale {
-            root.viewport-y = -root.passed * root.pitch;
+            root.put(root.passed * root.pitch);
         }
         // A list left at its end is there but for a rounding: writing it again moves its icons.
         if root.viewport-y < root.scroll-end - Theme.line / 2 {
-            root.viewport-y = root.scroll-end;
+            root.put(-root.scroll-end);
         }
         root.keep();
     }
@@ -1238,8 +1381,12 @@ export component ScrollMark inherits Rectangle {
     // Height of the view, when the mark is shorter than it.
     in property <length> view: self.height;
     in property <color> tint: Theme.mark;
-    x: Theme.mark-x;
-    width: Theme.mark-w;
+    // Width of the page: on a strip the default `x` counts from its right edge.
+    in property <length> page-w;
+    // What a wide page has over the square.
+    in property <length> extra;
+    x: Theme.strip ? root.page-w - Theme.mark-strip-r : Theme.mark-x + root.extra;
+    width: Form.mark-w;
     if root.content > root.view: Rectangle {
         // A guard: a Flickable stops at its ends, but its position can be set past them.
         y: (root.height - self.height) * clamp(root.above / (root.content - root.view), 0, 1);
@@ -1364,7 +1511,7 @@ export component Banner inherits Rectangle {
     in property <length> text-y;
     in property <length> text-w: max(Theme.banner-text-w, root.width - Theme.banner-text-x - Theme.banner-text-r);
     in property <length> text-h;
-    // A long title on two lines, in a banner without a subtitle.
+    // A long title on two lines, in a banner without a subtitle or high enough for three lines.
     in property <bool> wrap;
     // Drawn inside a key, which takes the touch and gives its pressed look.
     in property <bool> keyed;

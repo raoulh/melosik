@@ -13,6 +13,8 @@ use std::time::Duration;
 
 use jiff::tz::TimeZone;
 use melosik::alarm::{AlarmHandle, AlarmLink, TellAlarm, server_news, spawn};
+use melosik::kept_pause::KeptPause;
+use melosik::knob::Knob;
 use melosik::power::Standby;
 use melosik_alarm::AlarmInput;
 use melosik_core::{
@@ -23,8 +25,8 @@ use melosik_core::{
 use melosik_linux::file_output::{Monotonic, RealTime};
 use melosik_lms::client::Reply;
 use melosik_lms::discovery::DISCOVERY_PORT;
-use melosik_lms::{Client, RpcError, Transport};
-use melosik_net::{HyperTransport, LmsState, TrackError, run_cometd};
+use melosik_lms::{Client, RpcError, Transport, TransportError};
+use melosik_net::{Download, HyperTransport, LmsState, TrackError, run_cometd};
 use melosik_player::{EngineCommand, EngineStatus};
 use melosik_testkit::pcm::{self, Capture, RawFormat, Search, Width};
 use melosik_testkit::squeezelite::{Bits, PlayerOptions};
@@ -567,8 +569,8 @@ async fn a_group_plays_on_without_the_member_whose_output_is_missing() {
     );
 
     // Two tracks shorter than the limit, then a long one: the group must pass both starts.
-    request(&c_ref, &["playlist", "play", "/music/signals/01.flac"]).await;
-    request(&c_ref, &["playlist", "add", "/music/signals/02.flac"]).await;
+    request(&c_ref, &["playlist", "play", HELD_1]).await;
+    request(&c_ref, &["playlist", "add", HELD_2]).await;
     request(&c_ref, &["playlist", "add", "/music/album/01.flac"]).await;
     let long = |np: &NowPlaying| np.index == Some(2) && playing(np);
     until(&c_ref, "the third track", TRACK_TIMEOUT, long).await;
@@ -1209,6 +1211,11 @@ async fn melosik_gives_up_a_silent_radio_and_lms_streams_it_again() {
 const SIGNAL_1: &str = "/music/signals/01.flac";
 const SIGNAL_2: &str = "/music/signals/02.flac";
 const BOOSTED: &str = "/music/signals/03.flac";
+/// 7 s each. A group whose member ran dry plays again once every member holds 5 s of audio: with
+/// shorter tracks LMS restarts the first one every 30 s instead. Longer than 10 s, the limit of a
+/// missing output would fall inside the first track.
+const HELD_1: &str = "/music/signals/06.flac";
+const HELD_2: &str = "/music/signals/07.flac";
 /// Frames of the first half of the cut tone, and of the whole tone.
 const CUT_AT: usize = 132_301;
 const TONE_FRAMES: usize = 264_600;
@@ -1958,6 +1965,8 @@ async fn melosik_holds_its_group_offset_over_minutes() {
     start_in_sync(&start, restart_ns, own_restart_ns);
     // Per side, the last click counted: the next minute starts right after it.
     let mut since = [now_ns(); 2];
+    // Not moved by a minute left out: the offset it could not judge may still be there.
+    let mut kept_at = since[0];
     let mut disturbed = restart_ns.is_some();
     let mut slide = [0; 2];
     let mut own_moves = 0;
@@ -1979,10 +1988,7 @@ async fn melosik_holds_its_group_offset_over_minutes() {
         tokio::time::sleep(Duration::from_secs(60)).await;
         assert!(g.own.alive(), "melosik exited");
         let first = since[0].min(since[1]);
-        let span = Duration::from_nanos((now_ns() - first) as u64) + TAIL_MARGIN;
-        let (own, reference) = g.sides(Tail::Frames(
-            (span.as_millis() as usize) * RATE as usize / 1000,
-        ));
+        let (own, reference) = g.sides(Tail::since(first));
         let mut moved = [0; 2];
         // Whether a side's stamping schedule restarted meanwhile: a stalled output, which LMS may
         // then correct.
@@ -2036,8 +2042,8 @@ async fn melosik_holds_its_group_offset_over_minutes() {
         disturbed |= moved[0] + moved[1] + restarts[0].0 + restarts[1].0 > 0;
         let (seen, o) = quiet_offsets(&g, first, now_ns()).await;
         disturbed |= seen;
-        let o = match o {
-            Ok(o) => o,
+        let (o, measured_to) = match o {
+            Ok(judged) => judged,
             Err(side) => {
                 let i = side.unwrap_or(2);
                 loaded[i] += 1;
@@ -2054,8 +2060,12 @@ async fn melosik_holds_its_group_offset_over_minutes() {
         } else {
             SYNC_THRESHOLD_NS
         };
-        in_sync(&format!("minute {minute}"), &o, 0, bound);
+        minute_in_sync(&format!("minute {minute}"), &o, bound, || {
+            let (own, reference) = g.sides(Tail::since(kept_at));
+            [own, reference].map(|s| s.restarts_between(kept_at, measured_to).1)
+        });
         kept += 1;
+        kept_at = measured_to;
     }
 }
 
@@ -2119,6 +2129,11 @@ enum Tail {
 }
 
 impl Tail {
+    fn since(mark_ns: i64) -> Self {
+        let span = Duration::from_nanos((now_ns() - mark_ns) as u64) + TAIL_MARGIN;
+        Self::Frames(span.as_millis() as usize * RATE as usize / 1000)
+    }
+
     fn frames(self) -> usize {
         match self {
             Self::Whole => usize::MAX,
@@ -2308,8 +2323,13 @@ impl Side {
 
     /// Schedule restarts heard after `since`, and how far they moved the stamps in all.
     fn restarts_after(&self, since: i64) -> (usize, i64) {
+        self.restarts_between(since, i64::MAX)
+    }
+
+    /// The same, for those heard after `since` and up to `until`.
+    fn restarts_between(&self, since: i64, until: i64) -> (usize, i64) {
         self.restarts()
-            .filter(|r| r.heard_ns > since)
+            .filter(|r| r.heard_ns > since && r.heard_ns <= until)
             .fold((0, 0), |(n, sum), r| (n + 1, sum + r.off_ns))
     }
 
@@ -2604,6 +2624,48 @@ fn quiet_load_mark(loaded: [u32; 3]) -> String {
     }
 }
 
+/// The load marker of a long run minute whose offset is beyond its bound. LMS had not yet
+/// brought back a reference whose own restarts put it that far behind; melosik behind, or
+/// restarting by as much as the narrow bound, may be the defect looked for.
+fn offset_mark(offset_ns: i64, bound_ns: i64, own_late_ns: i64, reference_late_ns: i64) -> String {
+    let beyond_ahead = offset_ns < -bound_ns;
+    if beyond_ahead && reference_late_ns >= -offset_ns && own_late_ns < SYNC_THRESHOLD_NS {
+        format!("{LOAD_VERDICT} ")
+    } else {
+        String::new()
+    }
+}
+
+/// [`in_sync`] around 0 for a minute of the long run. `late_ns` gives how late the restarts
+/// since the last minute kept made melosik, then the reference; it reads the captures again, so
+/// only a failure asks for it.
+fn minute_in_sync(
+    what: &str,
+    offsets: &[StampedOffset],
+    bound_ns: i64,
+    late_ns: impl FnOnce() -> [i64; 2],
+) {
+    print_offsets(what, offsets);
+    for o in offsets {
+        assert!(o.content.score > 0.9, "{what}: {o:?}");
+    }
+    let beyond = |o: &&StampedOffset| o.corrected_ns.abs() > bound_ns;
+    if !offsets.iter().any(|o| beyond(&o)) {
+        return;
+    }
+    let [own, reference] = late_ns();
+    let mark = |o: &StampedOffset| offset_mark(o.corrected_ns, bound_ns, own, reference);
+    // One offset the load does not explain keeps the whole minute unmarked.
+    let worst = offsets.iter().filter(beyond).min_by_key(|o| mark(o).len());
+    if let Some(o) = worst {
+        panic!(
+            "{}{what}: want 0 ns within {bound_ns} ns, {o:?}; since the last minute kept, \
+             restarts made melosik late by {own} ns and the reference by {reference} ns",
+            mark(o)
+        );
+    }
+}
+
 #[cfg(test)]
 mod load_verdict {
     use super::*;
@@ -2673,6 +2735,118 @@ mod load_verdict {
         assert_eq!(load_mark(2, 1), format!("{LOAD_VERDICT} "));
         assert_eq!(load_mark(0, 0), "");
         assert_eq!(load_mark(1, 1), "");
+    }
+
+    const OFFSET_NS: i64 = -88_666_000;
+    const REFERENCE_LATE_NS: i64 = 225_567_000;
+    const OWN_LATE_NS: i64 = 4_731_000;
+
+    fn minute_mark(offset: i64, own_late: i64, reference_late: i64) -> String {
+        offset_mark(offset, CORRECTED_THRESHOLD_NS, own_late, reference_late)
+    }
+
+    fn marked() -> String {
+        format!("{LOAD_VERDICT} ")
+    }
+
+    #[test]
+    fn melosik_ahead_of_a_reference_late_by_its_restarts_is_load() {
+        let mark = minute_mark(OFFSET_NS, OWN_LATE_NS, REFERENCE_LATE_NS);
+        assert_eq!(mark, marked());
+    }
+
+    #[test]
+    fn melosik_behind_the_reference_is_not_load() {
+        assert_eq!(minute_mark(-OFFSET_NS, OWN_LATE_NS, REFERENCE_LATE_NS), "");
+    }
+
+    #[test]
+    fn an_offset_within_its_bound_is_not_load() {
+        let at_bound = -CORRECTED_THRESHOLD_NS;
+        assert_eq!(minute_mark(at_bound, 0, REFERENCE_LATE_NS), "");
+        assert_eq!(minute_mark(at_bound - 1, 0, REFERENCE_LATE_NS), marked());
+    }
+
+    #[test]
+    fn a_reference_late_by_less_than_the_offset_is_not_load() {
+        assert_eq!(minute_mark(OFFSET_NS, 0, 0), "");
+        assert_eq!(minute_mark(OFFSET_NS, 0, -OFFSET_NS - 1), "");
+        assert_eq!(minute_mark(OFFSET_NS, 0, -OFFSET_NS), marked());
+    }
+
+    #[test]
+    fn a_melosik_late_by_the_narrow_bound_is_not_load() {
+        let mark = |own| minute_mark(OFFSET_NS, own, REFERENCE_LATE_NS);
+        assert_eq!(mark(SYNC_THRESHOLD_NS), "");
+        assert_eq!(mark(SYNC_THRESHOLD_NS - 1), marked());
+    }
+
+    #[test]
+    fn lateness_counts_the_restarts_between_two_measures() {
+        // Seven restarts of 2 ms on either side of 15 s.
+        let restarts: Vec<usize> = [20, 40, 60, 80, 170, 190, 210].map(at).to_vec();
+        let reference = restarting(&restarts);
+        let mark = |since, until| {
+            let late = reference
+                .restarts_between(frames_ns(since), frames_ns(until))
+                .1;
+            minute_mark(-CORRECTED_THRESHOLD_NS - 1, 0, late)
+        };
+        assert_eq!(mark(0, at(250)), marked());
+        assert_eq!(mark(at(150), at(250)), "");
+        assert_eq!(mark(0, at(150)), "");
+    }
+
+    fn judged(offsets_ns: &[i64]) -> Vec<StampedOffset> {
+        offsets_ns
+            .iter()
+            .map(|&corrected_ns| StampedOffset {
+                content: pcm::Offset {
+                    frames: 0,
+                    score: 1.0,
+                },
+                raw_ns: corrected_ns,
+                corrected_ns,
+                late_ns: 0,
+            })
+            .collect()
+    }
+
+    /// The message a minute of the long run fails with, on these offsets.
+    fn minute_failure(offsets_ns: &[i64]) -> String {
+        let offsets = judged(offsets_ns);
+        let late = || [OWN_LATE_NS, REFERENCE_LATE_NS];
+        let panic = std::panic::catch_unwind(|| {
+            minute_in_sync("minute 4", &offsets, CORRECTED_THRESHOLD_NS, late)
+        })
+        .unwrap_err();
+        panic.downcast_ref::<String>().unwrap().clone()
+    }
+
+    #[test]
+    fn a_minute_the_load_explains_starts_its_failure_with_the_marker() {
+        let failure = minute_failure(&[0, OFFSET_NS]);
+        assert!(
+            failure.starts_with(&format!("{}minute 4: ", marked())),
+            "{failure}"
+        );
+    }
+
+    #[test]
+    fn a_minute_with_an_offset_the_load_does_not_explain_is_not_marked() {
+        let failure = minute_failure(&[OFFSET_NS, -OFFSET_NS]);
+        assert!(failure.starts_with("minute 4: "), "{failure}");
+    }
+
+    #[test]
+    fn a_minute_within_its_bound_reads_no_lateness() {
+        let offsets = judged(&[0, -CORRECTED_THRESHOLD_NS]);
+        minute_in_sync(
+            "minute 4",
+            &offsets,
+            CORRECTED_THRESHOLD_NS,
+            || unreachable!(),
+        );
     }
 
     /// Frames in `tenths` of a second.
@@ -2891,16 +3065,18 @@ mod load_verdict {
 }
 
 /// Measures clicks heard after `from_ns` and `QUIET_NS` after the last move or schedule restart
-/// on either side since `mark`. Returns whether one was seen, and the offsets if the group was
-/// quiet that long within `QUIET_TIMEOUT`, else the side disturbed last (0 for Melosik).
+/// on either side since `mark`. Returns whether one was seen, and if the group was quiet that
+/// long within `QUIET_TIMEOUT`, the offsets and the instant up to which the captures they come
+/// from hold every restart; else the side disturbed last (0 for Melosik).
 async fn quiet_offsets(
     g: &Group,
     mark: i64,
     from_ns: i64,
-) -> (bool, Result<Vec<StampedOffset>, Option<usize>>) {
+) -> (bool, Result<(Vec<StampedOffset>, i64), Option<usize>>) {
     let deadline = Instant::now() + QUIET_TIMEOUT;
     let mut seen = false;
     loop {
+        let polled_at = now_ns();
         let (own, reference) = g.sides(Tail::Last);
         let last = [&own, &reference]
             .into_iter()
@@ -2911,7 +3087,9 @@ async fn quiet_offsets(
         let from = last.map_or(from_ns, |(t, _)| from_ns.max(t + QUIET_NS));
         let (offsets, _) = measure(&own, &reference, from);
         if offsets.len() >= MEASURED {
-            return (seen, Ok(offsets_of(&offsets)));
+            // A restart is heard one lead before it is written.
+            let held_to = polled_at - own.lead_ns.max(reference.lead_ns);
+            return (seen, Ok((offsets_of(&offsets), held_to)));
         }
         if Instant::now() >= deadline {
             return (seen, Err(last.map(|(_, i)| i)));
@@ -2920,7 +3098,7 @@ async fn quiet_offsets(
     }
 }
 
-fn in_sync(what: &str, offsets: &[StampedOffset], want_ns: i64, bound_ns: i64) {
+fn print_offsets(what: &str, offsets: &[StampedOffset]) {
     let ms: Vec<String> = offsets
         .iter()
         .map(|o| format!("{:.3}", o.corrected_ns as f64 / 1e6))
@@ -2929,6 +3107,10 @@ fn in_sync(what: &str, offsets: &[StampedOffset], want_ns: i64, bound_ns: i64) {
         "{what}: melosik behind the reference by {} ms",
         ms.join(", ")
     );
+}
+
+fn in_sync(what: &str, offsets: &[StampedOffset], want_ns: i64, bound_ns: i64) {
+    print_offsets(what, offsets);
     for o in offsets {
         assert!(o.content.score > 0.9, "{what}: {o:?}");
         assert!(
@@ -3150,6 +3332,8 @@ async fn the_controller_shows_the_title_and_the_cover_of_the_track_played() {
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3264,6 +3448,8 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3329,6 +3515,86 @@ async fn transport_keys_sent_through_the_command_path_move_the_cometd_state() {
         answers.iter().all(|a| a.result == Ok(LmsReply::Done)),
         "{answers:?}"
     );
+}
+
+/// The output is missing at first: LMS waits for the player, and ignores a pause meanwhile. The
+/// track must not fit in the buffers: LMS holds one received in full for started.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_pause_asked_while_the_track_loads_holds_when_it_starts() {
+    use melosik::commands::{COMMAND_QUEUE, ToLms};
+    use melosik::controller::{Commands, Screen, Server, follow};
+    use melosik_core::UiUpdate;
+    use std::cell::RefCell;
+
+    let bench = bench();
+    let player = Player::start_unplugged(&bench, 104);
+    let c = client(&bench, player.mac);
+    seen(&c).await;
+
+    let cache = tempfile::tempdir().unwrap();
+    let last = RefCell::new(None);
+    let modes = RefCell::new(Vec::new());
+    let (_turns_tx, turns) = tokio::sync::mpsc::channel(1);
+    let (to_lms, commands) = tokio::sync::mpsc::channel(COMMAND_QUEUE);
+    let screen = Screen {
+        covers: None::<Shown>,
+        cache: melosik_net::CoverCache::new(cache.path().join("covers"), 8, melosik::art::readable),
+        post: |u: UiUpdate| {
+            if let UiUpdate::NowPlaying(np) = u {
+                modes.borrow_mut().push(np.mode);
+                *last.borrow_mut() = Some(np);
+            }
+        },
+        turns,
+        commands: Commands::new(commands, RPC_TIMEOUT),
+        thumbs: None,
+        waveforms: None,
+        alarm: server_news().0,
+        standby: Standby::default(),
+        kept: KeptPause::default(),
+        knob: Knob::default(),
+    };
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        (
+            HyperTransport::new(&s.host, s.port, RPC_TIMEOUT),
+            HyperTransport::new(&s.host, s.port, hold),
+        )
+    };
+    let (_joined_tx, joined) = watch::channel(None);
+    let controller = follow(on_bench(&bench), joined, 0, connect, player.mac, screen);
+    let script = async {
+        let loads = |np: &NowPlaying| np.mode == PlayMode::Play && np.waiting;
+        let paused = |np: &NowPlaying| np.mode == PlayMode::Pause;
+        request(&c, &["playlist", "play", "/music/shelf/240.flac"]).await;
+        request(&c, &["playlist", "add", "/music/album/02.flac"]).await;
+        shown(&last, "a held track", EVENT_TIMEOUT, loads).await;
+        to_lms.send(ToLms::Toggle(Instant::now())).await.unwrap();
+        shown(&last, "pause", RPC_TIMEOUT, paused).await;
+        modes.borrow_mut().clear();
+        let np = c.now_playing().await.unwrap();
+        assert!(loads(&np), "LMS took the pause at once: {np:?}");
+
+        player.plug();
+        let np = until(&c, "pause of LMS", EVENT_TIMEOUT, paused).await;
+        assert_eq!((np.index, title(&np)), (Some(0), "Étude 240"));
+        assert!(np.elapsed < Duration::from_secs(5), "played on: {np:?}");
+        // The status that follows a command is about a second late.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        let np = c.now_playing().await.unwrap();
+        assert!(paused(&np), "a second pause started it again: {np:?}");
+        let seen = modes.borrow().clone();
+        assert!(seen.iter().all(|m| *m == PlayMode::Pause), "{seen:?}");
+
+        to_lms.send(ToLms::Toggle(Instant::now())).await.unwrap();
+        until(&c, "playback", EVENT_TIMEOUT, playing).await;
+        shown(&last, "play", EVENT_TIMEOUT, playing).await;
+    };
+    tokio::select! {
+        () = controller => panic!("the controller ended"),
+        () = script => {}
+    }
 }
 
 /// Counts one minute, the shortest delay offered, against music that lasts longer.
@@ -3406,6 +3672,8 @@ async fn a_player_at_rest_turns_itself_off_and_a_touch_turns_it_on_without_music
         waveforms: None,
         alarm: server_news().0,
         standby,
+        kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3607,6 +3875,8 @@ async fn a_row_removed_after_a_shuffle_is_the_track_shown_on_it() {
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3757,6 +4027,8 @@ async fn a_rename_reaches_lms_at_once_or_when_it_comes_back() {
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3870,6 +4142,8 @@ async fn the_fades_of_lms_show_no_volume_and_a_volume_set_there_does() {
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3958,6 +4232,8 @@ async fn fast_knob_turns_past_both_ends_leave_lms_and_the_banner_on_one_volume()
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -3990,6 +4266,178 @@ async fn fast_knob_turns_past_both_ends_leave_lms_and_the_banner_on_one_volume()
                 "after {past} {back}"
             );
         }
+    };
+    tokio::select! {
+        () = controller => panic!("the controller ended"),
+        () = script => {}
+    }
+}
+
+/// The bench LMS behind a link that keeps the volume commands while it is closed.
+struct HeldVolume {
+    link: HyperTransport,
+    open: tokio::sync::watch::Receiver<bool>,
+}
+
+impl Transport for HeldVolume {
+    async fn post(&self, path: &str, body: Vec<u8>) -> Result<Vec<u8>, TransportError> {
+        let asked: Value = serde_json::from_slice(&body).unwrap();
+        if asked["params"][1][0] == "mixer" {
+            self.open.clone().wait_for(|open| *open).await.unwrap();
+        }
+        self.link.post(path, body).await
+    }
+
+    async fn post_within(
+        &self,
+        path: &str,
+        body: Vec<u8>,
+        wait: Duration,
+    ) -> Result<Vec<u8>, TransportError> {
+        self.link.post_within(path, body, wait).await
+    }
+
+    async fn get(&self, path: &str, limit: usize) -> Result<Vec<u8>, TransportError> {
+        self.link.get(path, limit).await
+    }
+}
+
+impl Download for HeldVolume {
+    type Body = <HyperTransport as Download>::Body;
+
+    async fn download(&self, path: &str) -> Result<Self::Body, TransportError> {
+        self.link.download(path).await
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_notch_is_heard_before_lms_and_lms_answers_the_same_gain() {
+    use melosik::controller::{Commands, Screen, Server, follow};
+    use melosik::{identity::Stored, milestones::Milestones, player};
+    use melosik_core::{PlayerCommand, PlayerIdentity};
+    use melosik_player::lms_gain;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    let bench = bench();
+    let dir = tempfile::tempdir().unwrap();
+    let text = format!(
+        "version = 1\n[server]\nhost = {:?}\n[audio]\noutput = \"null\"\n\
+         [paths]\ndata_dir = {:?}\ncache_dir = {:?}\n",
+        bench.host(),
+        dir.path().join("data"),
+        dir.path().join("cache"),
+    );
+    let config = melosik_config::parse(&text, None, &melosik_config::Env::default()).unwrap();
+    let who = PlayerIdentity {
+        mac: Mac([0x02, 0x00, 0x00, 0x00, 0x29, 0x87]),
+        name: NAME.into(),
+    };
+    // No engine runs: the test reads the gains in its place, with room for all of them.
+    let (commands, to_engine) = std::sync::mpsc::sync_channel(1024);
+    let (_events, events) = tokio::sync::mpsc::channel(1);
+    let engine = player::EngineLink {
+        commands,
+        events,
+        status: Arc::new(EngineStatus::default()),
+    };
+    let gains = || -> Vec<[u32; 2]> {
+        let volume = |c| match c {
+            EngineCommand::Player(PlayerCommand::Volume(g)) => Some([g.left, g.right]),
+            _ => None,
+        };
+        to_engine.try_iter().filter_map(volume).collect()
+    };
+    // The gains given up to the one of `level`, however late a busy host makes it.
+    let given = async |level: u8| {
+        let deadline = Instant::now() + EVENT_TIMEOUT;
+        let mut all = Vec::new();
+        loop {
+            all.extend(gains());
+            if all.contains(&[lms_gain(level); 2]) {
+                return all;
+            }
+            assert!(Instant::now() < deadline, "no gain of {level}: {all:?}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let mut tasks = JoinSet::new();
+    let started = std::time::Instant::now();
+    let links = player::spawn_io(
+        &mut tasks,
+        &config,
+        &who,
+        Stored::default(),
+        engine,
+        on_bench(&bench),
+        Arc::new(Milestones::new(started, || None)),
+    );
+    let c = client(&bench, who.mac);
+    seen(&c).await;
+    request(&c, &["mixer", "volume", "60"]).await;
+    until(&c, "volume 60", EVENT_TIMEOUT, |np| np.volume == Some(60)).await;
+
+    let last = Rc::new(RefCell::new(None));
+    let (notches, turns) = tokio::sync::mpsc::channel(8);
+    let screen = Screen {
+        covers: None::<Shown>,
+        cache: melosik_net::CoverCache::new(dir.path().join("covers"), 8, melosik::art::readable),
+        post: {
+            let last = last.clone();
+            move |u: melosik_core::UiUpdate| {
+                if let melosik_core::UiUpdate::NowPlaying(np) = u {
+                    *last.borrow_mut() = Some(np);
+                }
+            }
+        },
+        turns,
+        commands: Commands::new(tokio::sync::mpsc::channel(1).1, RPC_TIMEOUT),
+        thumbs: None,
+        waveforms: None,
+        alarm: server_news().0,
+        standby: Standby::default(),
+        kept: KeptPause::default(),
+        knob: Knob::new(links.gain.clone()),
+    };
+    let (link, open) = tokio::sync::watch::channel(false);
+    let connect = |s: &Server| {
+        let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
+        let held = |within| HeldVolume {
+            link: HyperTransport::new(&s.host, s.port, within),
+            open: open.clone(),
+        };
+        (held(RPC_TIMEOUT), held(hold))
+    };
+    let (_joined_tx, joined) = tokio::sync::watch::channel(None);
+    let controller = follow(on_bench(&bench), joined, 0, connect, who.mac, screen);
+    let script = async {
+        shown(&last, "volume 60", EVENT_TIMEOUT, |np| {
+            np.volume == Some(60)
+        })
+        .await;
+        given(60).await;
+
+        // LMS gets nothing of the notch before the link opens: only the player can give its gain.
+        let turned = Instant::now();
+        notches.send(1).await.unwrap();
+        let heard = given(62).await;
+        println!("notch heard after {:?}", turned.elapsed());
+        let mut after = heard.iter().skip_while(|g| **g == [lms_gain(60); 2]);
+        assert!(after.all(|g| *g == [lms_gain(62); 2]), "{heard:?}");
+        assert_eq!(c.now_playing().await.unwrap().volume, Some(60));
+
+        link.send_replace(true);
+        until(&c, "volume 62", EVENT_TIMEOUT, |np| np.volume == Some(62)).await;
+        let mut answers = given(62).await;
+        // LMS sends the gain of a volume command twice.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        answers.extend(gains());
+        assert!(
+            answers.iter().all(|g| *g == [lms_gain(62); 2]),
+            "{answers:?}"
+        );
     };
     tokio::select! {
         () = controller => panic!("the controller ended"),
@@ -4097,6 +4545,8 @@ async fn a_library_track_gives_its_levels_while_it_plays_without_an_underrun() {
         waveforms: Some(waves.handle()),
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;
@@ -5036,6 +5486,8 @@ async fn a_player_that_found_no_server_joins_the_one_chosen_on_the_screen() {
         waveforms: None,
         alarm: melosik::alarm::server_news().0,
         standby: Standby::default(),
+        kept: KeptPause::default(),
+        knob: Knob::default(),
     };
     let connect = |s: &Server| {
         let hold = melosik_lms::CONNECT_HOLD + RPC_TIMEOUT;

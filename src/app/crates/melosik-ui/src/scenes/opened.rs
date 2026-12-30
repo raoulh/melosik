@@ -265,7 +265,9 @@ pub fn show(ui: &AppWindow, scene: OpenedScene, model: &Model) {
         head.play = "Play all of the tracks".into();
         head.count = "118 of the tracks · 11 h 14 of music".into();
         ui.set_browse_head(head);
-        // Its clock stands still here: once due, it would write the text of the app again.
+        // The page once laid out tells what it shows, and the sheet when its clock is due: each
+        // would write the texts of the app again.
+        ui.on_browse_scrolled(|_, _| {});
         sheet.borrow().hide.stop();
     }
 }

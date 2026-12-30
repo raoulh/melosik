@@ -5,6 +5,7 @@ pub mod art;
 pub mod browse;
 pub mod browse_screen;
 mod clock_screen;
+pub mod columns;
 mod covers;
 mod delete;
 pub mod editor;
@@ -84,12 +85,13 @@ pub fn new_window() -> Result<AppWindow, slint::PlatformError> {
     let ui = AppWindow::new()?;
     fonts::register();
     power_motion::wire(&ui);
+    columns::wire(&ui);
     Ok(ui)
 }
 
 pub use nav::Navigator;
 pub use render::{Capture, CaptureError, offscreen_window, render_capture};
-pub use scale::{Layout, ScreenInfo, layout_for, scale_for};
+pub use scale::{Layout, ScreenInfo, fits_strip, layout_for, scale_for, strip_scale};
 pub use text::Lang;
 pub use view::{Model, TransportKey, VOLUME_STEP, WallClock};
 
@@ -97,9 +99,23 @@ pub use view::{Model, TransportKey, VOLUME_STEP, WallClock};
 pub fn set_screen(ui: &AppWindow, screen: ScreenInfo, forced: Option<f32>) -> (Layout, f32) {
     let scale = scale_for(screen, forced);
     let layout = layout_for(screen.width_px, screen.height_px);
+    ui.global::<Theme>().set_strip(false);
     ui.global::<Theme>().set_scale(scale);
     ui.set_wide(layout == Layout::Wide);
     (layout, scale)
+}
+
+/// Draws the strip pages, that `layout_for` never chooses: a page without a strip form is cut.
+/// False, and nothing changed, on a screen of another shape.
+pub fn set_strip(ui: &AppWindow, screen: ScreenInfo) -> bool {
+    let fits = fits_strip(screen.width_px, screen.height_px);
+    if fits {
+        ui.global::<Theme>().set_strip(true);
+        ui.global::<Theme>()
+            .set_scale(strip_scale(screen.height_px));
+        ui.set_wide(false);
+    }
+    fits
 }
 
 pub fn present(ui: &AppWindow, model: &Model, wall: &WallClock, at: Duration) {
@@ -667,6 +683,13 @@ fn wire_editor(
             true
         });
     });
+    let c = change.clone();
+    ui.on_editor_once(move || {
+        c(&|m| {
+            m.editor_once();
+            true
+        });
+    });
     let held: Rc<RefCell<Option<Held>>> = Rc::default();
     let timer = Rc::new(slint::Timer::default());
     let (c, h, t) = (change.clone(), held.clone(), timer.clone());
@@ -910,8 +933,19 @@ impl Screens {
         self
     }
 
-    /// Hands an update to the screens and to the model, an answer only to those who read it.
+    /// Hands an update to the screens and to the model, an answer only to those who read it, a
+    /// press of the knob to the key it stands for.
     pub fn update(&self, ui: &AppWindow, model: &mut Model, update: UiUpdate, at: Duration) {
+        if update == UiUpdate::PlayPause {
+            // Not from here: the key borrows the model.
+            let ui = ui.as_weak();
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                if let Some(ui) = ui.upgrade() {
+                    ui.invoke_toggle();
+                }
+            });
+            return;
+        }
         let UiUpdate::Answer(answer) = &update else {
             self.apply(ui, &update);
             model.apply(&update, at);
@@ -1150,10 +1184,16 @@ pub fn cover_sizes(ui: &AppWindow, width: u32, height: u32) -> CoverSides {
     CoverSides {
         cover: px(if ui.get_wide() {
             theme.get_pl_wide_cover()
+        } else if theme.get_strip() {
+            theme.get_pl_strip_cover()
         } else {
             theme.get_pl_cover()
         }),
-        card: px(theme.get_card_cover()),
+        card: px(if theme.get_strip() {
+            theme.get_cs_cover()
+        } else {
+            theme.get_card_cover()
+        }),
         tile: px(theme.get_mn_cover()),
         viewport: scale::viewport_side(width, height),
     }
@@ -1243,7 +1283,9 @@ pub fn show_scene(
         height_px: height,
         diagonal_mm: None,
     };
-    set_screen(ui, screen, None);
+    if !(scene.strip && set_strip(ui, screen)) {
+        set_screen(ui, screen, None);
+    }
     // The bars of the waveform and the ends of the lists follow the size of the window.
     ui.window()
         .set_size(slint::PhysicalSize::new(width, height));
@@ -1484,11 +1526,13 @@ mod tests {
     mod brightness;
     mod date_time;
     pub(crate) mod delete;
+    mod flick;
     mod formats;
     mod hold;
     mod keyboard;
     mod keyboard_press;
     mod keyboard_slide;
+    mod knob_press;
     mod menu;
     mod network;
     mod night_page;
@@ -1502,8 +1546,10 @@ mod tests {
     mod slide;
     mod snooze;
     mod spinner;
+    mod strip;
     mod track_error;
     mod volume;
+    mod wheel;
     pub(crate) mod wide;
     mod wide_editor;
     mod wide_keyboard;
@@ -1564,23 +1610,15 @@ mod tests {
         }
     }
 
-    /// What is beside the square of a wide screen; `None` when the page fills it.
-    fn beside_the_square(ui: &AppWindow) -> Option<u32> {
-        let theme = ui.global::<Theme>();
-        let asks = ui.get_queue_confirm().open || ui.get_playlist_confirm().open;
-        let fills = ui.get_menu_open() || (ui.invoke_has_wide(ui.get_page()) && !asks);
-        if ui.get_ringing() || ui.get_off() || ui.get_sliding() || fills {
+    /// What is beside the square of a question, on a wide screen; `None` without one, whatever
+    /// else is shown filling the screen.
+    fn beside_the_question(ui: &AppWindow) -> Option<u32> {
+        if !ui.get_queue_confirm().open && !ui.get_playlist_confirm().open {
             return None;
         }
-        let dark = ui.get_asleep();
-        let ground = if asks {
-            theme.get_card_solid()
-        } else {
-            theme.get_base()
-        };
-        let ground = ground.to_argb_u8();
+        let ground = ui.global::<Theme>().get_card_solid().to_argb_u8();
         let ground = slint::Rgb8Pixel::new(ground.red, ground.green, ground.blue);
-        Some(if dark { 0 } else { luma(ground) })
+        Some(luma(ground))
     }
 
     /// Every scene drawn on the screen `size` renders there; the square is centered, with
@@ -1589,7 +1627,7 @@ mod tests {
         let (w, h) = every_size()[size];
         let ui = offscreen_window().unwrap();
         for scene in scenes::all().iter().skip(part).step_by(4) {
-            if !scene.sizes(&ui).contains(&(w, h)) {
+            if !scene.sizes().contains(&(w, h)) {
                 continue;
             }
             let cap = capture_scene(&ui, scene, w, h).unwrap();
@@ -1600,8 +1638,10 @@ mod tests {
             let night =
                 !ui.get_ringing() && (ui.get_asleep() || ui.get_page() == Page::NightPreview);
             let least = (side * side / if night { 100 } else { 4 }) as usize;
-            let beside = if ui.get_wide() {
-                beside_the_square(&ui)
+            let beside = if scene.strip {
+                None
+            } else if ui.get_wide() {
+                beside_the_question(&ui)
             } else {
                 Some(0)
             };

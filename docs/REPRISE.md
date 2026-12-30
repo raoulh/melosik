@@ -5,7 +5,8 @@ State as of 2026-12-29.
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
 - UI mocked up and validated on 363 screens: [design/ui/SPEC.md](design/ui/SPEC.md);
-  wide screens: [design/ui/SPEC-wide.md](design/ui/SPEC-wide.md).
+  wide screens: [design/ui/SPEC-wide.md](design/ui/SPEC-wide.md); a 1280×400 strip:
+  [design/ui/SPEC-strip.md](design/ui/SPEC-strip.md), being coded.
 - Enclosure A dimensioned to scale by `hw/enclosure-a/plan.py` and modelled in 3D, with the Hublot
   form (SQ-110) and the choices of the human (SQ-111):
   `bin/build <worktree> --target cad` exports the parts to print; the body is printed since
@@ -19,11 +20,15 @@ State as of 2026-12-29.
   AMP Pro: picture, touch and sound checked by the human, 107 minutes in a row without a crackle nor an
   amp error. The board is on the battery module since 2026-12-27, its PoE module removed: a powered
   USB-C takes the only USB controller from the bridge.
-  It runs `0.2085.0` (main after the search, SQ-121) on slot B since 2026-12-28, confirmed; slot A
-  keeps `0.1906.0` as a way back. The human validated on it the menu of six tiles, the brightness,
-  the night, the search with TuneIn, the off view and the sound. Its first start wrote the firmware of the
-  bridge over USB, at the first try and in half a second. Two defects of the battery, for SQ-164: 90 %
-  shown right after a full charge, and the icon for eleven seconds at each start on mains.
+  It runs `0.2514.0` (main after SQ-198) on slot A since 2026-12-29, confirmed; slot B keeps
+  `0.2421.0` as a way back. The human validated on `0.2085.0` the menu of six tiles,
+  the brightness, the night, the search with TuneIn, the off view and the sound. The first start
+  of an image writes the firmware of the bridge over USB, at the first try and in half a second.
+  The turns and the press of the knob reach the app; the image has the volume heard at once
+  (SQ-198) and the search of a better access point (SQ-199), to be judged by the human. The light
+  sensor does not answer yet, its wires are to be checked. This image still shows 90 % right after
+  a full charge and the battery icon for eleven seconds at each start on mains: corrected on
+  `main` (SQ-164), to be seen with the next image.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -285,8 +290,7 @@ State as of 2026-12-29.
   encoder and its push switch were checked on a PC.
   Wide screens are merged for the pages in use every day: ringing, snooze and off view (SQ-152),
   Now playing (SQ-174), lists, queue, alarms and sources (SQ-175), settings (SQ-176) and menu
-  (SQ-177). A page not yet adapted stays in the centred square:
-  [design/ui/SPEC-wide.md](design/ui/SPEC-wide.md).
+  (SQ-177), night theme and alarm volume (SQ-196): [design/ui/SPEC-wide.md](design/ui/SPEC-wide.md).
   A version of the system that already worked is no longer rolled back when the sound card or the
   screen is missing (SQ-184).
   A group test that a stalled reference keeps from settling is told as host load (SQ-188).
@@ -296,9 +300,33 @@ State as of 2026-12-29.
   an edit cut by the network keeps the queue on screen (SQ-187).
   The last wide pages are merged: alarm editor (SQ-180), album grid and opened lists (SQ-181), menu
   of an item (SQ-182), keyboard and its pages (SQ-183). The wide form starts at 16:10. Alarm volume
-  and night theme stay in the centred square; the 1280×400 strip waits for its own design.
+  and night theme stay in the centred square, and so does everything on a 1280×400 strip.
   The knob sets the volume of a ring, never under 10 %; the built-in sound really rises for 20 s;
   an answer given to a late server or between two close alarms is not lost (SQ-186).
+  `--metrics` writes one line per interval: rate in motion, drawing time, wait for the display,
+  underruns, CPU and memory (SQ-190).
+  The errors of the amp reach the log, a delay of the output can be set, and a repaired data
+  partition is told on the Settings page (SQ-189).
+  Two verifications on one computer no longer disturb each other, and the long bench run is tried
+  again on a loaded host (SQ-195, P-15 and P-16).
+  A flicked list stops when its page is left, nothing scrolls behind what covers a page (SQ-191).
+  The group test of the LMS bench plays tracks long enough for LMS to fill the outputs, and a
+  failed bench test keeps the log of the reference player (SQ-200).
+  The board stays off Wi-Fi 6, whose frames silenced the network until a new join (SQ-168, D-63).
+  A press of the knob plays or pauses, and a pause asked while the track loads holds (SQ-192).
+  The board looks for a better access point when the signal is weak (SQ-199).
+  The five-minute group test runs again when the reference player starved on a loaded host, never
+  when Melosik did (SQ-201).
+  The volume of the knob is heard at once, without waiting for LMS, and is sent to it as before
+  (SQ-198): [software/lms.md](software/lms.md).
+  The strip form 1280×400 has its canvas, its common parts, its Clock and its menu (SQ-197); the
+  app does not show it before every page has it.
+  The percentage of the battery follows a measured discharge curve (SQ-164).
+  The volume comes back right after the bridge is plugged in again, and an alarm just after a notch
+  for the music rings at its own level (SQ-213): [software/audio.md](software/audio.md).
+  Six pages have their 1280×400 strip form, in one PR: Now playing with its queue (SQ-202), alarm
+  ringing and snooze (SQ-203), lists (SQ-204), item menu and dialogs (SQ-205), keyboard (SQ-206),
+  alarm editor (SQ-207). The form stays off in the app until the four last pages have it.
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -530,6 +558,13 @@ State as of 2026-12-29.
   at the start, with an alarm and in a group.
 - SQ-187: the trials of `scratch/SQ-187/notes.md`.
 - SQ-186: the trials of `scratch/SQ-186/notes.md`, knob at 0 during a snooze first.
+- SQ-190: the trial of `scratch/SQ-190/notes.md`, with an image that contains it.
+- SQ-189: the trial of `scratch/SQ-189/notes.md`, with an image that contains it.
+- SQ-192: the trials of `scratch/SQ-192/notes.md`, with an image that contains it.
+- SQ-198: the trials of `scratch/SQ-198/notes.md`, with an image that contains it.
+- SQ-164: loud music on battery and starts on mains, `scratch/SQ-164/notes.md`, with an image that
+  contains it.
+- SQ-213: the trials of `scratch/SQ-213/notes.md`, with an image that contains it.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -676,18 +711,20 @@ State as of 2026-12-29.
   SQ-121, in that order. Rounds 11, 13 and 14 (SQ-133), chosen on 2026-12-26, drew
   the grouped settings, brightness, night, date and time, About, the battery and the off view.
   Rounds 12, 15, 17 and 18 (SQ-136), chosen the same day, drew every page on a wide screen and the
-  full-screen menu again, wide and square.
+  full-screen menu again, wide and square. Rounds 19 and 20 (SQ-193, SQ-194), chosen on 2026-12-29,
+  drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, in progress: the measurements of `--metrics` (SQ-190), what the wide pages left in the lists
-  and the dialogs (SQ-191) and the scale of the battery (SQ-164). The light sensor received is
-  checked against its printed slot and its wiring is written (SQ-172): a dry fit comes first. The
-  cells of the battery module are not held: one came out on the bench and cut everything, SQ-178
-  proposes a pad, for the human to approve.
-- Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) is done, in two PRs, as the
-  human chose, to spend one verification on several pages. The Clock (SQ-151) was validated by the
-  human on the PC on 2026-12-28, the others are to be seen there. Only the 1280×400 strip is left:
-  it needs a design of its own first.
+- Code, in progress: the pages of the 1280×400 strip. The light sensor received is checked against
+  its printed slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the
+  battery module are not held: one came out on the bench and cut everything. SQ-178 keeps over
+  them the acrylic plate delivered with the module, as the human asked, and holds the 12.6 V jack
+  in a slide.
+- Wide screens: the pages of [SPEC-wide.md](design/ui/SPEC-wide.md) are done, most of them in two
+  PRs, as the human chose, to spend one verification on several pages. The Clock (SQ-151) was
+  validated by the human on the PC on 2026-12-28, the others are to be seen there. Left, for
+  the 1280×400 strip of [SPEC-strip.md](design/ui/SPEC-strip.md): albums, settings, night theme
+  and alarm volume, battery; then the app shows it.
   SQ-49 and the SQ-5 follow-ups wait for board measurements.
 - Hardware and design: the human refused the look of enclosure A on 2026-12-23 (too square,
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).

@@ -14,7 +14,7 @@ use melosik_core::{NextSearch, PlayerEvent, PlayerIdentity, ServerTarget};
 use melosik_net::{PlayerLink, SlimprotoConfig, run_slimproto};
 use melosik_player::{
     Engine, EngineCommand, EngineConfig, EngineStatus, EqConfig, EqFilter, EqKind, EqLimiter,
-    PlayerInfo, Session,
+    KnobGain, PlayerInfo, Session,
 };
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -137,6 +137,7 @@ fn engine_config(audio: &Audio, eq: Option<&Equalizer>) -> EngineConfig {
             .filter(|s| *s > 0)
             .map(|s| Duration::from_secs(s.into())),
         resample: audio.resample == Resample::Auto,
+        output_delay_ms: audio.output_delay_ms,
         eq: equalizer(eq),
         ..EngineConfig::default()
     }
@@ -215,6 +216,8 @@ pub struct IoLinks {
     pub beats: Arc<AtomicU64>,
     /// Address of the server the player joined.
     pub server: watch::Receiver<Option<Ipv4Addr>>,
+    /// Where the knob is heard ahead of the server.
+    pub gain: KnobGain,
     /// Follows a rename, from LMS or from the screen.
     pub player_name: watch::Receiver<String>,
     /// Renames the player, connected or not.
@@ -246,7 +249,9 @@ pub fn spawn_io(
         name: identity.name.clone(),
         max_rate: output::max_rate(&config.audio),
     };
-    let session = Session::new(info, engine.status.clone(), milestones.started());
+    let gain = KnobGain::new(engine.commands.clone());
+    let session =
+        Session::new(info, engine.status.clone(), milestones.started()).with_gain(gain.clone());
     let (name, names) = watch::channel(identity.name.clone());
     let (rename, asked) = watch::channel(identity.name.clone());
     let (connected, mut is_connected) = watch::channel(None);
@@ -287,6 +292,7 @@ pub fn spawn_io(
     IoLinks {
         beats,
         server,
+        gain,
         player_name,
         rename,
         name_lost,
@@ -359,16 +365,19 @@ mod tests {
         assert!(cfg.rates.is_empty());
         assert_eq!(cfg.close_idle, None);
         assert!(cfg.resample);
+        assert_eq!(cfg.output_delay_ms, 0);
         let audio = Audio {
             rates: Some(vec![48_000, 96_000]),
             output_buffer_kb: 64,
             close_idle_s: Some(30),
+            output_delay_ms: 8,
             ..Audio::default()
         };
         let cfg = engine_config(&audio, None);
         assert_eq!(cfg.rates, [48_000, 96_000]);
         assert_eq!(cfg.output_buffer_bytes, 64 * 1024);
         assert_eq!(cfg.close_idle, Some(Duration::from_secs(30)));
+        assert_eq!(cfg.output_delay_ms, 8);
         let zero = Audio {
             close_idle_s: Some(0),
             resample: Resample::Off,

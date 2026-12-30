@@ -21,6 +21,7 @@ mod modes;
 mod more;
 mod queue;
 mod stale;
+mod strip;
 mod whole;
 mod wide;
 

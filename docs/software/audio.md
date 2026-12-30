@@ -196,9 +196,12 @@ content, not by the letter: the letter only says which formats LMS may send.
   a dB scale, in raw steps otherwise; its switch mutes at gain 0. Pending mixer events are
   read before each set, so a change made by `amixer` is not overwritten with a stale value.
   A missing control is reported once per `open`, then the volume stays in software until
-  the next `open`. If setting a gain fails halfway (one channel set, not the other), the
-  control is put back to unity before falling back to software, so the two gains do not
-  stack.
+  the next `open`. A control that worked and fails is attached again once, and the new one
+  takes the volume: a USB card plugged in again leaves the old control dead, and the new one at
+  the level of its firmware. If the control cannot be attached or fails again, it is given up as
+  a missing one. If setting a gain fails halfway (one channel set, not the other), the
+  control given up is put back to unity before falling back to software, so the two gains do
+  not stack.
 - `null` and `file:`: paced by a clock, with a virtual buffer of `alsa_buffer_ms`, so that a
   track lasts its duration. ALSA's own `null` PCM does not pace writes.
 - `file:` is a test tool, not a recorder. The file is rewritten at each `open`, including the
@@ -528,12 +531,56 @@ of a conversion on the A7 core is not yet measured.
 ### Output delay
 
 The bridge keeps a ring of about 3 ms (its target) between USB and I2S, and the amp adds its
-own latency; ALSA sees neither, so the delay the player reads leaves them out. Their sum is
-**to be measured** with step 11 of the bridge README (expected 3 to 5 ms plus the amp
-latency). The app has no config key for it: the human enters it in LMS as the player's
-`playDelay` preference, in whole milliseconds (`playerpref playDelay <ms>`, or the player's
-synchronization settings), which moves the player ahead by that much in a sync group
-([tests.md](tests.md), play delay check of the group bench).
+own latency; ALSA sees neither, so the delay the player reads leaves them out. Two settings
+tell it, and they add up:
+
+| | `audio.output_delay_ms` of the config | `playDelay` of LMS |
+|---|---|---|
+| Kept in | the config of the device | the LMS server, per player (`playerpref playDelay <ms>`, or the player's synchronization settings) |
+| Effect | the player adds it to the delay of its output: a timed start leaves the output sooner by that much, and the elapsed time told to LMS is the one heard | LMS moves the player ahead by that much in a sync group; the elapsed time of the player does not know it |
+| Use it for | a delay **measured** on the device: it is the same for every radio built this way, and follows the device to any server | what depends on the place or on the other players: a distance, a group member that is itself late |
+
+The same milliseconds are never entered in both: the player would play that much too early.
+
+`output_delay_ms` changes what is told and timed, not what the engine waits for: a format change,
+the equalizer and the end of a track still wait for the delay of the output alone.
+
+The value of enclosure A is absent from its config: it is **to be measured** with step 11 of
+the bridge README (expected 3 to 5 ms plus the amp latency), and a value guessed would hide
+the error it makes. Until then the radio plays late by that sum in a group.
+
+### Errors of the amp in the log
+
+The bridge writes a status line a second on its serial port, and one at each change
+([fields and events](../../src/bridge/README.md#diagnostics)). With `audio.status_port` the app
+listens to it and logs what goes wrong. It writes nothing to the port, shows nothing on the
+screen, and never acts on the amp: the bridge alone starts, checks and stops it.
+
+| Level | When |
+|---|---|
+| `WARN` | the events `fault`, `error line fell`, `amplifier reset` and `I2C failed during …`; the state that becomes `fault` or `missing`; `underruns`, `overruns`, `resets` or `i2c-failed` that goes up |
+| `INFO` | `amplifier: ok again`, once, when the state is `ok` after a warning that left it otherwise |
+
+A warning gives the reasons, then the state, the error register in words and the /ERROR line. A
+counter shows its value and what it gained since it was last told. A state the app does not know,
+from a later firmware, is written as received, 32 characters at most:
+
+    amplifier: fault, i2c-failed 7 (+2); state fault, errors 0x08 (bit 3 PVDD under-voltage), error line low
+
+- A trouble that lasts is told once. An amp without supply is `missing` for as long as the
+  device runs on USB alone: one warning, whatever the bridge tries meanwhile. During a `fault`, the
+  events and counters are still told.
+- One that comes back is told at most once a minute per reason. What happened in between is
+  counted and told with the next one: `error line fell (12 times)`.
+- A counter that goes down is a bridge that restarted, not an error. The first line read only
+  gives the starting point: errors counted before the app started are not told.
+- A port that is absent, or lost when the bridge is unplugged or restarts, is told once, then
+  `back` when its lines return. It is tried again every 2 s.
+- A port that opens but gives no status line for 10 s, though the bridge writes one a second, is
+  told once per opening. It stays open: the lines are read if they come.
+
+The port is read on the io thread and opened on the blocking pool: neither the sound nor the
+screen waits for it.
 
 ### Start, stop and pops
 
@@ -632,7 +679,14 @@ CPU. Tool and coefficient format to be studied.
 ## Volume
 
 - The knob sends the volume to LMS (controller side). The server sends the gain back to the
-  built-in player, which applies it digitally.
+  built-in player, which applies it digitally. Where the player knows the curve of LMS, it plays
+  that gain at once, without waiting for the answer
+  ([lms.md](lms.md#a-notch-heard-before-lms-answers)). Both take the queue of the engine: the
+  replay gain, the limiter and the ramp apply to them alike.
+- A write to a hardware mixer may take milliseconds of the audio thread (USB). Of the volumes that
+  follow each other in the queue only the last is written, and one equal to the last written is not
+  written again, except after a failure or when the output is opened again. A level changed on the
+  card by another program (`amixer`) therefore stays until the gain changes or the output reopens.
 - On the board the player sets it on the bridge's `PCM` control (`audio.mixer`), in dB: the
   bridge maps it to the amp's digital volume, which keeps the resolution of the samples at
   low levels. Gain 0 sets the control's mute switch.

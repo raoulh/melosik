@@ -14,7 +14,8 @@ through code.
 | Luckfox Pico Ultra W (prototype) | RV1106G3, 1 × A7, 256 MB | Rockchip BSP 5.10 | parallel RGB, 40-pin ribbon |
 | Luckfox Lyra Ultra W (target) | RK3506B, 3 × A7, 512 MB | Rockchip BSP 6.1 | DSI only |
 
-Both have 8 GB of eMMC, 100 Mb Ethernet, 2.4 GHz Wi-Fi 6 and Bluetooth 5.2. The Luckfox
+Both have 8 GB of eMMC, 100 Mb Ethernet, 2.4 GHz Wi-Fi 6 (turned off, see
+[Network](#network)) and Bluetooth 5.2. The Luckfox
 LF40-720720-ARK screen is RGB: it does not work on the Lyra, which will need a 720×720 DSI
 screen.
 
@@ -194,6 +195,17 @@ board. The kernel times count from its first line.
 Ethernet and 2.4 GHz Wi-Fi. Wi-Fi setup from the UI, stored on /data. Time from NTP when the
 network is there, RTC otherwise ([Time](#time)). SSH access only in development images.
 
+Wi-Fi 6 is off on the Pico Ultra W: `/etc/modprobe.d/aic8800.conf` loads `aic8800_fdrv` with
+`he_on=0`. In Wi-Fi 6, the firmware of the chip (AIC8800DC) may send an unacknowledged frame again
+with an HT Control field that its header does not announce. The access point acknowledges it, then
+acknowledges and drops all that follows in this traffic class, until the board associates again and
+gets new keys. Probable reason, not seen: it reads the encryption header 4 bytes too early, takes a
+packet number far too high, and its replay check refuses the rest. `wpa_cli` then shows Wi-Fi 4; the
+link rate measured on the board is 65 to 78 Mbit/s instead of 114, where a FLAC stream needs about 1
+Mbit/s. On the board, `/sys/module/aic8800_fdrv/parameters/he_on` reads `N` and `wpa_cli status`
+shows `wifi_generation=4`. Try Wi-Fi 6 again only with a new firmware of the chip, with a capture in
+the air that shows the field either announced or gone.
+
 - `S40network` leaves `/usr/libexec/melosik/cable-watch` in the background for `eth0`. It reads
   `carrier` once a second: the image has neither `ifplugd` nor `ip monitor`.
   - when it starts, it releases the address, routes and DNS servers of `eth0`: after a stop or a
@@ -224,14 +236,21 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
     `wpa_supplicant` has ended since: a clean end takes the default route with it;
   - on another network, `udhcpc` is started again without waiting: an address of the old network
     would be kept until its lease ends;
+  - at the first network told after a start, an address already obtained is renewed, not dropped.
+    If the network changed in between, `udhcpc` asks for another address after about 12 s without
+    an answer: it ignores the refusal of a server it does not know. Without an address `udhcpc`
+    is started again: it ignores a renewal then, and may be waiting 20 s before it asks again;
   - the supervisor below runs it too, so a lock (`/run/udhcpc.wlan0.lock`) lets one run at a
-    time. The next one waits for the first, about 24 s at most when `wpa_supplicant` hangs.
+    time. The next one waits for the first, about 24 s at most when `wpa_supplicant` hangs;
+  - at a lost link it only leaves `/run/wifi-left.wlan0`, for the search below.
 - `S41wifi` leaves `/usr/libexec/melosik/wifi-supervise` in the background. It starts
   `wpa_supplicant`, the DHCP client and `wpa_cli`, then looks at them every 5 s:
   - `wpa_supplicant` or `wpa_cli` gone is started again, one start per 5 s at most for a program
     that cannot start. Only the first end of a series is logged (tag `melosik-wifi`);
   - `wpa_cli` misses the events sent while it or the daemon is away: after either start, the
-    DHCP client is told of the network joined, changed or not;
+    DHCP client is told of the network joined, changed or not. The first start counts: the board
+    often joins its network before `wpa_cli` listens, and an unknown network would cost the
+    address at the first change of access point;
   - a DHCP client gone while a network is joined is started again;
   - while the daemon keeps failing, the two clients are not looked at.
 - The link can stay joined while nothing sent leaves the chip any more, with no disconnect
@@ -255,7 +274,63 @@ network is there, RTC otherwise ([Time](#time)). SSH access only in development 
     silence lasted;
   - a router that is off behind a separate access point cannot be told from a mute chip when no
     other neighbour answers: the network is joined again, and the address can be lost until the
-    router is back.
+    router is back;
+  - on another access point of the same network, the failures counted on the previous one no longer
+    count, and no attempt is made if the access point has changed during the probe.
+- By itself, `wpa_supplicant` stays on the access point it has joined until the link breaks, however
+  weak it is. So the supervisor also looks for a better one of the same network. After each probe, every
+  10 s, it reads the signal with `wpa_cli signal_poll`, which asks the chip and scans nothing:
+  - below -62 dBm twice in a row (a reading that fails starts the count over), it asks `wpa_cli
+    scan`: 30 s after the access point was joined at the earliest, then every 30 s for the first five
+    scans, then every minute. `wpa_supplicant` chooses on the result, and moves by itself when the
+    other access point is clearly better: faster by its own estimate, or about 5 dB stronger. The
+    address stays, the lease is not asked again unless the link was lost;
+  - from a link that stays weak, the board is on the better access point within two minutes when the
+    join succeeds and no delay below is running, after a lost link or repeated moves. On the board
+    about four joins in ten failed: each one costs this delay;
+  - the close scans come back only after ten minutes on a good link, on another access point or
+    network, or after a lost link: a signal that comes and goes around the limit ends at one scan a
+    minute;
+  - no scan is asked for 30 s after the supervisor has asked to join the network again;
+  - several scans follow each other because one is not enough: on the board, one active scan in four
+    missed the near access point. A passive scan never showed it. Do not use `bss_flush` before a
+    passive scan: `wpa_supplicant` then leaves the access point it is on;
+  - the limit lies between the two access points measured on the board: the far one gave -63 to
+    -69 dBm, 14 to 21 Mbit/s and one ping lost in nine, the near one -50 to -57 dBm and up to
+    114 Mbit/s. At -70 dBm the search would never have started;
+  - the log says `moved to another access point`, with neither name nor address;
+  - nothing is written in the configuration: networks already saved have it, and the app may rewrite
+    the file.
+- On a good link no scan is asked at all. The chip has one radio: during a scan it leaves the channel of
+  the link to listen to each 2.4 GHz channel in turn, and the audio comes from the buffers
+  ([audio.md](audio.md)). The driver leaves the time spent on each channel to the firmware: how long
+  a scan lasts is not yet measured on the board. A scan that misses the access point in use can also
+  make `wpa_supplicant` leave it for a weaker one: one more reason not to scan on a good link.
+  - `bgscan` of `wpa_supplicant` is not used: `simple` goes back to its long interval after a few
+    short ones even if the link stays weak, scans on a good link too, and would have to be added to each
+    saved network. The driver does carry the signal reports it relies on (`set_cqm_rssi_config`, then
+    `cfg80211_cqm_rssi_notify`), but whether the firmware sends them is not yet checked on the board.
+- An access point can refuse the board, or accept it and drop it about 30 s later (reason 34 seen on
+  the board, too many frames not acknowledged). Two things keep the board from going back and forth:
+  - `wpa_supplicant` ignores an access point that failed for 10 s, twice, then 1, 2, 10 and 30 min.
+    This list is left alone: it is enough for an access point that refuses each time. When nothing
+    else is in range `wpa_supplicant` empties it, so the board never stays without a link because
+    of it;
+  - it forgets the failures of an access point that accepts the board, so one that accepts then drops
+    would be tried at each scan. For this one the supervisor delays its own search: 30 s after a
+    lost link or a join that failed, then 1, 2, 4 and 8 min, 10 at most. The scans then follow each
+    other as above. Ten minutes on a good link, another network, or an hour without a new delay start
+    over. New losses never put the search off beyond ten minutes after the last scan, or 30 s after
+    the loss if this is later;
+  - a move less than ten minutes after the previous one uses the same growing delay, even when it
+    succeeds: otherwise two weak access points would take turns for ever. A move that also lost the
+    link counts once. An access point that accepts the board then drops it makes two moves each time,
+    there and back: the search comes back 30 s after the first drop, then 2, 8 and 10 min after the
+    next ones;
+  - the delay holds for every access point, not only the one that dropped the board: a third one waits
+    too. A link lost within 30 s of an attempt of the supervisor to join again does not count;
+  - after a few disconnect reasons (4, 6 and 7), `wpa_supplicant` goes straight back to the same access
+    point without a scan: one that keeps dropping the board this way keeps it.
 - Nothing restarts the supervisor. Without it Wi-Fi goes on, but a program that ends is not
   started again until the next boot or `/etc/init.d/S41wifi start`, which first stops what the
   dead supervisor left.
@@ -503,9 +578,13 @@ I2C4): no camera on Melosik, and its memory is given back. Not yet checked on th
   `CONFIG_SND_USB_AUDIO` is off; and when `asound.conf` names a default card while
   `CONFIG_SND_PCM_TIMER` is off.
 - The bridge's diagnostics serial port ([bridge README](../../src/bridge/README.md#diagnostics))
-  is `/dev/ttyACM0` on the board (`CONFIG_USB_ACM=y`); the check fails when `audio.output` is the
-  bridge and the option is off. The board uses it too, to
-  [update the firmware](#bridge-firmware).
+  is `/dev/melosik-bridge` on the board, a link the udev rule
+  `/etc/udev/rules.d/60-melosik-bridge-port.rules` sets from the bridge's VID:PID, whatever
+  number the kernel gave to the `ttyACM` port (`CONFIG_USB_ACM=y`). The check fails when
+  `audio.output` is the bridge and the option is off, and when no rule links `audio.status_port`
+  to the bridge. The board uses the port too, found in sysfs without the link, to
+  [update the firmware](#bridge-firmware), and the app listens to it for the
+  [errors of the amp](audio.md#errors-of-the-amp-in-the-log) (`audio.status_port`).
 
 Partitions (`board/pico-ultra-w/env.txt`, `blkdevparts` passed by U-Boot):
 
@@ -533,7 +612,8 @@ overlay, and `image.py check` fails when one is missing. Writable state lives on
   1. An ext4 primary superblock: `e2fsck -p` first; when it gives up (exit 4 or more),
      `e2fsck -fy`. The device has no administrator to run that by hand, and `-y` keeps more of
      `/data` than a tmpfs at every boot; files it detaches go to `lost+found`, and
-     `/run/data-repaired` tells the app that a `-y` repair happened.
+     `/run/data-repaired` tells the app that a `-y` repair happened
+     (`paths.data_repaired`: the Settings page says that some settings may be missing).
   2. No primary superblock: BusyBox `blkid` runs first, and a foreign signature wins over
      everything else. The types it recognizes are exactly the `FEATURE_VOLUMEID_*` lines of the
      BusyBox fragment and of its defaults: EXT (ext2/3/4), FAT, exFAT, NTFS, btrfs, XFS, f2fs,
@@ -828,6 +908,61 @@ The kernel makes one evdev device of the bridge's HID function, named after its 
   reads another device than the bridge, a code or an axis the bridge does not send (name and usages
   are read from its firmware), when one of the three kernel options is off, and when an `adc-keys`
   node is enabled.
+
+### Discharge curve of the battery
+
+`battery.curve_mv` ([config.md](config.md#battery-absent-no-battery-indicator)) belongs to one
+pack under one load. The values of enclosure A are measured on the board, 2026-12-28/29, on one
+discharge from the full pack to the cut, and rounded to 10 mV:
+
+- 100 % is 12 264 mV, 15 minutes after the charger was pulled. The voltage falls fast until then,
+  from 12 380 mV, for about 50 mAh.
+- 0 % is 8.5 V, 12 minutes before the power went off, at 8 208 mV.
+- Between the two, 3.6 Ah in about 18 hours, at 0.2 A on average.
+- The record has a hole from 11 568 to 11 468 mV. The charge given there, 122 mAh, is estimated from
+  the slope on both sides. With nothing or twice as much there, the percentage moves by less than
+  3 points.
+
+Another load moves the voltage: when the light went down near the end, the current fell from 230 to
+170 mA and the voltage rose by 48 mV. Loud music is not in the record: the voltage drops under its
+load, so the low battery alert may come earlier.
+
+The app takes less than 50 mA out of the pack as mains. The reading closest to that bound is
+-133 mA, with the backlight at 51 out of 255; the current with the screen off is not measured.
+
+To record the curve of a pack, over one full discharge (several hours, the board goes off at the
+end):
+
+1. Charge the pack to the end, and leave the board on mains.
+2. Do not start if `/run/data-unavailable` exists on the board: `/data` is then in RAM, and the
+   record is lost at the power cut. Otherwise `mkdir -p /data/bench`, put this script there as
+   `gauge-log.sh` and start it with `nohup sh /data/bench/gauge-log.sh >/dev/null 2>&1 &`, so that
+   it outlives the SSH session. It writes a line every 30 s: time, mV, mA, backlight. Stop it
+   before a reboot: it keeps a file of `/data` open.
+
+   ```sh
+   #!/bin/sh
+   OUT=/data/bench/discharge.txt
+   h=$(dirname "$(grep -l ina219 /sys/class/hwmon/hwmon*/name)")
+   while :; do
+       echo "$(date +%s) $(cat "$h/in1_input") $(cat "$h/curr1_input") $(cat /sys/class/backlight/*/brightness)" >>"$OUT"
+       sync "$OUT"
+       sleep 30
+   done
+   ```
+
+3. Unplug the charger. Keep the load of ordinary use, as even as possible: music at the usual
+   volume, the screen lit. Do not plug the charger again before the module cuts the power.
+4. Plug the charger, start the board and copy the record to the PC before starting the script
+   again: `ssh root@<board> 'cat /data/bench/discharge.txt' > discharge.txt`.
+5. `python3 src/system/scripts/battery_curve.py discharge.txt` prints the `curve_mv` line to put
+   in the board config. It sums the current over time from 100 %, the first reading 15 minutes
+   after the charger is pulled (`--settle`, in seconds), to 0 %, 8.5 V (`--empty`, in mV) or the end of
+   the record, whichever comes first. It refuses, with the line at fault, a clock set during the
+   record, a hole of more than five minutes and a charger plugged in. It warns when the first line
+   already discharges: the pack may not have been full.
+
+The record must have the sign of the INA219 of this board: negative while discharging.
 
 ## A/B update
 

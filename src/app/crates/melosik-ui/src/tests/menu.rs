@@ -163,10 +163,11 @@ impl Canvas {
 /// The two shapes of the menu, at scale 1.
 const SHAPES: [(u32, u32); 2] = [(720, 720), (1280, 720)];
 
-/// The scenes of the menu alone, on a plain ground: what differs from it was drawn.
+/// The square and wide scenes of the menu alone, on a plain ground: what differs from it was drawn.
 fn plain_menus() -> Vec<scenes::Scene> {
     let mut menus = scenes::all();
     menus.retain(|s| s.menu && s.finger.is_none() && !s.model.volume_shown(s.at));
+    menus.retain(|s| !s.strip);
     menus.retain(|s| !s.model.ringing() && !s.model.track_error_view(s.at).open);
     for scene in &mut menus {
         scene.art = None;

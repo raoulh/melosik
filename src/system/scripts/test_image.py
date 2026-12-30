@@ -46,6 +46,7 @@ LABEL="net_name_slot_end"
 """
 sys.path.insert(0, HERE)
 import image  # noqa: E402
+import test_battery_curve  # noqa: E402
 
 LIBS = ["libasound.so.2", "libinput.so.10", "libxkbcommon.so.0", "libudev.so.1", "libgcc_s.so.1",
         "libm.so.6", "libc.so.6", "ld-linux-armhf.so.3"]
@@ -142,6 +143,8 @@ def make_tree(root):
     shutil.copy(CONFIG, os.path.join(tree, "etc/melosik/melosik.toml"))
     kout, fw = os.path.join(root, "kout"), os.path.join(root, "fw")
     os.makedirs(os.path.join(kout, "kmod/lib/modules/5.10.160/extra"))
+    write(os.path.join(kout, "kmod/lib/modules/5.10.160/extra/aic8800_fdrv.ko"),
+          "\0parm=he_on:Enable HE (Default: 1)\0parmtype=he_on:bool\0")
     os.makedirs(fw)
     open(os.path.join(fw, "fmacfw_8800dc.bin"), "w").close()
     keyring = os.path.join(root, "keyring.pem")
@@ -350,12 +353,35 @@ def knob_of(path):
     return knob.get("steps_per_notch"), knob.get("reversed")
 
 
+def status_port_of(path):
+    with open(path, "rb") as f:
+        return tomllib.load(f)["audio"].get("status_port")
+
+
+def markers_of(path):
+    """What the config calls the markers S00data leaves, by key."""
+    with open(path, "rb") as f:
+        paths = tomllib.load(f)["paths"]
+    return {key: paths.get(key) for key in ("data_unavailable", "data_repaired")}
+
+
 def main():
-    failures = 0
+    failures = test_battery_curve.main()
     # A property of the encoder fitted, which nothing else on the host can tell.
     if knob_of(CONFIG) != (2, True):
         print(f"FAILED: [inputs.knob] of {CONFIG} needs steps_per_notch = 2 and reversed = true")
         failures += 1
+    # Without it the errors of the amp are told nowhere.
+    if status_port_of(CONFIG) != "/dev/melosik-bridge":
+        print(f"FAILED: audio.status_port of {CONFIG} is not the serial port of the bridge")
+        failures += 1
+    # The app is silent about a marker it does not know.
+    with open(os.path.join(BOARD, "rootfs-overlay/etc/init.d/S00data")) as f:
+        s00data = f.read()
+    for key, marker in markers_of(CONFIG).items():
+        if marker != "/run/" + key.replace("_", "-") or f">{marker}\n" not in s00data:
+            print(f"FAILED: paths.{key} of {CONFIG} is {marker}, not a marker S00data writes")
+            failures += 1
     # The response of the speaker filter is tested in the app, on its own copy of the section.
     if eq_of(CONFIG) is None or eq_of(CONFIG) != eq_of(APP_EQ):
         print(f"FAILED: [eq] of {CONFIG} and {APP_EQ} differ: change both")
@@ -493,6 +519,29 @@ def main():
                lambda t: os.rmdir(os.path.join(t, "data")))
         broken("mount-point-is-a-file", "fstab: the mount point /dev/shm is not a directory",
                lambda t: (os.rmdir(os.path.join(t, "dev/shm")), write(os.path.join(t, "dev/shm"), "")))
+        wifi = "etc/modprobe.d/aic8800.conf"
+        refused = "must give aic8800_fdrv the option he_on=0"
+        broken("wifi6-no-file", refused, lambda t: os.remove(os.path.join(t, wifi)))
+        broken("wifi6-on", refused, sub(wifi, "he_on=0", "he_on=1"))
+        broken("wifi6-misspelt-option", refused, sub(wifi, "he_on=0", "he_no=0"))
+        broken("wifi6-other-module", refused, sub(wifi, "options aic8800_fdrv", "options aic8800_bsp"))
+        broken("wifi6-on-again-later", refused, lambda t: write(
+            os.path.join(t, "etc/modprobe.d/zz.conf"), "options aic8800-fdrv he_on=1\n"))
+        broken("wifi6-commented-out", refused, sub(wifi, "aic8800_fdrv he_on=0", "aic8800_fdrv # he_on=0"))
+
+        def in_usr_lib(value):
+            def f(t):
+                os.makedirs(os.path.join(t, "usr/lib/modprobe.d"), exist_ok=True)
+                write(os.path.join(t, "usr/lib/modprobe.d/zz.conf"), f"options aic8800_fdrv he_on={value}\n")
+            return f
+
+        broken("wifi6-on-in-usr-lib", refused, in_usr_lib(1))
+        broken("wifi6-off-in-usr-lib-only", refused,
+               lambda t: (os.remove(os.path.join(t, wifi)), in_usr_lib(0)(t)))
+        module = "lib/modules/5.10.160/extra/aic8800_fdrv.ko"
+        unknown = "no aic8800_fdrv.ko in /lib/modules that knows he_on"
+        broken("wifi6-unknown-parameter", unknown, sub(module, "he_on", "he_no"))
+        broken("wifi6-no-module", unknown, lambda t: os.remove(os.path.join(t, module)))
         slot_rules = "etc/udev/rules.d/80-net-name-slot.rules"
         broken("udev-renames", "udev: 80-net-name-slot.rules renames eth0, wlan0, named by the init",
                lambda t: os.remove(os.path.join(t, slot_rules)))
@@ -979,6 +1028,17 @@ def main():
                sub("etc/udev/rules.d/60-melosik-audio.rules", 'idProduct}=="0001"', 'idProduct}=="0002"'))
         broken("audio-udev-vid", "audio: audio.output names card bridge: its udev rule does not match",
                sub("etc/udev/rules.d/60-melosik-audio.rules", 'idVendor}=="1209"', 'idVendor}=="1d6b"'))
+        port_rules = "etc/udev/rules.d/60-melosik-bridge-port.rules"
+        no_port = "audio: audio.status_port = /dev/melosik-bridge: no udev rule links it to the bridge"
+        broken("audio-no-port-rule", no_port, lambda t: os.remove(os.path.join(t, port_rules)))
+        broken("audio-port-link", no_port, sub(port_rules, '+="melosik-bridge"', '+="bridge"'))
+        broken("audio-port-pid", no_port,
+               sub(port_rules, 'idProduct}=="0001"', 'idProduct}=="0002"'))
+        broken("audio-port-subsystem", no_port,
+               sub(port_rules, 'SUBSYSTEM=="tty"', 'SUBSYSTEM=="usb"'))
+        broken("audio-port-kernel-name",
+               "audio: audio.status_port = /dev/ttyACM0: no udev rule links it to the bridge",
+               sub("etc/melosik/melosik.toml", "/dev/melosik-bridge", "/dev/ttyACM0"))
         broken("audio-no-asound", "audio: /etc/asound.conf missing",
                lambda t: os.remove(os.path.join(t, "etc/asound.conf")))
         broken("audio-asound-no-pcm", "audio: /etc/asound.conf has no defaults.pcm.!card",

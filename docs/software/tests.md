@@ -55,6 +55,7 @@ order are in `bin/lib/tests.sh` (contract: `bin/README.md`):
    cut after each command, wrong checksum, no device, two devices, versions older, newer and
    equal, tries used up. `update_scripts` runs `S98bridge` with the board's BusyBox shell
    (`src/system/scripts/test_bridge.sh`), `image_check` the checks of the files in the image
+   and `battery_curve.py`, which makes the discharge curve of the battery
 7. the `bin/` commands themselves: exit codes, how `bin/verify` shares the machine and tells its
    result, the decisions of the CI workflow, shellcheck
 
@@ -92,19 +93,29 @@ A real LMS and reference players in containers, for the `#[ignore]` integration 
 step as its "LMS bench" row. In CI, the job `lms-bench` runs `lms_bench` and `lms_long`, in
 parallel with `bin/verify --no-bench` in the job `verify`.
 
+One bench runs at a time on a host: `lms_bench`, `lms_long` and the bench of `bin/verify` share a
+lock, and the second one says that it waits. While a `bin/verify` runs, `bin/test` stays off the
+cores of its bench ([bin/README.md](../../bin/README.md#beside-a-verification)). To work on one
+test, run it alone; the result is a part of the suite, which `bin/verify` does not take:
+
+```
+bin/test <worktree> lms_bench --only <part of the test name>
+```
+
 `bin/verify --report` leaves the bench out when every path the branch changes is in the list of
 `bin/lib/bench_rule.sh`: files that cannot change what the bench measures. Any other path runs it.
 `main` runs it after every merge.
 
 - `bin/lib/lms_bench.sh <worktree> up` builds `src/container/bench/` (Debian, squeezelite,
   `flac` and `sox`, pinned by version from a dated `snapshot.debian.org`, base pinned by
-  digest, and the C pacer built in a pinned stage; tagged with the hash of a canonical archive of the folder), generates a
-  nine-track FLAC library with non-ASCII tags (three 30 s sines and a click track: a 3 ms 2 kHz burst every 500 ms;
+  digest, and the C pacer built in a pinned stage; tagged with the hash of a canonical archive of the folder), generates an
+  eleven-track FLAC library with non-ASCII tags (three 30 s sines and a click track: a 3 ms 2 kHz burst every 500 ms;
   a "Bench signals" album with one 6 s 440 Hz tone cut in two tracks for the gapless test,
-  a 3 s tone tagged `REPLAYGAIN_TRACK_GAIN=+6.00 dB`, peak 0.2, and the tone for one second
-  at 44.1 kHz then one second at 48 kHz for the rate conversion test), adds the AAC (MP4 and
-  ADTS), ALAC, Vorbis and Opus decoder fixtures under `codecs/`, a shelf of 240 one-track
-  albums of 0.1 s of silence with long accented titles, so that the albums level spans
+  a 3 s tone tagged `REPLAYGAIN_TRACK_GAIN=+6.00 dB`, peak 0.2, the tone for one second
+  at 44.1 kHz then one second at 48 kHz for the rate conversion test, and two 7 s tones,
+  `signals/06.flac` and `07.flac`, for the [group with a missing output](#why-seven-seconds)), adds the AAC (MP4 and
+  ADTS), ALAC, Vorbis and Opus decoder fixtures under `codecs/`, a shelf of 238 one-track
+  albums (`003` to `240`) of 0.1 s of silence with long accented titles, so that the albums level spans
   several Browse pages ([lms.md](lms.md#page-size)), the last one a minute of noise, about
   9 MB: the only track the socket buffers do not hold, so LMS is still sending it when a test
   drops it (`SONGS` tracks in all, set in
@@ -143,15 +154,21 @@ parallel with `bin/verify --no-bench` in the job `verify`.
   clock, so a track would end in a fraction of a second and LMS would stop on the underrun.
   The PCM goes to `<ctl>/cap/<mac without colons>.pcm` (raw S16 LE stereo, S32 with
   `-a 32`), its stamp record to `.rec` beside it, readable by the test through
-  `ReferencePlayer::read_capture` and `read_stamps`; `ReferencePlayer` stops the player and
-  removes both files on drop. The capture is always at `capture_rate()`, 44100 Hz unless the
+  `ReferencePlayer::read_capture` and `read_stamps`, and squeezelite's own log to `.log`;
+  `ReferencePlayer` stops the player and removes the three files on drop. The capture is always at `capture_rate()`, 44100 Hz unless the
   test passes `-r <rate>`: the bench squeezelite is built with the resampler, and `-r` is
   always given with the async option (`-u hX`), so every track is converted to that rate
   and the capture, and its pacing, are at it. (`-r` alone only caps the advertised
   rates and would leave the source rate.) When the test panics, the reference capture is
   copied with its record (Melosik's own output file is not) to
   `<cargo target>/bench-captures/<mac without colons>/reference.pcm`, which is host-mounted
-  (`scratch/cache/target/<worktree name>/` for `bin/test`), and the path is printed.
+  (`scratch/cache/target/<worktree name>/` for `bin/test`), and the path is printed. The log is
+  copied there too, as `reference.log`, even when there is no capture. It holds the commands of
+  LMS and the STAT answers (`slimproto=debug`), then the events of the stream, the decoder and the
+  output (`info`), so it tells which member of a group ran dry (`STMo`). Nothing is logged per
+  audio block, and the log never goes to stdout, which carries the audio. Melosik logs the same
+  exchange with `melosik_net=debug`, one line per `strm received` (its `time` is the replay gain of
+  a start, an interval or a server time otherwise) and per `STAT sent`.
 - LMS volume: LMS scales the PCM by the player volume (default 50: clicks at about 3 % of full
   scale). Every bench test that reads levels first sends `mixer volume 100` to each player,
   then compares the absolute click peak with the fixture amplitude (5 % tolerance).
@@ -174,6 +191,18 @@ parallel with `bin/verify --no-bench` in the job `verify`.
 - Proven by the five controller tests: JSON-RPC and Cometd connection, playback of a library
   file with its UTF-8 tags, a volume change seen through Cometd, recovery after an LMS
   restart, a non-empty root menu.
+
+### Why seven seconds
+
+`a_group_plays_on_without_the_member_whose_output_is_missing` plays two 7 s tracks, then a long one.
+Their length has two bounds:
+
+- **More than 5 s.** When a member of a group reports an empty output (`STMo`), LMS pauses the whole
+  group until every member holds 5 s of audio, or gives up after 30 s and restarts the track. A
+  member left with one 3 s track never gets there, and the group restarts the same track for ever.
+- **Less than 10 s**, the time Melosik holds the music for a missing output
+  ([audio.md](audio.md#a-sound-output-that-goes-away)): the group must get past the
+  first track before that limit.
 
 ## Stamped captures
 
@@ -237,17 +266,21 @@ long run when no quiet window comes, a start offset measured on late windows or 
 restart of the reference's schedule, and a group that does not settle, either while windows late
 by more than 1 ms account for the missing clicks and LMS has not moved the group for the settle
 time (in that count, a window broken by a schedule restart, or a click not finished, is not
-late), or while a stalled reference kept it moving ([Group offset](#group-offset)). The long
-run's "never quiet" also counts LMS moves, so a real oscillation goes through the two reruns
-before it turns red. `bin/test lms_bench` and `lms_long` run every test binary
-(`--no-fail-fast`), then run such a test again, alone, by its exact name, with the same
-environment and `--test-threads=1`: at most 2 more times, and none starting 1500 s after the
-first try. A rerun is only made when every test binary of the run printed its result: a binary
-that never ran or died without a result keeps the run red. Each retry prints `RETRY <test>: try
-n of 2 after: <reason>` in the step log and a `summary:` line that `bin/verify` copies to
-summary.md. A failure without the marker, or a retry that fails without it, ends red at once; a
-test still loaded after two retries ends red. The thresholds (6 ms, 1 ms, the settle time, the
-quiet minute) are the same on every try.
+late), or while a stalled reference kept it moving ([Group offset](#group-offset)). An offset beyond
+its bound in a minute of the long run is one of them only when three things hold: Melosik is ahead;
+since the last minute kept, the restarts of the reference add up to at least that offset; and those
+of Melosik add up to less than 6 ms. The long run's "never quiet" also counts LMS moves, so a real
+oscillation goes through the two reruns before it turns red. `bin/test lms_bench` and `lms_long` run
+every test binary (`--no-fail-fast`), then run such a test again, alone, by its exact name, with the
+same environment and `--test-threads=1`: at most 2 more times, and none starting 1500 s after the
+first try. A rerun is only made when every test binary of the run printed its result: a binary that
+never ran or died without a result keeps the run red. The tests that failed are read in the
+`failures:` list that ends the run of a binary, the same with and without `--nocapture`; a list that
+names fewer tests than the result counts keeps the run red. Each retry prints `RETRY <test>: try n
+of 2 after: <reason>` in the step log and a `summary:` line that `bin/verify` copies to summary.md.
+A failure without the marker, or a retry that fails without it, ends red at once; a test still
+loaded after two retries ends red. The thresholds (6 ms, 1 ms, the settle time, the quiet minute)
+are the same on every try.
 
 The lead is one page in steady state. After a short pass (the silence of a timed start, a
 pause, a skip, the end of a track) squeezelite holds less than a page in the pipe for about
@@ -434,7 +467,7 @@ Rendered headless by the software renderer, with the same fonts as the board
 | 1080×1080 | `Square` | no overflow |
 | 1280×400 | `CenteredSquare` until the strip exists | no crash |
 | 800×480 | `Wide` | no crash; no overflow on the pages with a [wide form](ui.md#wide-layout) |
-| 1280×720, 1024×600, 1280×800 | `Wide` | only the pages with a wide form, Night theme in its square and a slide between two pages; no overflow |
+| 1280×720, 1024×600, 1280×800 | `Wide` | every page, what opens over one in its wide form, and a slide between two pages; no overflow |
 
 No reference capture is committed until a pixel comparison with a tolerance is decided.
 ui-reviewer reads the captures of a commit in `scratch/verify/melosik-<sha>/captures/`, written

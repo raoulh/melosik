@@ -131,6 +131,7 @@ fn each_row_opens_its_page_from_the_top_and_from_the_end() {
         "settings-light",
         "settings-network",
         "settings-not-kept",
+        "settings-repaired",
         "battery-settings",
         "battery-settings-light",
     ] {
@@ -335,6 +336,7 @@ fn the_mark_goes_from_the_top_to_the_bottom_of_the_view() {
         "settings-light",
         "settings-network",
         "settings-not-kept",
+        "settings-repaired",
     ] {
         let (ui, _model, _sink) = alarms_with_sink(scene);
         ui.set_has_backdrop(false);

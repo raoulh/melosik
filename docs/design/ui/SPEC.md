@@ -6,7 +6,7 @@ French translation (D-29). `current.html` shows the English labels; the screens 
 translation" show the French ones. Labels are quoted in English below, with the French label
 next to them; section 9 is the complete table.
 Landscape screens use the wide layout, specified in [SPEC-wide.md](SPEC-wide.md); the
-1280×400 strip is not covered by it.
+1280×400 strip has its own layout, in [SPEC-strip.md](SPEC-strip.md).
 
 ## 1. Locked decisions
 | Point | Choice | Reason |
@@ -313,7 +313,10 @@ The player is off in the LMS sense (player power). The screen shows the Off cloc
 - The whole screen wakes the player. The first touch turns it on and goes to the normal Clock
   through the wake-up animation (section 5); at night it shows the day Clock. It activates nothing
   else and does not restart the music.
-- A knob turn does the same (the turn that wakes changes no volume).
+- A knob turn does the same (the turn that wakes changes no volume), and so does a press of the knob
+  (the press that wakes neither plays nor pauses).
+- Press of the knob (chosen by the human on 2026-12-29): it plays or pauses, like the key of Now
+  playing, on every page. It does nothing while an alarm rings or is snoozed.
 - The player turns off by itself after the delay of "Turn off when idle", or from the menu: a power
   key at the top left of the menu header, opposite the close key, accessible name "Turn off". The
   menu tiles below are not affected.
@@ -322,7 +325,7 @@ The player is off in the LMS sense (player power). The screen shows the Off cloc
 
 ### Battery
 
-Shown only when the battery module answers, or the device configuration says there is one. No remaining time is ever shown. 9.0 V reads as 0 %, 12.6 V as 100 %.
+Shown only when the battery module answers, or the device configuration says there is one. No remaining time is ever shown. The percentage follows the discharge curve of the pack, given by the device configuration.
 
 - On mains or charging, nothing on any screen.
 - On battery: on the Clock, a pill at top 340, 48 high, with icon and "On battery"; every other page shows the icon alone, 64×32, right 24, in the 88 px header band.
@@ -332,7 +335,7 @@ Shown only when the battery module answers, or the device configuration says the
   The night light does not change (20 % at most). Measured on the board without the amplifier
   (2026-12-26): 2.0 W at 100 %, 1.45 W at 50 %, 1.34 W at 20 %, 1.30 W screen off. Below 50 %
   almost nothing more is saved and the screen is harder to read.
-- Level: "Bar" is a battery icon filled with one to three segments (one is low); "Percentage" adds " · 60 %" to the pill, approximate, in steps of 10. Never a level while charging.
+- Level: "Bar" is a battery icon filled with one to three segments (one is low); "Percentage" adds " · 60 %" to the pill, approximate, in steps of 10. "0 %" shows only at the bottom of the discharge curve: from 1 to 14 % it is "10 %". Never a level while charging.
 - Low banner, 80 high: top 316 on the Clock, where it takes the place of the pill, 624 on other pages. "Battery low" and "Plug in, or the 06:45 alarm may not ring", or without alarm "Plug in the device". As with "No network": it stays on the Clock while not plugged in; on other pages a touch closes it and it returns on the Clock.
 - Night: the indication only on battery or low, in the theme colour, no banner, no extra light. It sits between the date and the next alarm, at top 440 (48 high).
 - Off screen: the "On battery" line at top 520 (48 high, icon 28), the low banner at top 516.

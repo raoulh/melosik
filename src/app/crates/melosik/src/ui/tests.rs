@@ -14,6 +14,8 @@ use tokio::sync::{mpsc, watch};
 use super::*;
 use crate::commands::COMMAND_QUEUE;
 
+mod press;
+
 fn rung(id: &str) -> Ringing {
     Ringing {
         id: id.into(),
@@ -347,12 +349,23 @@ fn thumbnails_keep_the_latest_of_each_key_apart_from_the_cover() {
 fn ring_knob(of: KnobOf) -> (RingKnob, watch::Sender<KnobOf>, Arc<Turns>) {
     let (told, of) = watch::channel(of);
     let turns = Arc::<Turns>::default();
-    let alarm = turns.clone();
-    (RingKnob { of, alarm }, told, turns)
+    let ring = RingKnob {
+        of,
+        turns: turns.clone(),
+        alarm: Alarm {
+            ringing: watch::channel(None).1,
+            snoozed: watch::channel(None).1,
+        },
+    };
+    (ring, told, turns)
 }
 
 fn no_ring() -> RingKnob {
     ring_knob(KnobOf::Music).0
+}
+
+fn no_lms() -> mpsc::Sender<ToLms> {
+    mpsc::channel(1).0
 }
 
 #[test]
@@ -361,7 +374,14 @@ fn a_notch_goes_to_the_ring_heard_here_and_never_to_the_server() {
     let (bridge, _) = counting();
     let taken = Arc::new(AtomicBool::new(false));
     let (ring, told, alarm) = ring_knob(KnobOf::Ring);
-    let mut f = knob_to(tx, Arc::default(), taken.clone(), bridge.clone(), ring);
+    let mut f = knob_to(
+        tx,
+        no_lms(),
+        Arc::default(),
+        taken.clone(),
+        bridge.clone(),
+        ring,
+    );
     f(&HalEvent::Knob { delta: -2 });
     assert_eq!(alarm.take(), -4);
     taken.store(true, Relaxed);
@@ -390,6 +410,7 @@ async fn knob_to_forwards_only_turns() {
     let activity = Arc::new(Activity::default());
     let mut f = knob_to(
         tx,
+        no_lms(),
         activity.clone(),
         Arc::default(),
         bridge.clone(),
@@ -414,7 +435,14 @@ fn a_screen_that_takes_the_knob_gets_every_notch_and_the_player_none() {
     let (tx, mut player) = mpsc::channel(4);
     let (bridge, _) = counting();
     let taken = Arc::new(AtomicBool::new(true));
-    let mut f = knob_to(tx, Arc::default(), taken.clone(), bridge.clone(), no_ring());
+    let mut f = knob_to(
+        tx,
+        no_lms(),
+        Arc::default(),
+        taken.clone(),
+        bridge.clone(),
+        no_ring(),
+    );
     f(&HalEvent::Knob { delta: 3 });
     f(&HalEvent::Knob { delta: -1 });
     f(&HalEvent::Knob { delta: 2 });
@@ -432,6 +460,7 @@ fn the_turn_that_lights_the_screen_leaves_the_volume() {
     let activity = Arc::new(Activity::default());
     let mut f = knob_to(
         tx,
+        no_lms(),
         activity.clone(),
         Arc::default(),
         counting().0,
@@ -455,7 +484,14 @@ fn the_turn_that_lights_the_screen_does_not_reach_a_page_that_holds_the_knob() {
     let (bridge, _) = counting();
     let activity = Arc::new(Activity::default());
     let taken = Arc::new(AtomicBool::new(true));
-    let mut f = knob_to(tx, activity.clone(), taken, bridge.clone(), no_ring());
+    let mut f = knob_to(
+        tx,
+        no_lms(),
+        activity.clone(),
+        taken,
+        bridge.clone(),
+        no_ring(),
+    );
     activity.wakes.store(true, Relaxed);
     f(&HalEvent::Knob { delta: 3 });
     assert_eq!(bridge.take(), []);

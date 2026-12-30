@@ -25,6 +25,7 @@ mod server;
 pub(crate) mod settings;
 pub mod sheet;
 mod snooze;
+pub(crate) mod strip;
 mod track_error;
 pub mod transition;
 mod volume;
@@ -47,9 +48,8 @@ use crate::text::Lang;
 use crate::view::{Model, TransportKey, WallClock};
 use crate::written::clock_time;
 use crate::{
-    AlarmRow, AlarmsData, AppWindow, ConfirmData, DayPill, EditorData, IdleData, LanguageData,
-    MenuData, NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData,
-    WrittenTime,
+    AlarmRow, AlarmsData, ConfirmData, DayPill, EditorData, IdleData, LanguageData, MenuData,
+    NightPreviewData, NightThemeData, Page, RingingData, SettingsData, VolumeData, WrittenTime,
 };
 
 /// Generated cover art: no picture file in the repository.
@@ -160,10 +160,6 @@ pub const SIZES: [(u32, u32); 5] = [
 /// Added for the pages that have a wide form. The last is the narrowest canvas they have.
 pub const WIDE_SIZES: [(u32, u32); 3] = [(1280, 720), (1024, 600), (1280, 800)];
 
-/// A page without a wide form, rendered at the wide sizes too: it stands for all the others
-/// that stay in their square there.
-const IN_ITS_SQUARE: &str = "night-theme";
-
 #[derive(Clone)]
 pub struct Scene {
     /// Named after the screen of `current.html` it reproduces.
@@ -175,6 +171,8 @@ pub struct Scene {
     pub art: Option<Art>,
     /// The menu screen over the page.
     pub menu: bool,
+    /// Drawn in the strip form, which no screen of that shape is given by itself.
+    pub strip: bool,
     /// Replaces the title and subtitle of the Now Playing banner, to check longer texts.
     pub now_banner: Option<(&'static str, &'static str)>,
     /// Replaces the title, text and key of a Now Playing without a track.
@@ -228,23 +226,15 @@ pub struct Scene {
 
 impl Scene {
     /// The screens it is drawn on.
-    pub fn sizes(&self, ui: &AppWindow) -> Vec<(u32, u32)> {
+    pub fn sizes(&self) -> Vec<(u32, u32)> {
         let wide = |size: &(u32, u32)| layout_for(size.0, size.1) == Layout::Wide;
+        if self.strip {
+            return strip::STRIP_SIZES.to_vec();
+        }
         let every = SIZES.into_iter().chain(WIDE_SIZES);
-        // Its scenes start from the page the queue opens over.
-        let page = self.queue.map_or(self.page, |_| Page::Queue);
         match self.midway {
             Some(transition::Midway::Slide(_)) => every.filter(wide).collect(),
-            // Whatever their page, a ringing alarm and a full page question take the whole screen.
-            _ if self.menu
-                || ui.invoke_has_wide(page)
-                || self.model.ringing()
-                || self.model.playlist_confirm().open
-                || self.name == IN_ITS_SQUARE =>
-            {
-                every.collect()
-            }
-            _ => SIZES.to_vec(),
+            _ => every.collect(),
         }
     }
 }
@@ -401,6 +391,7 @@ fn scene(name: &'static str, page: Page, model: Model, art: Option<Art>) -> Scen
         at: T,
         art,
         menu: false,
+        strip: false,
         now_banner: None,
         now_state: None,
         menu_text: None,
@@ -457,6 +448,8 @@ pub fn all() -> Vec<Scene> {
     scenes.extend(formats);
     scenes.extend(pressed);
     scenes.extend(menu::all());
+    let strips = strip::all(&scenes);
+    scenes.extend(strips);
     scenes
 }
 
@@ -1693,6 +1686,11 @@ fn long_editor() -> EditorData {
         source_sub: "Built-in sound, works without network".into(),
         volume: "Alarm volume level".into(),
         volume_sub: "Default volume · 35%".into(),
+        alarm_volume: "Volume of this alarm".into(),
+        once: "Only once".into(),
+        once_on: false,
+        delete: "Delete the alarm".into(),
+        delete_enabled: true,
         banner: false,
         banner_title: "Music server unreachable".into(),
         banner_sub: "lms.local · trying again in 5 s".into(),
@@ -1764,6 +1762,7 @@ fn long_ring(header: &str) -> RingingData {
     RingingData {
         header: header.into(),
         time: h24(6, 42),
+        date: "Wednesday, September 30".into(),
         snooze: "Snooze".into(),
         snooze_detail: "9 min · resumes at 06:51 on Radio Nova".into(),
         stop: "Stop".into(),

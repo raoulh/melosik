@@ -575,6 +575,16 @@ impl Runner {
                 }
                 Ok(Some(msg)) => {
                     heard |= !matches!(msg, ServerMessage::Serv { .. });
+                    if let ServerMessage::Strm(s) = &msg {
+                        // Never the request nor its address: they may hold a token.
+                        tracing::debug!(
+                            command = ?s.command,
+                            format = ?char::from(s.format),
+                            autostart = ?char::from(s.autostart),
+                            time = s.replay_gain,
+                            "strm received"
+                        );
+                    }
                     actions.extend(self.session.on_server(msg, now()));
                 }
                 Ok(None) => return (actions, heard),
@@ -601,6 +611,10 @@ impl Runner {
                     }
                     None => tracing::debug!(opcode = ?msg.opcode(), "not connected, dropped"),
                 },
+                Action::Player(PlayerCommand::Volume(gain)) => {
+                    let knob = self.session.gain().clone();
+                    knob.pass(gain, |cmd| self.offer_engine(EngineCommand::Player(cmd)));
+                }
                 Action::Player(cmd) => {
                     // Without a connection, only a change of server flushes.
                     let left = wr.is_none() && matches!(cmd, PlayerCommand::Flush);
@@ -694,9 +708,18 @@ impl Runner {
         self.frame.clear();
         encode(msg, &mut self.frame);
         match time::timeout(self.cfg.write_timeout, wr.write_all(&self.frame)).await {
-            Ok(r) => r,
-            Err(_) => Err(io::ErrorKind::TimedOut.into()),
+            Ok(r) => r?,
+            Err(_) => return Err(io::ErrorKind::TimedOut.into()),
         }
+        if let ClientMessage::Stat(stat) = msg {
+            tracing::debug!(
+                event = %String::from_utf8_lossy(&stat.event),
+                elapsed_ms = stat.elapsed_ms,
+                output = stat.output_buffer_fullness,
+                "STAT sent"
+            );
+        }
+        Ok(())
     }
 
     /// Waits `delay` while still feeding engine and stream events to the session, so that

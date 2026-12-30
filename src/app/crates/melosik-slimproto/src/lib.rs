@@ -122,6 +122,9 @@ pub struct Audg {
     pub preamp: u8,
     /// Left and right gains, 16.16 fixed point.
     pub gain: [u32; 2],
+    /// Number of the last volume command LMS took from this device. None when LMS sends none, or
+    /// when it answers another controller, whose own number follows then.
+    pub sequence: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -299,6 +302,9 @@ pub(crate) fn encode_server(msg: &ServerMessage, out: &mut Vec<u8>) -> Result<()
             out.extend_from_slice(&[u8::from(a.adjust), a.preamp]);
             out.extend_from_slice(&a.gain[0].to_be_bytes());
             out.extend_from_slice(&a.gain[1].to_be_bytes());
+            if let Some(sequence) = a.sequence {
+                out.extend_from_slice(&sequence.to_be_bytes());
+            }
         }
         ServerMessage::Aude { spdif, dac } => {
             out.extend_from_slice(b"aude");
@@ -431,6 +437,7 @@ fn parse_server(frame: &[u8]) -> Result<ServerMessage, ProtocolError> {
                 adjust: body[8] != 0,
                 preamp: body[9],
                 gain: [be_u32(body, 10), be_u32(body, 14)],
+                sequence: (body.len() == AUDG_FIXED + 4).then(|| be_u32(body, AUDG_FIXED)),
             })
         }
         b"aude" => {

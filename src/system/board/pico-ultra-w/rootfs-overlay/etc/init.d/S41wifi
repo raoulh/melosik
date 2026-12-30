@@ -73,7 +73,7 @@ stop() {
 	end_named "$ROOT/run/udhcpc.wlan0.pid" udhcpc
 	end_named "$ROOT/run/wpa_supplicant.pid" wpa_supplicant
 	# Left by a supervisor killed outright.
-	rm -f "$ROOT/run/wifi-probe.wlan0"
+	rm -f "$ROOT/run/wifi-probe.wlan0" "$ROOT/run/wifi-left.wlan0"
 }
 
 case "$1" in

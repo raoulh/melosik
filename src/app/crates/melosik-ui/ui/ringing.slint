@@ -1,10 +1,12 @@
 import { Theme } from "theme.slint";
 import { BigTime, TimeSize, WrittenTime } from "written_time.slint";
-import { AlarmIcon, MoonIcon, Shield, StopIcon, Tap } from "components.slint";
+import { AlarmIcon, Barrier, MoonIcon, StopIcon, Tap } from "components.slint";
 
 export struct RingingData {
     header: string,
     time: WrittenTime,
+    // Shown beside the time of a strip, which alone has the room.
+    date: string,
     snooze: string,
     snooze-detail: string,
     stop: string,
@@ -54,7 +56,7 @@ component RingBlock inherits Tap {
     }
 }
 
-// Above every page and overlay while the alarm rings; the Shield keeps every touch from the
+// Above every page and overlay while the alarm rings; the Barrier keeps every touch from the
 // page beneath, which is left as it was.
 export component RingingScreen inherits Rectangle {
     in property <RingingData> data;
@@ -66,7 +68,7 @@ export component RingingScreen inherits Rectangle {
     property <bool> wide: self.width > self.height;
     property <length> block-w: root.wide ? root.width - 2 * Theme.gap : Theme.ovl-w;
     background: Theme.rg-bg;
-    Shield { }
+    Barrier { }
     HorizontalLayout {
         y: Theme.rg-hdr-top;
         height: Theme.rg-hdr-h;

@@ -136,6 +136,8 @@ pub struct Model {
     editor_opened: u64,
     swipe: RowSwipe,
     deletion: Option<delete::Deletion>,
+    /// The deletions without an answer, by ticket: a question closed meanwhile stops none.
+    deleting: Vec<(u64, String)>,
     alarms_owner: AlarmsOwner,
     /// When an alarm that cannot be changed was tapped.
     locked_at: Option<Duration>,
@@ -224,6 +226,7 @@ impl Model {
             editor_opened: 0,
             swipe: RowSwipe::default(),
             deletion: None,
+            deleting: Vec::new(),
             alarms_owner: AlarmsOwner::Joined,
             locked_at: None,
             alarm_volume: VolumeState::new(),
@@ -294,6 +297,7 @@ impl Model {
         RingingData {
             header: self.ringing_header().into(),
             time: self.written(wall.hour, wall.minute),
+            date: self.date(wall).into(),
             snooze: lang.label(Label::Snooze).into(),
             snooze_detail: lang.snooze_detail(self.snooze_min, &resume).into(),
             stop: lang.label(Label::Stop).into(),
@@ -305,10 +309,7 @@ impl Model {
     /// nothing to act on. The screen keeps showing what LMS reports until it moves.
     pub fn transport(&mut self, key: TransportKey) -> Option<UiCommand> {
         let action = match key {
-            TransportKey::Toggle => match self.now.as_ref().map(|n| n.mode) {
-                Some(PlayMode::Play) => LmsAction::Pause,
-                _ => LmsAction::Play,
-            },
+            TransportKey::Toggle => LmsAction::toggle(self.now.as_ref().map(|n| n.mode)),
             TransportKey::Previous => LmsAction::Previous,
             TransportKey::Next => LmsAction::Next,
             TransportKey::Seek(fraction) => {
@@ -533,6 +534,7 @@ impl Model {
         self.row_close();
         self.alarm_volume.forget_server();
         self.alarm_lane.forget();
+        self.deleting.clear();
         self.switched.clear();
         self.switch_pending = false;
         self.left_off = None;
@@ -585,10 +587,16 @@ impl Model {
         }
     }
 
+    pub fn editor_once(&mut self) {
+        if let Some(editor) = self.editor.as_mut().filter(|e| !e.saving) {
+            editor.toggle_once();
+        }
+    }
+
     /// The request OK sends; None without a day, without the server, or while the previous
-    /// one has no answer. The editor closes on its answer.
+    /// one or the deletion of the alarm has no answer. The editor closes on its answer.
     pub fn editor_ok(&mut self) -> Option<UiCommand> {
-        if !self.alarms_editable() {
+        if !self.alarms_editable() || self.edited_is_deleting() {
             return None;
         }
         let editor = self.editor.as_mut().filter(|e| !e.saving)?;
@@ -622,6 +630,7 @@ impl Model {
             } else if self.turn_on_seq == Some(answer.ticket.seq) {
                 self.left_off = None;
             }
+            self.delete_answered(answer.ticket.seq, answer.result.as_ref().err());
         }
         if self.transport.is_latest(answer.ticket) {
             self.transport_failure = answer.result.as_ref().err().map(|f| (f.clone(), at));
@@ -637,7 +646,6 @@ impl Model {
             if answer.result.is_err() {
                 self.switched.clear();
             }
-            self.delete_answered(answer.result.as_ref().err());
             if self.editor.as_ref().is_some_and(|e| e.saving) {
                 match answer.result.as_ref().err() {
                     None => self.editor_close(),
@@ -856,6 +864,7 @@ impl Model {
         let mut data = ClockData {
             time: self.written(wall.hour, wall.minute),
             date: self.date(wall).into(),
+            player: self.settings.player_name.as_str().into(),
             alarm_key: lang.label(Label::NextAlarm).into(),
             no_alarm: lang.label(Label::NoAlarm).into(),
             play_key: lang.label(Label::Playing).into(),
@@ -870,6 +879,8 @@ impl Model {
                 &next.source
             };
             data.alarm_label = lang.alarm_label(next.day, source).into();
+            data.alarm_day = lang.alarm_label(next.day, "").into();
+            data.alarm_source = source.into();
         }
         if let Some((time, left)) = self.snooze_left(wall) {
             data.snoozed = true;
@@ -923,25 +934,29 @@ impl Model {
     /// The card of the track on the clock.
     pub fn play_view(&self, at: Duration) -> PlayData {
         let lang = self.lang;
-        let (card, label) = if let Some(cause) = self.cut_off(at) {
+        let mut artist = String::new();
+        let (card, title) = if let Some(cause) = self.cut_off(at) {
             (PlayCard::Warn, lang.label(cause).to_owned())
         } else if let Some(track) = self.track() {
             let track = self.transition.texts(track, at);
-            let label = if track.artist.is_empty() {
-                track.title.clone()
-            } else {
-                format!("{} · {}", track.title, track.artist)
-            };
-            (PlayCard::Track, label)
+            artist.clone_from(&track.artist);
+            (PlayCard::Track, track.title.clone())
         } else {
             (
                 PlayCard::Nothing,
                 lang.label(Label::NothingPlaying).to_owned(),
             )
         };
+        let text = if artist.is_empty() {
+            title.clone()
+        } else {
+            format!("{title} · {artist}")
+        };
         PlayData {
             card,
-            text: label.into(),
+            text: text.into(),
+            title: title.into(),
+            artist: artist.into(),
         }
     }
 
@@ -1229,6 +1244,10 @@ impl Model {
                     NotKept::NewerVersion => Label::SavedByNewer,
                 })
                 .into();
+        } else if self.settings.repaired {
+            data.banner = true;
+            data.banner_title = lang.label(Label::StorageRepaired).into();
+            data.banner_sub = lang.label(Label::SettingsMissing).into();
         }
         if let Some((title, sub)) = self.default_banner(at) {
             data.banner = true;
@@ -1503,6 +1522,7 @@ impl Model {
             ok: lang.label(Label::Ok).into(),
             ok_enabled: self.alarms_editable()
                 && !editor.saving
+                && !self.edited_is_deleting()
                 && editor.action(default).is_some(),
             editable: !editor.saving,
             time: self.written(editor.hour(), editor.minute()),
@@ -1512,8 +1532,15 @@ impl Model {
             source_sub: self.editor_source_of(editor).into(),
             volume: lang.label(Label::Volume).into(),
             volume_sub: volume.unwrap_or_default().into(),
+            alarm_volume: lang.label(Label::AlarmVolume).into(),
+            once: lang.label(Label::Once).into(),
+            once_on: editor.once(),
+            delete_enabled: self.edited_to_delete().is_some(),
             ..Default::default()
         };
+        if editor.id().is_some() {
+            data.delete = lang.label(Label::DeleteAlarm).into();
+        }
         if let Some((title, sub)) = self.edit_banner(at, editor.failure.as_ref(), Label::SaveFailed)
         {
             data.banner = true;
@@ -2055,6 +2082,38 @@ mod tests {
         assert_eq!(
             m.settings_view(Duration::ZERO).banner_sub,
             "Saved by a newer version"
+        );
+    }
+
+    #[test]
+    fn a_repaired_storage_is_told_unless_changes_are_not_kept() {
+        let mut m = Model::new(Lang::En, "lms");
+        let mut banner = |language, not_kept| {
+            m.apply(
+                &settings(SettingsView {
+                    language,
+                    not_kept,
+                    repaired: true,
+                    ..Default::default()
+                }),
+                S(0),
+            );
+            let view = m.settings_view(Duration::ZERO);
+            assert!(view.banner);
+            (view.banner_title.to_string(), view.banner_sub.to_string())
+        };
+        let pair = |title: &str, sub: &str| (title.to_owned(), sub.to_owned());
+        assert_eq!(
+            banner(Language::English, None),
+            pair("Storage repaired", "Some settings may be missing")
+        );
+        assert_eq!(
+            banner(Language::French, None),
+            pair("Stockage réparé", "Des réglages peuvent manquer")
+        );
+        assert_eq!(
+            banner(Language::English, Some(NotKept::Storage)),
+            pair("Settings won't be kept", "Storage unavailable")
         );
     }
 

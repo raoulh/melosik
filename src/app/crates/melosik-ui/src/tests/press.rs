@@ -685,6 +685,7 @@ const NOT_KEYS: &[(&str, &str)] = &[
         "follows a swipe, the keys under it show the press",
     ),
     ("Shield", "swallows the touches of a page that slides"),
+    ("Barrier", "swallows the touches meant for what it covers"),
     ("WakeArea", "a touch anywhere wakes the night screen"),
     ("Veil", "a touch anywhere beside a sheet closes it"),
     ("ActivityArea", "only tells that the screen was touched"),
@@ -699,6 +700,10 @@ const NOT_KEYS: &[(&str, &str)] = &[
     (
         "NearArea",
         "only tells that a finger is on a list, its rows are keys",
+    ),
+    (
+        "GripArea",
+        "only tells that a hand has the list, its rows are keys",
     ),
     ("Banner", "swallows the touches meant for what it covers"),
     (
@@ -778,7 +783,7 @@ fn every_pressed_capture_shows_something_under_the_finger() {
         let Some(finger) = scene.finger.take() else {
             continue;
         };
-        for (w, h) in scene.sizes(&ui) {
+        for (w, h) in scene.sizes() {
             let rest = capture_scene(&ui, &scene, w, h).unwrap();
             scene.finger = Some(finger);
             let pressed = capture_scene(&ui, &scene, w, h).unwrap();

@@ -1,0 +1,32 @@
+import { Theme } from "theme.slint";
+
+// The parts that every page shares, in the form of the screen. A page takes from here what
+// `Theme` gives in two values, and never asks which form it is drawn in for a shared part.
+export global Form {
+    // The volume, network, track and battery banners, and the toasts.
+    out property <length> ovl-y: Theme.strip ? Theme.ovl-strip-y : Theme.ovl-y;
+    out property <length> toast-h: Theme.strip ? Theme.err-h : Theme.touch;
+    out property <length> sv-toast-y: Theme.strip ? Theme.ovl-strip-y : Theme.sv-toast-y;
+    out property <length> sh-done-y: Theme.strip ? Theme.ovl-strip-y : Theme.sh-done-y;
+    out property <length> sh-done-h: Theme.strip ? Theme.err-h : Theme.sh-done-h;
+    out property <length> bt-page-top: Theme.strip ? Theme.bt-strip-page-top : Theme.bt-page-top;
+
+    // The battery beside the right key of the header.
+    out property <length> bt-near-w: Theme.strip ? Theme.bt-strip-near-w : Theme.bt-near-w;
+    out property <length> bt-key-gap: Theme.strip ? Theme.bt-strip-key-gap : Theme.bt-key-gap;
+
+    // Rows.
+    out property <length> row-pitch: Theme.strip ? Theme.row-strip-pitch : Theme.row-pitch;
+    out property <length> row-ic-x: Theme.strip ? Theme.row-strip-ic-x : Theme.row-ic-x;
+    out property <length> row-ic: Theme.strip ? Theme.row-strip-ic : Theme.ic;
+    out property <length> row-cover-x: Theme.strip ? Theme.row-strip-cover-x : Theme.row-ic-x;
+    out property <length> row-lbl-x: Theme.strip ? Theme.row-strip-lbl-x : Theme.row-lbl-x;
+    // The second line of a row, under its title.
+    out property <length> row-t2-h: Theme.strip ? Theme.row-strip-t2-h : Theme.lh-body;
+    out property <length> row-chev-r: Theme.strip ? Theme.row-strip-chev-r : Theme.row-chev-r;
+    out property <length> br-lbl-x: Theme.strip ? Theme.br-strip-lbl-x : Theme.br-lbl-x;
+    out property <length> sw-w: Theme.strip ? Theme.sw-strip-w : Theme.sw-w;
+    out property <length> sw-h: Theme.strip ? Theme.sw-strip-h : Theme.sw-h;
+    out property <length> sw-thumb: Theme.strip ? Theme.sw-strip-thumb : Theme.sw-thumb;
+    out property <length> mark-w: Theme.strip ? Theme.mark-strip-w : Theme.mark-w;
+}

@@ -315,6 +315,8 @@ pub enum AlarmInput {
     Turn(i32),
     /// The knob set the volume in LMS during the ring, as [`KnobOf::ServerRing`] says.
     Turned(u8),
+    /// The knob set the volume in LMS after a ring, counted from [`Scheduler::volume_owed`].
+    Chosen(u8),
     /// The last `SetRtcWake` or `ClearRtcWake` failed: nothing is armed.
     RtcFailed,
     /// The system time zone changed.
@@ -369,9 +371,10 @@ struct Ring {
     turned: Option<u8>,
     /// `turned` was sent to the server, and its alarm did not set its own volume since.
     turned_there: bool,
-    /// Rings after a snooze, and its level was not sent to the server since: the server only
-    /// sets the volume of an alarm at its first ring, not again after a snooze.
-    resumed: bool,
+    /// Its level is to be sent as soon as the server rings: it only sets the volume of an alarm
+    /// at its first ring, not again after a snooze, and a volume just chosen for the music may
+    /// arrive after it.
+    to_send: bool,
     /// When the alarm was due, the same across its snoozes.
     due: SystemTime,
     /// The due time, or the end of the snooze before this ring, moved with the clock when it is
@@ -628,6 +631,15 @@ impl Scheduler {
         self.mixer.unseen(self.uptime)
     }
 
+    /// The volume of the music, as long as the server may still hold the one of a ring that is
+    /// over. A snooze is not the end of its ring.
+    pub fn volume_owed(&self) -> Option<u8> {
+        if self.ring.is_some() || self.snoozed.is_some() {
+            return None;
+        }
+        self.mixer.owed()
+    }
+
     fn is_heard_from_server(&self, r: &Ring) -> bool {
         self.playing && self.standing == Standing::Usual && !r.built_in
     }
@@ -839,6 +851,7 @@ impl Scheduler {
             AlarmInput::Asked => self.owed.asked = Some(now),
             AlarmInput::PowerAsked => self.power_asked = Some(self.uptime),
             AlarmInput::Turn(by) => self.turn(by, &mut out),
+            AlarmInput::Chosen(volume) => self.mixer.choose(volume, self.uptime),
             AlarmInput::Turned(volume) => {
                 if let Some(r) = self.ring.as_mut() {
                     self.turned |= r.turned != Some(volume);
@@ -1305,13 +1318,13 @@ impl Scheduler {
         self.aside = None;
         self.owed.answer = None;
         self.owed.done = None;
-        self.mixer.begin();
+        let to_send = self.mixer.begin(self.uptime);
         self.ring = Some(Ring {
             id,
             volume,
             turned: None,
             turned_there: false,
-            resumed: false,
+            to_send,
             due,
             from,
             ends,
@@ -1337,7 +1350,7 @@ impl Scheduler {
         {
             self.start_ring(s.id, s.foreign, s.due, s.until, now, out);
             if let Some(r) = self.ring.as_mut() {
-                (r.turned, r.resumed) = (s.turned, true);
+                (r.turned, r.to_send) = (s.turned, true);
             }
         }
         self.cover(now, out);
@@ -1434,11 +1447,11 @@ impl Scheduler {
         // Without waiting for the stream: at 0 nobody would hear that it plays.
         // Whatever volume it tells: that one may be from before a last notch for the music.
         if rings_there && !r.built_in && self.mixer.last().is_some() {
-            let resumed = std::mem::take(&mut r.resumed);
-            if resumed {
+            let to_send = std::mem::take(&mut r.to_send);
+            if to_send {
                 self.mixer.send(r.level(), self.uptime);
             }
-            if resumed || self.mixer.ask_again(r.level(), self.uptime) {
+            if to_send || self.mixer.ask_again(r.level(), self.uptime) {
                 r.turned_there = true;
                 out.push(AlarmAction::ServerVolume { volume: r.level() });
             }

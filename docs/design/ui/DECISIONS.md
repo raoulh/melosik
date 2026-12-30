@@ -446,3 +446,41 @@ Copied as is in [feedback-18.md](feedback-18.md).
   the centred square. It used to start at 4:3.
 - Reason: at 4:3 the width is 960 units. The label of a row in the menu of an item has 60 of them,
   and the right column of Now playing 288, for a row of keys of 384.
+
+## Round 19 feedback
+
+Copied as is in [feedback-19.md](feedback-19.md). It draws the two pages the wide layout lacked.
+
+## Locked (R19)
+
+- T: A, Night theme on a wide screen is the list of the square page stretched over the width, then
+  the full-screen preview of the theme touched.
+- V: A, Alarm volume on a wide screen is one stretched column, as Brightness: the default volume and
+  the volume of one alarm.
+
+## Rejected (R19)
+
+- The other forms of T and V: not chosen, no reason given.
+
+## Round 20 feedback
+
+Copied as is in [feedback-20.md](feedback-20.md). It draws the application on a 1280×400 strip.
+
+## Locked (R20)
+
+- B1: A, zones side by side: the Clock with two cards, lists on two columns, the ringing alarm with
+  the time on the left and its two keys on the right.
+- B2: A, the difficult pages as drawn in that form.
+- B3: A, the queue stays in sight beside the track on Now playing.
+- The unit of the strip is 0.1 mm on a 7.84" panel (190.08 × 59.40 mm), not height / 720: with the
+  unit of the wide layout a key of 88 units would be 7.3 mm wide, it is 8.8 mm here.
+
+## Rejected (R20)
+
+- The other forms of B1, B2 and B3: not chosen, no reason given.
+
+## The click of the knob plays and pauses (2026-12-29)
+
+- A click is a touch of the play/pause key, on every page. The click that lights the screen does
+  only that. From the ring of an alarm to its end, snooze included, a click does nothing: it must
+  not stop an alarm by mistake.

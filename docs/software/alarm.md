@@ -335,7 +335,7 @@ rings as it is; a notch up then brings it to 10 %, and a notch down does nothing
 | Heard | The notch goes to |
 |---|---|
 | the built-in sound, or nothing yet | the alarm of the app, then the engine: no server is needed, and LMS hears nothing of it |
-| the stream of the server | LMS, as for the music ([lms.md](lms.md#knob-volume)), and the alarm keeps the value sent |
+| the stream of the server | LMS, as for the music ([lms.md](lms.md#knob-volume)), heard at once in the same cases, and the alarm keeps the value sent |
 | a snooze | the music: nothing rings |
 
 While the volume of the server is not known, a notch for its ring goes to the alarm, which knows
@@ -354,6 +354,10 @@ given, not from one the server still tells from before.
   sends the level of the ring: the choice made with the knob, or else the volume of the alarm. It
   does so even when LMS already tells that volume, which may be from before a last notch for the
   music.
+- **A first ring sends its level only just after a volume chosen for the music**: LMS sets the one
+  of the alarm by itself, but the choice may land after it. When the ring begins less than 5 s after
+  a notch counted from the volume owed to the music (below), its level is sent once, as after a
+  snooze. The music gets the choice afterwards.
 - **An order sent for a ring is checked, for this ring only**: it may be lost, or an older one for
   the music may land after it. 2.5 s after it, if the volume told by LMS is another one, the level
   is sent again, and so on for 30 s at most. Once that check finds the right volume, the app sends
@@ -372,15 +376,22 @@ still exactly the one of the alarm (`sound` and `stop`, `Slim/Utils/Alarm.pm`, 9
 by the knob would therefore leave its volume to the music. The app puts it back itself: it keeps the
 last volume told with no alarm in progress, and sends it once the server has none any more, nothing
 rings or is snoozed here, and nothing plays. It asks again every 5 s, for 30 s at most, until the
-server tells that volume. Two alarms in a row give back the one from before the first. Limits:
+server tells that volume. Two alarms in a row give back the one from before the first.
 
-- a volume that is no longer the one sent for the ring was chosen by someone, and stays. LMS may
-  still tell an older one for 2.5 s after an order: a choice made within that time is noticed
-  only after it;
+A notch turned after the end of a ring, while the server still tells the level of the ring, counts
+from the volume owed to the music and not from that level: music at 40, a ring at 80, one notch up
+gives 42. It is what the banner shows, what LMS gets, and what the app now keeps for the music. When
+that volume is not known, the notch counts from what LMS tells. Limits:
+
+- a volume that is none of those sent for the ring was chosen by someone, and stays. Any of them
+  counts, not only the last: a notch turned just before the end may never leave, and LMS then stays
+  at an earlier one. Someone who chooses exactly one of them just after the ring is not told from
+  it. LMS may still tell an older volume for 2.5 s after an order: a choice made within that time is
+  noticed only after it;
 - music still playing 5 s after the end of the ring keeps the volume of the ring for good: a
   volume that changes by itself later would surprise more;
-- the volume chosen for the music during a snooze is lost when the ring comes back: the music
-  gets the one from before the alarm;
+- during a snooze a notch still counts from the level of the ring. The volume chosen then is lost
+  when the ring comes back: the music gets the one from before the alarm;
 - a notch taken for the ring of the server just as it ends can still move the music;
 - LMS that rings again while the snooze here still runs leaves the knob to the music, with no
   floor, until the ring starts here: its level is then sent and checked;
@@ -392,7 +403,13 @@ server tells that volume. Two alarms in a row give back the one from before the 
   lost and the connection to the events of LMS stays cut for more than 30 s while the stream goes
   on;
 - the order that gives the music its volume back, still on its way when LMS starts another alarm,
-  can replace the volume of that alarm: nothing is sent for a first ring, thus nothing is checked;
+  can replace the volume of that alarm: nothing is sent for this first ring, thus nothing is
+  checked;
+- the controller tells the alarm of a choice only when the notch counts from a volume owed to the
+  music: after an ordinary notch in the second before an alarm, which can replace its volume too,
+  the level of the ring is neither sent nor checked;
+- the same goes for a notch counted from a volume owed, when the alarm is told of it just after the
+  ring began: a ring looks for a choice only once, when it begins;
 - the volume from before is not known to an app that joined the server, or started, during the
   alarm: the one of the ring stays;
 - a player muted before the alarm reads as 0, and gets 0 back.

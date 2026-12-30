@@ -75,11 +75,13 @@ fn the_audio_thread_takes_commands_while_the_stream_stalls() {
     // A descheduled test thread counts the engine's idle steps too: a stalled pass is
     // measured again, while a command that waits on the stream fails every pass.
     let mut best = u64::MAX;
-    for _ in 0..8 {
+    for left in 1..=8 {
+        // Another gain each time: an equal one is not written again.
+        let gain = Gain { left, right: 1 };
         let handled = out.with(|o| o.volumes.len());
         let before = status.beats.load(Relaxed);
         cmd_tx
-            .send(EngineCommand::Player(PlayerCommand::Volume(Gain::UNITY)))
+            .send(EngineCommand::Player(PlayerCommand::Volume(gain)))
             .unwrap();
         deadline = Instant::now() + Duration::from_secs(10);
         while out.with(|o| o.volumes.len()) <= handled {

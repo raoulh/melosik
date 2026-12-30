@@ -1,16 +1,18 @@
-//! The wide layout: a page with a wide form beside one in its square, what a tap finds in each,
+//! The wide layout: every page fills the window, what a tap finds from one end to the other,
 //! the window that turns from one shape to the other.
 
 use super::date_time::width;
 use super::delete::finger;
 use super::slide::slide_time;
 use super::*;
+use crate::scale::STRIP_HEIGHT;
 use crate::scenes::date_time::by_hand;
 use melosik_core::{RingSound, Ringing};
 use slint::Rgb8Pixel;
 
 mod albums;
-mod playing;
+mod night_volume;
+pub(super) mod playing;
 mod sheet;
 
 /// The third is one of `SIZES`.
@@ -20,7 +22,7 @@ const MENU: (f32, f32) = (60.0, 44.0);
 /// out of its place has hundreds.
 const STRAY: usize = 10;
 
-const PAGES: [Page; 28] = [
+pub(super) const PAGES: [Page; 28] = [
     Page::Clock,
     Page::NowPlaying,
     Page::Queue,
@@ -56,13 +58,16 @@ pub(super) struct Screen {
     pub(super) sink: Rc<Sink>,
     pub(super) model: Rc<RefCell<Model>>,
     size: (u32, u32),
+    /// Units in the height of the window.
+    high: f32,
 }
 
 impl Screen {
     pub(super) fn on(scene: scenes::Scene, size: (u32, u32)) -> Self {
         let ui = offscreen_window().unwrap();
         show_scene(&ui, &scene, size.0, size.1).unwrap();
-        assert!(ui.get_wide(), "{size:?}");
+        let strip = ui.global::<Theme>().get_strip();
+        assert_ne!(ui.get_wide(), strip, "{size:?}");
         // The page of the scene is told as a change once: wired, it would open that page anew
         // and drop the message of a refused key.
         render_capture(&ui, size.0, size.1).unwrap();
@@ -75,6 +80,7 @@ impl Screen {
             sink,
             model,
             size,
+            high: if strip { STRIP_HEIGHT } else { 720.0 },
         };
         screen.rest();
         screen
@@ -85,10 +91,10 @@ impl Screen {
     }
 
     pub(super) fn unit(&self) -> f32 {
-        self.size.1 as f32 / 720.0
+        self.size.1 as f32 / self.high
     }
 
-    /// Width of the window, its height being 720.
+    /// Width of the window, in the same units.
     pub(super) fn width(&self) -> f32 {
         self.size.0 as f32 / self.unit()
     }
@@ -97,7 +103,7 @@ impl Screen {
         (self.width() - 720.0) / 2.0
     }
 
-    /// A tap in the canvas of the wide layout.
+    /// A tap in the canvas of the layout.
     pub(super) fn tap(&self, (x, y): (f32, f32)) {
         tap(&self.ui, x * self.unit(), y * self.unit());
         self.ui.invoke_end_slide();
@@ -251,7 +257,6 @@ fn a_page_slides_by_the_width_of_the_window_at_every_wide_size() {
         Screen::named("clock-day", size).there_and_back(Page::NowPlaying);
         Screen::named("now-playing", size).there_and_back(Page::Settings);
         Screen::named("now-playing", size).there_and_back(Page::Queue);
-        // One of them, then none.
         Screen::named("settings", size).there_and_back(Page::AlarmVolume);
         Screen::named("night-theme", size).there_and_back(Page::NightPreview);
     }
@@ -548,20 +553,15 @@ fn a_track_error_and_a_toast_on_the_wide_now_playing_cover_its_keys_alone() {
 }
 
 #[test]
-fn a_tap_in_the_margins_of_a_square_page_does_nothing() {
-    for size in WIDE {
-        for (name, page) in [
-            ("alarm-volume-own", Page::Alarms),
-            ("alarm-volume-settings", Page::AlarmVolume),
-            ("night-theme", Page::NightTheme),
-        ] {
-            let screen = Screen::named(name, size);
-            let shown = screen.rest();
-            screen.tap_beside();
-            assert_eq!(screen.found(), (page, false, 0), "{name} {size:?}");
-            assert!(screen.rest() == shown, "{name} {size:?}");
-        }
-    }
+fn no_page_stays_in_its_square() {
+    let names = include_str!("../../ui/page.slint").split(',').count();
+    assert_eq!(PAGES.len(), names, "a page is missing from the list");
+    let screen = Screen::named("clock-day", WIDE[0]);
+    let square: Vec<_> = PAGES
+        .into_iter()
+        .filter(|page| !screen.ui.invoke_has_wide(*page))
+        .collect();
+    assert_eq!(square, []);
 }
 
 #[test]
@@ -652,7 +652,7 @@ fn snooze_and_stop_answer_up_to_their_corners_and_nothing_between_them() {
 }
 
 /// The scene with the alarm rung over it, and the frame that follows.
-fn ring_over(screen: &Screen, scene: &mut scenes::Scene) -> Vec<Rgb8Pixel> {
+pub(super) fn ring_over(screen: &Screen, scene: &mut scenes::Scene) -> Vec<Rgb8Pixel> {
     scene.model.apply(&rings(), scene.at);
     present(&screen.ui, &scene.model, &scene.wall, scene.at);
     screen.later(Duration::ZERO)
@@ -738,7 +738,6 @@ fn a_tap_beside_a_dialog_reaches_nothing_and_the_page_stays_in_sight() {
 #[test]
 fn a_full_page_question_takes_the_whole_window() {
     for size in WIDE {
-        // Over a page in its wide form, then over one in its square.
         for name in ["queue-clear", "playlist-replace"] {
             let screen = Screen::named(name, size);
             let open =
@@ -864,16 +863,9 @@ fn below(size: (u32, u32), shot: &[Rgb8Pixel]) -> Vec<Rgb8Pixel> {
 }
 
 #[test]
-fn a_page_in_its_square_answers_where_it_is_drawn() {
+fn the_wide_menu_leads_to_the_wide_clock_and_back() {
     for size in WIDE {
-        let screen = Screen::named("alarm-volume-own", size);
-        let volume = || screen.ui.get_alarm_volume().value;
-        for (key, value) in [((504.0, 386.0), "47%"), ((216.0, 386.0), "45%")] {
-            screen.tap_in_square(key);
-            assert_eq!(volume(), value, "{size:?}");
-        }
         let screen = Screen::named("menu", size);
-        // The menu takes the whole width, and so does the Clock its first tile leads to.
         screen.tap((184.0, 242.0));
         assert_eq!(screen.found(), (Page::Clock, false, 0), "{size:?}");
         screen.tap(MENU);
@@ -903,7 +895,9 @@ fn the_window_changes_shape_and_back() {
         ((720, 720), Layout::Square),
         ((1280, 720), Layout::Wide),
         ((1280, 400), Layout::CenteredSquare),
+        ((1280, 400), Layout::Strip),
         ((800, 480), Layout::Wide),
+        ((1280, 400), Layout::Strip),
         ((1280, 800), Layout::Wide),
         ((720, 720), Layout::Square),
     ];
@@ -930,6 +924,12 @@ fn the_window_changes_shape_and_back() {
         "settings-network",
         "brightness",
         "night-page",
+        "night-theme",
+        "night-preview-amber",
+        "night-preview-red",
+        "alarm-volume-own",
+        "alarm-volume-settings",
+        "alarm-volume-unreachable",
         "set-clock",
         "time-zone",
         "about",
@@ -978,8 +978,12 @@ fn the_window_changes_shape_and_back() {
                 height_px: h,
                 diagonal_mm: None,
             };
-            let (chosen, _) = set_screen(&turned, screen, None);
-            assert_eq!(chosen, layout, "{name} {w}x{h}");
+            if layout == Layout::Strip {
+                assert!(set_strip(&turned, screen), "{name} {w}x{h}");
+            } else {
+                let (chosen, _) = set_screen(&turned, screen, None);
+                assert_eq!(chosen, layout, "{name} {w}x{h}");
+            }
             assert_eq!(turned.get_wide(), layout == Layout::Wide);
             // The lines of the field are cut to its width by the loop of the app.
             if let Some(keyboard) = &scene.keyboard {
@@ -989,9 +993,11 @@ fn the_window_changes_shape_and_back() {
             }
             plain(&turned, (w, h))
         });
-        for (((w, h), _), shown) in shapes.into_iter().zip(shown) {
+        for (((w, h), layout), shown) in shapes.into_iter().zip(shown) {
             let ui = offscreen_window().unwrap();
-            show_scene(&ui, &scene_named(name), w, h).unwrap();
+            let mut scene = scene_named(name);
+            scene.strip = layout == Layout::Strip;
+            show_scene(&ui, &scene, w, h).unwrap();
             let fresh = plain(&ui, (w, h));
             let off: Vec<_> = (0..fresh.len()).filter(|&i| fresh[i] != shown[i]).collect();
             let lines = (

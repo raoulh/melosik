@@ -16,6 +16,8 @@ use crate::slimbrowse::{ModelError, cover_ref};
 pub const STATUS_TAGS: &str = "tags:aAlKcdju";
 
 pub(crate) const SNOOZE_FIELD: &str = "alarm_snooze_seconds";
+/// The `alarm_state` of an alarm that rings, told only with `alarmData:1`.
+const RINGING: &str = "active";
 
 fn seconds(v: Option<&Value>) -> Option<Duration> {
     v.and_then(as_f64)
@@ -79,7 +81,16 @@ pub fn now_playing_from_status(result: &Value) -> Result<NowPlaying, ModelError>
             .unwrap_or(false),
         power: result.get("power").and_then(as_bool),
         mode,
+        waiting: result
+            .get("waitingToPlay")
+            .and_then(as_bool)
+            .unwrap_or(false),
+        rings: result.get("alarm_state").and_then(Value::as_str) == Some(RINGING),
         volume,
+        muted: result
+            .get("mixer volume")
+            .and_then(as_f64)
+            .is_some_and(|v| v < 0.0),
         elapsed: seconds(result.get("time")).unwrap_or_default(),
         index,
         tracks: field_u32(result, "playlist_tracks").unwrap_or(0),
@@ -113,7 +124,7 @@ fn volume(result: &Value) -> Option<u8> {
 /// duration out of [`SNOOZE_RANGE`] is left out.
 pub fn server_alarm_from_status(result: &Value) -> ServerAlarm {
     let state = match result.get("alarm_state").and_then(Value::as_str) {
-        Some("active") => Some(ServerAlarmState::Ringing),
+        Some(RINGING) => Some(ServerAlarmState::Ringing),
         Some("snooze") => Some(ServerAlarmState::Snoozed),
         // `none` only means nothing within 24 hours.
         Some("set" | "none") => Some(ServerAlarmState::Idle),
@@ -285,6 +296,23 @@ mod tests {
         assert_eq!(power(json!({ "mode": "stop", "power": 0 })), Some(false));
         assert_eq!(power(json!({ "mode": "stop", "power": "1" })), Some(true));
         assert_eq!(power(json!({ "mode": "stop" })), None);
+    }
+
+    #[test]
+    fn a_track_that_loads_and_an_alarm_that_rings_are_told() {
+        let told = |status: Value| {
+            let np = now_playing_from_status(&status).unwrap();
+            (np.waiting, np.rings)
+        };
+        assert_eq!(told(json!({ "mode": "play" })), (false, false));
+        let loads = json!({ "mode": "play", "waitingToPlay": 1, "alarm_state": "none" });
+        assert_eq!(told(loads), (true, false));
+        let rings = json!({ "mode": "play", "waitingToPlay": 0, "alarm_state": "active" });
+        assert_eq!(told(rings), (false, true));
+        for quiet in ["none", "set", "snooze"] {
+            let status = json!({ "mode": "stop", "alarm_state": quiet });
+            assert_eq!(told(status), (false, false), "{quiet}");
+        }
     }
 
     #[test]
@@ -478,6 +506,7 @@ mod tests {
         .unwrap();
         assert_eq!(np.mode, PlayMode::Pause);
         assert_eq!(np.volume, Some(0), "muted");
+        assert!(np.muted);
         assert_eq!(np.playlist_timestamp, None);
         assert_eq!(np.elapsed, Duration::from_millis(12500));
         let t = np.track.unwrap();

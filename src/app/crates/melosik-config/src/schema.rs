@@ -23,7 +23,7 @@ pub(crate) struct RawConfig {
     pub display: Option<RawDisplay>,
     pub backlight: Option<Backlight>,
     pub light_sensor: Option<LightSensor>,
-    pub battery: Option<Battery>,
+    pub battery: Option<RawBattery>,
     pub rtc: Option<Rtc>,
     #[serde(default)]
     pub network: Network,
@@ -78,6 +78,8 @@ pub struct Audio {
     pub close_idle_s: Option<u32>,
     pub resample: Resample,
     pub file_stamps: Option<PathBuf>,
+    pub output_delay_ms: u32,
+    pub status_port: Option<PathBuf>,
 }
 
 impl Default for Audio {
@@ -94,6 +96,8 @@ impl Default for Audio {
             close_idle_s: None,
             resample: Resample::Auto,
             file_stamps: None,
+            output_delay_ms: 0,
+            status_port: None,
         }
     }
 }
@@ -289,24 +293,49 @@ fn default_poll_ms() -> u32 {
     1000
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// How the voltage of the pack is read as a charge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatteryScale {
+    Line {
+        empty_mv: u32,
+        full_mv: u32,
+    },
+    /// The voltages at 0, 10, … 100 %, strictly rising.
+    Curve([u32; 11]),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Battery {
+    pub hwmon_name: String,
+    pub voltage: String,
+    pub current: Option<String>,
+    pub current_sign: CurrentSign,
+    pub scale: BatteryScale,
+    pub poll_s: u32,
+    pub low_percent: u8,
+    pub low_light_percent: u8,
+    /// Off, the indicator still shows but the user is not offered its level.
+    pub in_settings: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RawBattery {
     pub hwmon_name: String,
     #[serde(default = "default_voltage")]
     pub voltage: String,
     pub current: Option<String>,
     #[serde(default)]
     pub current_sign: CurrentSign,
-    pub empty_mv: u32,
-    pub full_mv: u32,
+    pub empty_mv: Option<u32>,
+    pub full_mv: Option<u32>,
+    pub curve_mv: Option<Vec<u32>>,
     #[serde(default = "default_poll_s")]
     pub poll_s: u32,
     #[serde(default = "default_low_percent")]
     pub low_percent: u8,
     #[serde(default = "default_low_light_percent")]
     pub low_light_percent: u8,
-    /// Off, the indicator still shows but the user is not offered its level.
     #[serde(default = "default_true")]
     pub in_settings: bool,
 }
@@ -410,6 +439,7 @@ pub(crate) struct RawPaths {
     #[serde(default = "default_cover_cache_mb")]
     pub cover_cache_mb: u32,
     pub data_unavailable: Option<PathBuf>,
+    pub data_repaired: Option<PathBuf>,
 }
 
 impl Default for RawPaths {
@@ -419,6 +449,7 @@ impl Default for RawPaths {
             cache_dir: None,
             cover_cache_mb: default_cover_cache_mb(),
             data_unavailable: None,
+            data_repaired: None,
         }
     }
 }

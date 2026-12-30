@@ -1,3 +1,4 @@
+import { Form } from "form.slint";
 import { Theme } from "theme.slint";
 import { Banner, Tap } from "components.slint";
 
@@ -13,7 +14,7 @@ export component TrackErrorBanner inherits Tap {
     // In the time column of the wide Clock: the place of "No network", which it covers whole.
     in property <bool> column;
     x: Theme.gap;
-    y: root.column ? Theme.ck-wide-note-top - (self.height - Theme.bt-page-h) / 2 : Theme.ovl-y;
+    y: root.column ? Theme.ck-wide-note-top - (self.height - Theme.bt-page-h) / 2 : Form.ovl-y;
     height: root.column ? Theme.touch : Theme.err-h;
     // The banner lights itself.
     press-fill: transparent;
@@ -26,6 +27,8 @@ export component TrackErrorBanner inherits Tap {
         text-h: root.column ? Theme.bt-page-text-h : Theme.err-text-h;
         title: root.data.title;
         subtitle: root.data.sub;
+        // Beside the keys of the narrowest strip the French title takes two lines.
+        wrap: Theme.strip;
         keyed: true;
         lit: root.lit;
     }

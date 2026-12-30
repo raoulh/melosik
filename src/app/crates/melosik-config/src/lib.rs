@@ -13,12 +13,12 @@ pub use cli::{Action, Cli, Overrides, USAGE, parse_args};
 pub use error::ConfigError;
 pub use inputs::{ButtonInput, DeviceRef, Inputs, KnobInput, LineRef};
 pub use schema::{
-    Alarm, Audio, Backend, Backlight, Battery, CurrentSign, Equalizer, Filter, FilterKind, Level,
-    LightSensor, Limiter, Log, LogFormat, Network, Night, Player, Resample, Rtc, Server, System,
-    TimeOfDay, Ui,
+    Alarm, Audio, Backend, Backlight, Battery, BatteryScale, CurrentSign, Equalizer, Filter,
+    FilterKind, Level, LightSensor, Limiter, Log, LogFormat, Network, Night, Player, Resample, Rtc,
+    Server, System, TimeOfDay, Ui,
 };
 
-use schema::{RawConfig, RawDisplay, RawPaths};
+use schema::{RawBattery, RawConfig, RawDisplay, RawPaths};
 
 /// Printed by `--print-default-config`, and the config used when no file is found.
 pub const DEFAULT_CONFIG: &str = r#"version = 1
@@ -120,6 +120,8 @@ pub struct Paths {
     pub cover_cache_mb: u32,
     /// Exists when `data_dir` is a stand-in whose content is lost at the next restart.
     pub data_unavailable: Option<PathBuf>,
+    /// Exists when files of `data_dir` may have been lost by a repair before this start.
+    pub data_repaired: Option<PathBuf>,
 }
 
 /// The loaded config. A hardware section that is `None` disables its feature.
@@ -289,6 +291,11 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
     if let Some(p) = &raw.audio.file_stamps {
         must_be_absolute(p).map_err(|e| err("audio.file_stamps", e))?;
     }
+    in_range(raw.audio.output_delay_ms, 0, MAX_OUTPUT_DELAY_MS)
+        .map_err(|e| err("audio.output_delay_ms", e))?;
+    if let Some(port) = &raw.audio.status_port {
+        must_be_absolute(port).map_err(|e| err("audio.status_port", e))?;
+    }
     in_range(u32::from(raw.alarm.volume), 0, 100).map_err(|e| err("alarm.volume", e))?;
     at_least(raw.alarm.snooze_min, 1).map_err(|e| err("alarm.snooze_min", e))?;
     at_least(raw.alarm.ring_max_min, 1).map_err(|e| err("alarm.ring_max_min", e))?;
@@ -332,21 +339,7 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
             in_range(l.release_ms, 1, 10_000).map_err(|e| err("eq.limiter.release_ms", e))?;
         }
     }
-    if let Some(b) = &raw.battery {
-        if b.hwmon_name.is_empty() {
-            return Err(err("battery.hwmon_name", "must not be empty".into()));
-        }
-        if b.empty_mv >= b.full_mv {
-            return Err(err(
-                "battery.full_mv",
-                format!("{} must be above empty_mv ({})", b.full_mv, b.empty_mv),
-            ));
-        }
-        at_least(b.poll_s, 1).map_err(|e| err("battery.poll_s", e))?;
-        in_range(b.low_percent.into(), 1, 50).map_err(|e| err("battery.low_percent", e))?;
-        in_range(b.low_light_percent.into(), 5, 100)
-            .map_err(|e| err("battery.low_light_percent", e))?;
-    }
+    let battery = raw.battery.map(|b| battery(b, &err)).transpose()?;
     if let Some(r) = &raw.rtc {
         must_be_absolute(&r.device).map_err(|e| err("rtc.device", e))?;
     }
@@ -407,7 +400,7 @@ fn resolve(raw: RawConfig, file: Option<PathBuf>, env: &Env) -> Result<Config, C
         display,
         backlight: raw.backlight,
         light_sensor: raw.light_sensor,
-        battery: raw.battery,
+        battery,
         rtc: raw.rtc,
         network: raw.network,
         inputs,
@@ -438,6 +431,75 @@ fn night(n: &Night, err: &impl Fn(&str, String) -> ConfigError) -> Result<(), Co
     in_range(n.hold_s, 1, 3600).map_err(|e| err("night.hold_s", e))?;
     in_range(n.idle_s, 5, 3600).map_err(|e| err("night.idle_s", e))?;
     in_range(u32::from(n.max_percent), 1, 100).map_err(|e| err("night.max_percent", e))
+}
+
+fn battery(
+    b: RawBattery,
+    err: &impl Fn(&str, String) -> ConfigError,
+) -> Result<Battery, ConfigError> {
+    if b.hwmon_name.is_empty() {
+        return Err(err("battery.hwmon_name", "must not be empty".into()));
+    }
+    let scale = battery_scale(&b, err)?;
+    at_least(b.poll_s, 1).map_err(|e| err("battery.poll_s", e))?;
+    in_range(b.low_percent.into(), 1, 50).map_err(|e| err("battery.low_percent", e))?;
+    in_range(b.low_light_percent.into(), 5, 100)
+        .map_err(|e| err("battery.low_light_percent", e))?;
+    Ok(Battery {
+        hwmon_name: b.hwmon_name,
+        voltage: b.voltage,
+        current: b.current,
+        current_sign: b.current_sign,
+        scale,
+        poll_s: b.poll_s,
+        low_percent: b.low_percent,
+        low_light_percent: b.low_light_percent,
+        in_settings: b.in_settings,
+    })
+}
+
+fn battery_scale(
+    b: &RawBattery,
+    err: &impl Fn(&str, String) -> ConfigError,
+) -> Result<BatteryScale, ConfigError> {
+    let Some(curve) = &b.curve_mv else {
+        return match (b.empty_mv, b.full_mv) {
+            (Some(empty_mv), Some(full_mv)) if empty_mv < full_mv => {
+                Ok(BatteryScale::Line { empty_mv, full_mv })
+            }
+            (Some(empty_mv), Some(full_mv)) => Err(err(
+                "battery.full_mv",
+                format!("{full_mv} must be above empty_mv ({empty_mv})"),
+            )),
+            (Some(_), None) => Err(err("battery.full_mv", "is needed with empty_mv".into())),
+            (None, Some(_)) => Err(err("battery.empty_mv", "is needed with full_mv".into())),
+            (None, None) => Err(err(
+                "battery.curve_mv",
+                "is needed, or empty_mv and full_mv in its place".into(),
+            )),
+        };
+    };
+    for (key, set) in [
+        ("battery.empty_mv", b.empty_mv),
+        ("battery.full_mv", b.full_mv),
+    ] {
+        if set.is_some() {
+            return Err(err(key, "cannot be given with curve_mv".into()));
+        }
+    }
+    let curve = <[u32; 11]>::try_from(curve.as_slice()).map_err(|_| {
+        err(
+            "battery.curve_mv",
+            format!("{} voltages, it takes 11: at 0, 10, … 100 %", curve.len()),
+        )
+    })?;
+    if let Some(pair) = curve.windows(2).find(|pair| pair[0] >= pair[1]) {
+        return Err(err(
+            "battery.curve_mv",
+            format!("{} must be above {}, the one before it", pair[1], pair[0]),
+        ));
+    }
+    Ok(BatteryScale::Curve(curve))
 }
 
 fn display(
@@ -502,6 +564,11 @@ fn paths(
             .map(|p| must_be_absolute(&p).map(|()| p))
             .transpose()
             .map_err(|e| err("paths.data_unavailable", e))?,
+        data_repaired: p
+            .data_repaired
+            .map(|p| must_be_absolute(&p).map(|()| p))
+            .transpose()
+            .map_err(|e| err("paths.data_repaired", e))?,
     })
 }
 
@@ -600,6 +667,8 @@ fn in_range(v: u32, min: u32, max: u32) -> Result<(), String> {
 /// A smaller stream buffer underruns: a full ring must outlast the stream's 100 ms
 /// recheck, and 8 KiB of FLAC hold only about 80 ms. 64 KiB hold over 200 ms at 24/96.
 pub const MIN_STREAM_BUFFER_KB: u32 = 64;
+/// More is a unit mistaken, and would start every stream of a sync group far too early.
+pub const MAX_OUTPUT_DELAY_MS: u32 = 500;
 /// The beats tick once a second: below three missed beats, a busy second would stop the app.
 pub const MIN_WATCHDOG_S: u32 = 3;
 

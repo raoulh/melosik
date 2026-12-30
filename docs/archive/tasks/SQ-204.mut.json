@@ -1,0 +1,56 @@
+{
+  "task": "SQ-204",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "column-by-row-swapped",
+      "file": "src/app/crates/melosik-ui/src/columns.rs",
+      "old": "        side: if into.is_multiple_of(PER_LINE) {",
+      "new": "        side: if !into.is_multiple_of(PER_LINE) {",
+      "why": "The first row would stand at the right and the second at the left: the reading order is lost.",
+      "expect": [
+        "rows_are_read_from_left_to_right_then_down"
+      ]
+    },
+    {
+      "id": "title-in-one-column",
+      "file": "src/app/crates/melosik-ui/src/columns.rs",
+      "old": "                side: Side::Whole,\n            };",
+      "new": "                side: Side::Left,\n            };",
+      "why": "The title of a section would take one column only.",
+      "expect": [
+        "a_title_takes_the_width_and_the_next_row_starts_at_the_left"
+      ]
+    },
+    {
+      "id": "scroll-loses-part-of-row",
+      "file": "src/app/crates/melosik-ui/ui/columns.slint",
+      "old": "        if was == per || was == 0 {\n            return passed;\n        }\n        // A list placed on a line may read just under it.\n        return floor(floor(passed + 0.01) * was / per);",
+      "new": "        return was == per || was == 0 ? passed : floor(floor(passed + 0.01) * was / per);",
+      "why": "The choice between a float and an int drops the part of a row already scrolled: a window that changes size moves its list.",
+      "expect": [
+        "the_window_turned_to_another_size_keeps_the_rows_in_place"
+      ]
+    },
+    {
+      "id": "end-under-low-battery",
+      "file": "src/app/crates/melosik-ui/ui/browse.slint",
+      "old": "        + (Theme.strip && root.low ? Theme.cols-strip-low : 0);",
+      "new": "        ;",
+      "why": "The last rows of a list would stay under the banner of the low battery.",
+      "expect": [
+        "the_end_of_a_list_rises_above_the_banner_of_a_low_battery"
+      ]
+    },
+    {
+      "id": "list-beside-lags-its-page",
+      "file": "src/app/crates/melosik-ui/src/queue_screen.rs",
+      "old": "        // Rows removed or moved on the Queue page gave the track another place.\n        self.lead(ui);\n",
+      "new": "        // Rows removed or moved on the Queue page gave the track another place.\n",
+      "why": "Rows removed or moved on the Queue page would leave the list beside the track where the track was.",
+      "expect": [
+        "the_list_beside_the_track_follows_a_queue_changed_from_its_page"
+      ]
+    }
+  ]
+}

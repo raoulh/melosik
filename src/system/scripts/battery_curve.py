@@ -52,13 +52,17 @@ def discharge(readings, settle_s, empty_mv):
     if loaded_at is None:
         raise Bad("the pack never discharges in this record")
     kept = []
+    before = None
     for (n, seconds, _, ma), mv, smooth_ma in zip(readings, mvs, mas):
-        if seconds < loaded_at + settle_s:
+        if before is None and smooth_ma >= DISCHARGING_MA:
             continue
         if smooth_ma >= DISCHARGING_MA:
-            raise Bad(f"line {n}: no longer discharging; end the record before it")
-        if kept and not 0 < seconds - kept[-1][1] <= MAX_GAP_S:
-            raise Bad(f"line {n}: {seconds - kept[-1][1]} s after the line before it")
+            raise Bad(f"line {n}: no longer discharging; keep one discharge only")
+        if before is not None and not 0 < seconds - before <= MAX_GAP_S:
+            raise Bad(f"line {n}: {seconds - before} s after the line before it")
+        before = seconds
+        if seconds < loaded_at + settle_s:
+            continue
         kept.append((n, seconds, mv, ma))
         if mv <= empty_mv:
             break
@@ -104,6 +108,9 @@ def main(argv):
         return 1
     print(f"lines {kept[0][0]} to {kept[-1][0]}, {(kept[-1][1] - kept[0][1]) / 3600:.1f} h, "
           f"{total:.0f} mAh", file=sys.stderr)
+    if readings[0][3] < DISCHARGING_MA:
+        print("already discharges at the first line: right only if the pack was full there",
+              file=sys.stderr)
     if kept[-1][2] > args.empty:
         print(f"ends at {kept[-1][2]:.0f} mV, above {args.empty}: right only if the module "
               "cut there", file=sys.stderr)

@@ -69,11 +69,11 @@ def edited(lines, at, line):
 def main():
     failed = []
 
-    def gives(name, lines, expected, *options, within=5, says=""):
+    def gives(name, lines, expected, *options, within=5, says="", never="\0"):
         code, out, err = run(lines, *options)
         steps = [int(v) for v in out.partition("[")[2].partition("]")[0].split(",") if v.strip()]
         near = len(steps) == 11 and all(abs(a - b) <= within for a, b in zip(steps, expected))
-        if code or not near or says not in err:
+        if code or not near or says not in err or never in err:
             failed.append(f"{name}: {code} {out}{err}")
 
     def refused(name, lines, says):
@@ -85,7 +85,8 @@ def main():
     gives("even load", plain, PACK, says="mAh")
     # Half the time at three times the current: a curve over the time would be far off.
     gives("bright then dim", record(lambda hours: -600 if hours < 2 else -200), PACK)
-    gives("starts on mains", record(head=[(12512, -9)] * 20), PACK)
+    gives("starts on mains", record(head=[(12512, -9)] * 20), PACK, never="already discharges")
+    gives("starts in discharge", plain, PACK, says="already discharges")
     gives("starts charging", record(head=[(12400, 1600)] * 20), PACK)
     # The charge of the peaks is counted, their voltage is not.
     gives("amplifier peaks", peaks(plain), PACK, within=60)
@@ -108,6 +109,12 @@ def main():
     refused("clock set back", edited(plain, middle, f"{int(t) - 3600} {mv} {ma} {light}"),
             f"line {middle + 1}: -")
     refused("hole", plain[:middle] + plain[middle + 20:], "s after the line before it")
+    late = [" ".join([str(int(line.split()[0]) + 7200), *line.split()[1:]]) for line in plain[10:]]
+    refused("clock set forward while it settles", plain[:10] + late,
+            "line 11: 7230 s after the line before it")
+    back = [f"{line.split()[0]} 12400 1600 255" for line in plain[10:20]]
+    refused("charger plugged while it settles", plain[:10] + back + plain[20:],
+            "line 11: no longer discharging")
     plugged = [f"{int(t) + 30 * i} 11900 1600 255" for i in range(40)]
     refused("charger plugged", plain[:middle] + plugged, "no longer discharging")
     refused("uneven load", record(lambda hours: -250)[:middle] + [

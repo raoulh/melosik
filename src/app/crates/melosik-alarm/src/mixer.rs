@@ -78,11 +78,14 @@ impl Mixer {
         });
     }
 
-    /// Another ring begins: what the one before it asked for is not its own.
-    pub(crate) fn begin(&mut self) {
+    /// Another ring begins: what the one before it asked for is not its own. Whether a volume
+    /// just chosen for the music may still replace the one that the server sets for this ring.
+    pub(crate) fn begin(&mut self, now: Duration) -> bool {
         if let Some(sent) = self.sent.as_mut() {
             sent.owed = None;
         }
+        self.chosen
+            .is_some_and(|at| now.saturating_sub(at) < SETTLED)
     }
 
     /// Whether the ring has to send its `level` again. An order may be lost, or be followed by an

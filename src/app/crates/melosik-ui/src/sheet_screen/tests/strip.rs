@@ -219,3 +219,112 @@ fn a_window_that_becomes_a_strip_and_back_keeps_the_first_rows() {
         assert_eq!(square(&mut queue), "Track 8", "{size:?}");
     }
 }
+
+/// From where to where, on the canvas.
+type Gesture = [(f32, f32); 2];
+
+/// When the finger lands: while the sheet comes up, once it is up, while it goes down.
+#[derive(Debug, Clone, Copy)]
+enum Sheet {
+    Rises,
+    Stands,
+    Falls,
+}
+
+impl Queue {
+    fn picture(&self) -> Vec<slint::Rgb8Pixel> {
+        let (w, h) = self.size;
+        render_capture(&self.rig.ui, w, h).unwrap().pixels
+    }
+
+    fn makes(&self, gesture: Gesture) {
+        finger(&self.rig.ui, 16, &gesture.map(|at| self.at(at)));
+    }
+
+    /// Partway: the first reading of the rise starts it.
+    fn partway(&self) {
+        let ui = &self.rig.ui;
+        ui.get_sheet_rise();
+        self.rig.wait(Duration::from_millis(60));
+        let rise = ui.get_sheet_rise();
+        assert!(rise > 0.0 && rise < 1.0, "{rise}");
+    }
+
+    /// What the page did of a gesture made under a sheet, which is gone at the end.
+    fn moved_under(&self, open: fn(&AppWindow), when: Sheet, gesture: Gesture) -> bool {
+        let ui = &self.rig.ui;
+        let before = self.picture();
+        open(ui);
+        let sent = self.rig.sent();
+        match when {
+            Sheet::Rises => self.partway(),
+            Sheet::Stands => self.rig.up(),
+            Sheet::Falls => {
+                self.rig.up();
+                ui.invoke_sheet_close();
+                self.partway();
+            }
+        }
+        self.makes(gesture);
+        if ui.get_sheet_open() {
+            ui.invoke_sheet_close();
+        }
+        self.rig.gone();
+        self.rig.sent() != sent || self.picture() != before
+    }
+
+    fn moved_alone(&self, gesture: Gesture) -> bool {
+        let (sent, before) = (self.rig.sent(), self.picture());
+        self.makes(gesture);
+        self.rig.wait(Duration::from_secs(2));
+        self.rig.sent() != sent || self.picture() != before
+    }
+}
+
+#[test]
+fn nothing_answers_under_the_sheet_of_a_track_of_a_strip() {
+    let below = |queue: &Queue, open: fn(&AppWindow), gestures: &[Gesture]| {
+        for gesture in gestures {
+            for when in [Sheet::Rises, Sheet::Stands, Sheet::Falls] {
+                let answered = queue.moved_under(open, when, *gesture);
+                assert!(!answered, "{:?} {when:?} {gesture:?}", queue.size);
+            }
+        }
+    };
+    let tap = |x: f32, y: f32| [(x, y); 2];
+    for size in STRIP_SIZES {
+        let page = || Queue::of(20, size);
+        let right = page().edge(1);
+        // On the veil beside the sheet: a row, a menu key, the header, a scroll and a swipe.
+        let gestures = [
+            tap(60.0, middle(1)),
+            tap(right - 48.0, middle(1)),
+            tap(60.0, 44.0),
+            [(60.0, 500.0), (60.0, 200.0)],
+            [(right - 200.0, middle(1)), (right - 400.0, middle(1))],
+        ];
+        below(&page(), |ui| ui.invoke_queue_item_menu(3), &gestures);
+        for gesture in gestures {
+            assert!(page().moved_alone(gesture), "{size:?} {gesture:?}");
+        }
+
+        let beside = || {
+            let queue = page();
+            queue.rig.playing(Some(7));
+            queue.draw();
+            assert!(queue.rig.ui.get_queue_beside(), "{size:?}");
+            queue
+        };
+        // A row beside the track, its list scrolled, and the page turned from the cover.
+        let gestures = [
+            tap(right - 60.0, middle(1)),
+            tap(60.0, 44.0),
+            [(1436.0, 500.0), (1436.0, 200.0)],
+            [(200.0, 300.0), (700.0, 300.0)],
+        ];
+        below(&beside(), |ui| ui.invoke_now_menu(), &gestures);
+        for gesture in gestures {
+            assert!(beside().moved_alone(gesture), "{size:?} {gesture:?}");
+        }
+    }
+}

@@ -177,6 +177,44 @@ fn the_end_of_a_list_rises_above_the_banner_of_a_low_battery() {
     }
 }
 
+/// A tap every third of a row, down both columns: the last row is found whole, above the
+/// banner as without it.
+#[test]
+fn the_last_row_of_every_list_scrolls_clear_of_the_banner_of_a_low_battery() {
+    for size in STRIP_SIZES {
+        let columns = [canvas(size) / 4.0, canvas(size) * 0.75];
+        for (name, _) in LISTS {
+            let ends = [None, Some(LOW)].map(|battery| {
+                let mut scene = scene_named(name);
+                scene.strip = true;
+                let at = Duration::from_secs(1);
+                scene.model.apply(&UiUpdate::Battery(battery), at);
+                let screen = Screen::on(scene, size);
+                let low = battery.is_some();
+                assert_eq!(screen.ui.get_battery_banner().open, low, "{name}");
+                let hits = hits(&screen);
+                let x = columns[0];
+                for _ in 0..8 {
+                    drag(&screen, &[(x, 480.0), (x, 120.0), (x, 120.0)]);
+                }
+                for x in columns {
+                    let mut y = if low { 502.0 } else { 590.0 };
+                    while y > TOP + 10.0 {
+                        screen.tap((x, y));
+                        y -= PITCH / 3.0;
+                    }
+                }
+                let hits = hits.take();
+                let last = *hits.iter().max().expect(name);
+                let times = hits.iter().filter(|row| **row == last).count();
+                assert!(times >= 3, "{name} {size:?} low {low}: {last} cut");
+                last
+            });
+            assert_eq!(ends[0], ends[1], "{name} {size:?}");
+        }
+    }
+}
+
 #[test]
 fn the_search_of_the_library_opens_from_the_header_of_a_list() {
     for size in STRIP_SIZES {

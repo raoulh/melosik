@@ -455,6 +455,53 @@ fn the_field_stays_above_results_that_scroll_and_keep_their_place() {
 }
 
 #[test]
+fn the_results_of_a_strip_keep_their_place_under_the_keyboard() {
+    for size in crate::scenes::strip::STRIP_SIZES {
+        let rig = Rig::new();
+        let model = Rc::new(RefCell::new(Model::new(Lang::En, "")));
+        crate::wire_commands(&rig.ui, model, rig.sink.clone(), || Duration::ZERO);
+        let info = crate::ScreenInfo {
+            width_px: size.0,
+            height_px: size.1,
+            diagonal_mm: None,
+        };
+        assert!(crate::set_strip(&rig.ui, info));
+        rig.home();
+        rig.ui.invoke_browse_open_home(RADIOS_ROW);
+        rig.settle(3, &|_| with_input(0));
+        rig.ui.invoke_browse_open(1);
+        rig.ui.invoke_browse_field();
+        rig.ui.invoke_end_slide();
+        rig.ui.invoke_search_sent("jazz".into());
+        rig.ui.invoke_end_slide();
+        rig.settle(3, &|start| numbered(start, 30));
+        let screen = Sized { rig, size };
+        let ui = &screen.rig.ui;
+        let unit = size.1 as f32 / 594.0;
+        let finger = |path: &[(f32, f32)]| {
+            let path: Vec<_> = path.iter().map(|(x, y)| (x * unit, y * unit)).collect();
+            crate::tests::delete::finger(ui, 100, &path);
+            crate::render::advance_clock(SECOND * 2);
+        };
+        let top = screen.draw();
+        for column in [300.0, 594.0 * size.0 as f32 / size.1 as f32 - 300.0] {
+            // Not on the edge of a row: it is its place that comes back, not its number.
+            finger(&[(column, 500.0), (column, 337.0), (column, 337.0)]);
+            let left = screen.draw();
+            assert!(left.pixels != top.pixels, "{size:?}: not scrolled");
+            finger(&[(400.0, 44.0)]);
+            assert_eq!(ui.get_page(), Page::Search, "{size:?}");
+            ui.invoke_end_slide();
+            ui.invoke_keyboard_typed(0);
+            assert!(screen.draw().pixels != left.pixels, "{size:?}");
+            ui.invoke_back();
+            ui.invoke_end_slide();
+            assert!(screen.draw().pixels == left.pixels, "{size:?}: moved");
+        }
+    }
+}
+
+#[test]
 fn another_list_shown_while_one_is_slow_waits_from_its_own_start() {
     let rig = Rig::new();
     rig.home();

@@ -16,6 +16,7 @@ mod lists;
 mod playing;
 mod ringing;
 mod sheet;
+mod together;
 
 const MENU: (f32, f32) = (60.0, 44.0);
 /// The smallest side of a touch key.

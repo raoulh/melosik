@@ -10,6 +10,7 @@ use crate::view::WallClock;
 use crate::written::date;
 use melosik_core::{DateFormat, ServerCommand};
 
+mod albums;
 mod editor;
 mod keyboard;
 mod lists;

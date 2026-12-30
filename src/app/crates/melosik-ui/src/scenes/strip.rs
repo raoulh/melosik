@@ -11,7 +11,7 @@ use melosik_core::{Language, SettingsView, UiUpdate};
 /// The mockup's own, then the narrowest and the longest a strip can be.
 pub(crate) const STRIP_SIZES: [(u32, u32); 3] = [(1280, 400), (1120, 400), (1440, 400)];
 
-const SHOWN: [(&str, &str); 356] = [
+const SHOWN: [(&str, &str); 402] = [
     ("strip-clock", "clock-day"),
     ("strip-clock-fr", "clock-fr"),
     ("strip-clock-12h", "clock-12h"),
@@ -419,6 +419,61 @@ const SHOWN: [(&str, &str); 356] = [
     ("strip-queue-many-end", "queue-network-down-end"),
     ("strip-alarms-many", "alarms"),
     ("strip-alarms-many-low", "battery-alarms-low"),
+    ("strip-browse-albums-grid", "browse-albums-grid"),
+    ("strip-browse-albums-grid-fr", "browse-albums-grid-fr"),
+    ("strip-browse-grid-long", "browse-grid-long"),
+    (
+        "strip-browse-albums-grid-down-end",
+        "browse-albums-grid-down-end",
+    ),
+    (
+        "strip-browse-albums-grid-down-end-fr",
+        "browse-albums-grid-down-end-fr",
+    ),
+    ("strip-browse-loading-fr", "browse-loading-fr"),
+    ("strip-browse-network-down", "browse-network-down"),
+    ("strip-battery-grid-low", "battery-list-low"),
+    ("strip-pressed-grid-cell", "pressed-grid-cell"),
+    ("strip-opened-album", "opened-album"),
+    ("strip-opened-album-fr", "opened-album-fr"),
+    ("strip-opened-album-menus", "opened-album"),
+    ("strip-opened-bare-album", "opened-bare-album"),
+    ("strip-opened-bare-album-fr", "opened-bare-album-fr"),
+    ("strip-opened-playlist", "opened-playlist"),
+    ("strip-opened-playlist-fr", "opened-playlist-fr"),
+    ("strip-opened-playlist-grid", "opened-playlist-grid"),
+    ("strip-opened-playlist-grid-fr", "opened-playlist-grid-fr"),
+    ("strip-opened-folder", "opened-folder"),
+    ("strip-opened-folder-fr", "opened-folder-fr"),
+    ("strip-opened-folders", "opened-folders"),
+    ("strip-opened-folders-fr", "opened-folders-fr"),
+    ("strip-opened-long", "opened-long"),
+    ("strip-opened-long-fr", "opened-long-fr"),
+    ("strip-opened-long-scrolled", "opened-long-scrolled"),
+    ("strip-opened-scrolled", "opened-scrolled"),
+    ("strip-opened-counted-fr", "opened-counted-fr"),
+    ("strip-opened-loading", "opened-loading"),
+    ("strip-opened-loading-fr", "opened-loading-fr"),
+    ("strip-opened-slow", "opened-slow"),
+    ("strip-opened-slow-fr", "opened-slow-fr"),
+    ("strip-opened-waiting", "opened-waiting"),
+    ("strip-opened-waiting-fr", "opened-waiting-fr"),
+    ("strip-opened-empty", "opened-empty"),
+    ("strip-opened-empty-fr", "opened-empty-fr"),
+    ("strip-opened-error", "opened-error"),
+    ("strip-opened-error-fr", "opened-error-fr"),
+    ("strip-opened-network-down", "opened-network-down"),
+    ("strip-opened-network-down-fr", "opened-network-down-fr"),
+    ("strip-opened-added", "opened-added"),
+    ("strip-opened-added-fr", "opened-added-fr"),
+    ("strip-opened-refused", "opened-refused"),
+    ("strip-opened-refused-fr", "opened-refused-fr"),
+    ("strip-opened-album-low", "opened-album"),
+    (
+        "strip-opened-album-low-network-fr",
+        "opened-network-down-fr",
+    ),
+    ("strip-opened-playlist-grid-low", "opened-playlist-grid"),
 ];
 
 /// Only the header of a strip shows the name of the player: the screens drawn have none.
@@ -499,8 +554,24 @@ fn lengthen(scene: &mut Scene) {
                 .collect();
             scene.model.apply(&UiUpdate::Alarms(alarms), scene.at);
         }
+        "strip-opened-album-low" | "strip-opened-playlist-grid-low" => {
+            low_battery(scene);
+        }
+        "strip-opened-album-low-network-fr" => {
+            low_battery(scene);
+        }
+        "strip-opened-album-menus" => {
+            if let Some(opened) = &mut scene.opened {
+                opened.menus = true;
+            }
+        }
         _ => {}
     }
+}
+
+fn low_battery(scene: &mut Scene) {
+    let low = Some(super::battery::LOW);
+    scene.model.apply(&UiUpdate::Battery(low), scene.at);
 }
 
 pub(super) fn all(from: &[Scene]) -> Vec<Scene> {

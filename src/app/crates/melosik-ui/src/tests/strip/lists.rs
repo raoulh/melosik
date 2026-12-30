@@ -21,7 +21,7 @@ fn row(canvas: f32, seen: usize) -> [f32; 4] {
     [x, TOP + PITCH * (seen / 2) as f32, wide, PITCH - 1.0]
 }
 
-fn middle([x, y, w, h]: [f32; 4]) -> (f32, f32) {
+pub(super) fn middle([x, y, w, h]: [f32; 4]) -> (f32, f32) {
     (x + w / 2.0, y + h / 2.0)
 }
 
@@ -42,7 +42,7 @@ fn hits(screen: &Screen) -> Hits {
     hits
 }
 
-fn drag(screen: &Screen, path: &[(f32, f32)]) {
+pub(super) fn drag(screen: &Screen, path: &[(f32, f32)]) {
     let unit = screen.unit();
     let path: Vec<_> = path.iter().map(|(x, y)| (x * unit, y * unit)).collect();
     finger(&screen.ui, 100, &path);
@@ -60,7 +60,7 @@ const LISTS: [(&str, usize); 6] = [
     ("alarms-six", 6),
 ];
 
-fn on_strip(name: &str, size: (u32, u32)) -> Screen {
+pub(super) fn on_strip(name: &str, size: (u32, u32)) -> Screen {
     let mut scene = scene_named(name);
     scene.strip = true;
     Screen::on(scene, size)
@@ -260,10 +260,10 @@ fn the_search_of_the_library_opens_from_the_header_of_a_list() {
     }
 }
 
-const SQUARE: (u32, u32) = (720, 720);
+pub(super) const SQUARE: (u32, u32) = (720, 720);
 
 /// The window takes another size, on a strip or not.
-fn turn(ui: &AppWindow, (width, height): (u32, u32), strip: bool) {
+pub(super) fn turn(ui: &AppWindow, (width, height): (u32, u32), strip: bool) {
     if strip {
         assert!(set_strip(ui, info((width, height))));
     } else {

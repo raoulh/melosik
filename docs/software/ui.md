@@ -251,13 +251,14 @@ strip form is then cut at the bottom.
   the wide form.
 
 The pages with a strip form: the Clock by day and at night, Now playing with the queue beside it,
-Browse (its root, its lists and its search results), Pick a source, the queue and the alarms.
+Browse (its root, its lists, its search results, its covers in a grid and an opened album or
+playlist), Pick a source, the queue and the alarms.
 Over any page: the menu, the ringing screen, the off view and its passage to and from the Clock, the
 sheets (menu of an item, queue menu, choices, playback modes), the dialogs and the questions on a
 page of their own, the keyboard and the alarm editor.
 
-Still in the square, cut at the bottom: the covers grid of Browse, an opened album, the Settings and
-all their pages, the volume of the alarms and the question that forgets a Wi-Fi network included.
+Still in the square, cut at the bottom: the Settings and all their pages, the volume of the alarms
+and the question that forgets a Wi-Fi network included.
 
 **Giving a page its strip form**:
 
@@ -393,8 +394,24 @@ pages ask it through the global `Columns` of `columns.slint`:
 Settings read column by column: this rule is not theirs.
 
 **Browse and Pick a source**. The key of the search stands in the header of a list, at the left of
-the key that shows covers; the root keeps its search row. Covers in a grid and an opened album have
-no strip form yet.
+the key that shows covers; the root keeps its search row.
+
+**Covers in a grid**. The cells of the wide form, one line of title, on as many columns as the width
+takes: 7 at 1120×400, 8 at 1280×400, 9 at 1440×400. The columns share what is left of the width.
+Every line of a grid scrolls as a line of a list does: lower under the banner of the network, 88 units
+more at the end under that of the low battery.
+
+**An opened album or playlist**. The cover, the artist and the three keys at the left, the tracks in
+one column at the right, which alone scrolls. What the SPEC leaves open:
+
+- "Shuffle" keeps its place beside "Play" and "Add to end", as a round key;
+- the header gives the name and, under it, the number of tracks. It has no search key; the key that
+  shows covers stays where the list can change its form;
+- a banner lowers the top of the cover and the low battery raises the artist and the keys. The cover
+  then loses height, never width: it is the same image, cropped, and is not asked again;
+- without a cover, its place holds the folder or the note; without an artist, the line stays empty.
+  The left zone stays while the list is read and when it cannot be read, its keys as in the other forms;
+- an opened list shown in covers has them at the right, on 4, 5 or 6 columns.
 
 **The queue**. The two mode keys stand in the header, at the left of its right key: a row of keys above
 the list would leave it three lines. While a track is moved, the hint lies at the bottom, above the

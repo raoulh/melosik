@@ -61,6 +61,8 @@ pub struct OpenedScene {
     pub state: State,
     pub lang: Lang,
     pub grid: bool,
+    /// Each track has a menu.
+    pub menus: bool,
     /// The labels 30 % longer, in English.
     pub long_labels: bool,
 }
@@ -72,6 +74,7 @@ impl OpenedScene {
             state,
             lang: Lang::En,
             grid: false,
+            menus: false,
             long_labels: false,
         }
     }
@@ -129,7 +132,7 @@ fn row(of: Of) -> MenuItem {
     }
 }
 
-fn tracks(of: Of) -> MenuPage {
+fn tracks(of: Of, menus: bool) -> MenuPage {
     let folder = |name: &str| MenuItem {
         text: name.to_owned(),
         actions: vec![(ActionKind::Go, library(&[("mode", "bmf")]))],
@@ -142,7 +145,13 @@ fn tracks(of: Of) -> MenuPage {
         },
         icon: (of == Of::Playlist).then(|| CoverRef::Artwork((*name).to_owned())),
         track: true,
-        actions: vec![(ActionKind::Play, command("playlistcontrol", false))],
+        actions: [
+            Some((ActionKind::Play, command("playlistcontrol", false))),
+            menus.then(|| (ActionKind::More, command("trackinfo items", true))),
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
         ..MenuItem::default()
     };
     let items: Vec<MenuItem> = match of {
@@ -226,7 +235,7 @@ pub fn show(ui: &AppWindow, scene: OpenedScene, model: &Model) {
         State::Loading | State::Slow => None,
         State::Empty => Some(Ok(page(vec![]))),
         State::Error => Some(Err(LmsFailure::NotConnected)),
-        _ => Some(Ok(tracks(scene.of))),
+        _ => Some(Ok(tracks(scene.of, scene.menus))),
     });
     if scene.state != State::Counted {
         time(&screens, ui, &sink, scene.of);

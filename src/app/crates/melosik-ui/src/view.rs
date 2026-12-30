@@ -136,6 +136,8 @@ pub struct Model {
     editor_opened: u64,
     swipe: RowSwipe,
     deletion: Option<delete::Deletion>,
+    /// The deletions without an answer, by ticket: a question closed meanwhile stops none.
+    deleting: Vec<(u64, String)>,
     alarms_owner: AlarmsOwner,
     /// When an alarm that cannot be changed was tapped.
     locked_at: Option<Duration>,
@@ -224,6 +226,7 @@ impl Model {
             editor_opened: 0,
             swipe: RowSwipe::default(),
             deletion: None,
+            deleting: Vec::new(),
             alarms_owner: AlarmsOwner::Joined,
             locked_at: None,
             alarm_volume: VolumeState::new(),
@@ -531,6 +534,7 @@ impl Model {
         self.row_close();
         self.alarm_volume.forget_server();
         self.alarm_lane.forget();
+        self.deleting.clear();
         self.switched.clear();
         self.switch_pending = false;
         self.left_off = None;
@@ -590,9 +594,9 @@ impl Model {
     }
 
     /// The request OK sends; None without a day, without the server, or while the previous
-    /// one has no answer. The editor closes on its answer.
+    /// one or the deletion of the alarm has no answer. The editor closes on its answer.
     pub fn editor_ok(&mut self) -> Option<UiCommand> {
-        if !self.alarms_editable() {
+        if !self.alarms_editable() || self.edited_is_deleting() {
             return None;
         }
         let editor = self.editor.as_mut().filter(|e| !e.saving)?;
@@ -626,6 +630,7 @@ impl Model {
             } else if self.turn_on_seq == Some(answer.ticket.seq) {
                 self.left_off = None;
             }
+            self.delete_answered(answer.ticket.seq, answer.result.as_ref().err());
         }
         if self.transport.is_latest(answer.ticket) {
             self.transport_failure = answer.result.as_ref().err().map(|f| (f.clone(), at));
@@ -641,7 +646,6 @@ impl Model {
             if answer.result.is_err() {
                 self.switched.clear();
             }
-            self.delete_answered(answer.result.as_ref().err());
             if self.editor.as_ref().is_some_and(|e| e.saving) {
                 match answer.result.as_ref().err() {
                     None => self.editor_close(),
@@ -1518,6 +1522,7 @@ impl Model {
             ok: lang.label(Label::Ok).into(),
             ok_enabled: self.alarms_editable()
                 && !editor.saving
+                && !self.edited_is_deleting()
                 && editor.action(default).is_some(),
             editable: !editor.saving,
             time: self.written(editor.hour(), editor.minute()),

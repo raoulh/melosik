@@ -125,6 +125,11 @@ impl Editor {
         self.id.as_deref()
     }
 
+    /// Whether the server holds this alarm and the one that replaces it.
+    pub(crate) fn half_replaced(&self) -> bool {
+        self.copy.is_some()
+    }
+
     /// What the alarm plays, None for the current playlist.
     pub fn url(&self) -> Option<&str> {
         self.base.url.as_deref()

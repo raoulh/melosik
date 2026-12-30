@@ -251,6 +251,26 @@ fn delete_asks_first_then_closes_the_strip_editor() {
     }
 }
 
+/// Cancel stays active while the request is out: the editor waits for the answer, then closes.
+#[test]
+fn an_alarm_deleted_after_cancel_closes_the_strip_editor() {
+    for size in STRIP_SIZES {
+        let screen = Screen::named("strip-editor", size);
+        screen.tap(middle(delete(size)));
+        screen.ui.invoke_confirm_ok();
+        screen.ui.invoke_confirm_cancel();
+        let waiting = state(&screen);
+        assert!(waiting.open && !waiting.asked, "{size:?}");
+        for key in [ok(size), delete(size)] {
+            screen.tap(middle(key));
+            assert_eq!(state(&screen), waiting, "{size:?} {key:?}");
+        }
+        let answer = done(&screen);
+        told(&screen, "strip-editor", &answer);
+        assert!(!state(&screen).open, "{size:?}");
+    }
+}
+
 #[test]
 fn the_strip_editor_offers_no_deletion_it_cannot_send() {
     for size in STRIP_SIZES {

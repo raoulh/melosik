@@ -171,6 +171,7 @@ impl QueueScreen {
             self.placed = false;
         }
         self.place();
+        self.lead(ui);
         self.pump(ui);
         self.show(ui);
         false
@@ -214,9 +215,7 @@ impl QueueScreen {
             Change::None => self.pump(ui),
             Change::Mark if self.queue.shown() || ui.get_page() == Page::Queue => {
                 if ui.get_queue_beside() {
-                    // The list stays where the finger left it; the Queue page still opens on
-                    // the current track.
-                    self.start = self.queue.current().unwrap_or(self.start);
+                    self.lead(ui);
                     self.show(ui);
                 } else {
                     self.show_rows(ui);
@@ -235,9 +234,17 @@ impl QueueScreen {
                     self.place();
                 }
                 self.covers.clear();
+                self.lead(ui);
                 self.pump(ui);
                 self.show(ui);
             }
+        }
+    }
+
+    /// The queue beside Now playing knows the track that plays, and follows it or not.
+    fn lead(&mut self, ui: &AppWindow) {
+        if ui.get_queue_beside() && self.queue.shown() {
+            self.start = self.queue.current().unwrap_or(self.start);
         }
     }
 

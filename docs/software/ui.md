@@ -304,8 +304,15 @@ pane is `queue_pane.slint`; it exists only on the strip. What the SPEC leaves op
 - the pane shows the queue of the Queue page: while `queue-beside` is true, `queue_screen.rs` reads,
   marks and refuses on Now playing as it does on the Queue page. A tap plays a row; the item menu, the
   removal and the move of a row stay on the Queue page;
-- the pane opens on the current track. When the track changes, the mark follows and the list stays
-  where the finger left it, as on the Queue page;
+- the pane opens on the current track, then follows it, which the list of the Queue page does not do.
+  When the track changes, the mark moves and the list:
+  - stays if the whole row of the new track is in view. What the banner of the low battery hides is
+    out of view, and the list starts under the banner of the network;
+  - else, if the row of the track before was at least partly in view, puts the new row first, as when
+    the pane opens and without an animation;
+  - else stays: a finger took it elsewhere;
+  - never moves under a finger or during a glide. The next change then follows, also when the last row
+    the list followed is the one still in view;
 - the keys, the waveform and the texts keep their size at every width: the pane takes the difference;
 - when the page has nothing to show for want of a server, its message is centred on the whole width
   and the pane is not there;

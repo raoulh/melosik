@@ -701,6 +701,10 @@ const NOT_KEYS: &[(&str, &str)] = &[
         "NearArea",
         "only tells that a finger is on a list, its rows are keys",
     ),
+    (
+        "GripArea",
+        "only tells that a hand has the list, its rows are keys",
+    ),
     ("Banner", "swallows the touches meant for what it covers"),
     (
         "SeekBar",

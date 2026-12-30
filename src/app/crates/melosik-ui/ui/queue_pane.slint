@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Banner, PlacedList, Rule, ScrollMark, Skeleton, StatePanel, Tap } from "components.slint";
+import { Banner, GripArea, PlacedList, Rule, ScrollMark, Skeleton, StatePanel, Tap } from "components.slint";
 import { Thumb } from "browse.slint";
 import { QueueData, QueueRow, QueueState } from "queue.slint";
 
@@ -103,10 +103,43 @@ export component QueuePane inherits Rectangle {
     property <float> placed;
     property <int> jump: root.data.jump;
     property <int> total: root.data.total;
+    property <int> playing: root.data.start;
+    // The track before, and the last one that came with no hand on the list: a track that came
+    // under the finger is followed at the next change.
+    property <int> before;
+    property <int> followed;
+    property <bool> gliding;
     function keep() {
         if root.placed == Theme.scale {
             root.passed = -list.viewport-y / root.pitch;
         }
+    }
+    // The moves made here are kept at once: any other is a finger or its glide.
+    function moved() {
+        if root.placed == Theme.scale && root.passed != -list.viewport-y / root.pitch {
+            root.gliding = true;
+            stopped.restart();
+            grip.scrolls();
+        }
+    }
+    pure function in-view(row: int) -> bool {
+        return (row + 1) * root.pitch > -list.viewport-y
+            && row * root.pitch < list.height - root.reserve - list.viewport-y;
+    }
+    pure function whole(row: int) -> bool {
+        return row * root.pitch + list.viewport-y > -Theme.line / 2
+            && row * root.pitch + Theme.row-h + list.viewport-y
+                < list.height - root.reserve + Theme.line / 2;
+    }
+    function follow() {
+        if !grip.held && !root.gliding {
+            if !root.whole(root.playing)
+                && (root.in-view(root.before) || root.in-view(root.followed)) {
+                root.put-view();
+            }
+            root.followed = root.playing;
+        }
+        root.before = root.playing;
     }
     function report() {
         root.scrolled(floor(-list.viewport-y / root.pitch), ceil(list.height / root.pitch) + 1);
@@ -123,11 +156,14 @@ export component QueuePane inherits Rectangle {
     function put-view() {
         root.placed = Theme.scale;
         list.put(root.data.start * root.pitch);
+        root.before = root.data.start;
+        root.followed = root.data.start;
         root.keep();
         root.report();
     }
     init => { root.put-view(); }
     changed jump => { root.put-view(); }
+    changed playing => { root.follow(); }
     changed total => { root.clamp-view(); }
     changed pitch => { root.clamp-view(); }
     changed reserve => { root.clamp-view(); }
@@ -135,6 +171,13 @@ export component QueuePane inherits Rectangle {
 
     background: Theme.pl-strip-pane;
 
+    stopped := Timer {
+        interval: Theme.near-time;
+        running: root.gliding;
+        triggered => {
+            root.gliding = false;
+        }
+    }
     Text {
         x: Theme.gap;
         y: Theme.pl-strip-head-y;
@@ -152,23 +195,29 @@ export component QueuePane inherits Rectangle {
         width: root.width;
         height: root.height - root.list-y;
         visible: root.data.state == QueueState.ready;
-        list := PlacedList {
-            width: root.width;
-            height: parent.height;
-            viewport-width: root.width;
-            viewport-height: root.data.total * root.pitch + root.reserve;
-            changed viewport-y => {
-                root.keep();
-                root.report();
-            }
-            for r[i] in root.rows: PaneRow {
-                x: 0;
-                y: self.index * root.pitch;
+        grip := GripArea {
+            list := PlacedList {
                 width: root.width;
-                data: r;
-                index: root.first + i;
-                clicked => {
-                    root.play(self.index);
+                height: grip.height;
+                viewport-width: root.width;
+                viewport-height: root.data.total * root.pitch + root.reserve;
+                changed viewport-y => {
+                    root.moved();
+                    root.keep();
+                    root.report();
+                }
+                for r[i] in root.rows: PaneRow {
+                    x: 0;
+                    y: self.index * root.pitch;
+                    width: root.width;
+                    data: r;
+                    index: root.first + i;
+                    changed pressed => {
+                        grip.pressed = self.pressed;
+                    }
+                    clicked => {
+                        root.play(self.index);
+                    }
                 }
             }
         }

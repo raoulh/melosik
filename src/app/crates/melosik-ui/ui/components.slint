@@ -257,6 +257,7 @@ component KeyArea inherits Rectangle {
     property <bool> inside: touch.mouse-x >= 0 && touch.mouse-x <= touch.width
         && touch.mouse-y >= 0 && touch.mouse-y <= touch.height;
     out property <bool> lit: !self.inert && self.inside && (self.holding || touch.pressed);
+    out property <bool> pressed <=> touch.pressed;
     min-width: Theme.touch;
     min-height: Theme.touch;
     touch := TouchArea {
@@ -311,6 +312,8 @@ export component PressLayer inherits Rectangle {
 // background, under its content, in its own shape.
 export component Tap inherits Rectangle {
     callback clicked;
+    // Under a finger, also when inert.
+    out property <bool> pressed: key.pressed;
     out property <float> glow: layer.opacity;
     in property <brush> press-fill: Theme.disc;
     in property <bool> inert;
@@ -742,6 +745,39 @@ export component NearArea inherits Rectangle {
         }
         changed mouse-x => { root.seen(); }
         changed mouse-y => { root.seen(); }
+        @children
+    }
+}
+
+// Tells whether a hand has the list inside, also at rest: a list does not say that it follows a
+// finger. A finger brings the hover with it, but a mouse has it without a press: past the time a
+// row takes to learn of its press, only a press or a scroll counts.
+export component GripArea inherits Rectangle {
+    // Set by the rows.
+    in-out property <bool> pressed;
+    out property <bool> held: touch.has-hover && (self.fresh || self.pressed || self.scrolled);
+    property <bool> fresh;
+    property <bool> scrolled;
+    min-width: Theme.touch;
+    min-height: Theme.touch;
+    public function scrolls() {
+        root.scrolled = touch.has-hover;
+    }
+    Timer {
+        interval: Theme.near-time;
+        running: root.fresh;
+        triggered => {
+            root.fresh = false;
+        }
+    }
+    touch := TouchArea {
+        changed has-hover => {
+            root.fresh = self.has-hover;
+            if !self.has-hover {
+                root.pressed = false;
+                root.scrolled = false;
+            }
+        }
         @children
     }
 }

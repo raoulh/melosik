@@ -1,0 +1,56 @@
+{
+ "task": "SQ-210",
+ "repo": "melosik",
+ "mutants": [
+  {
+   "id": "strip-volume-bottom-under-low-battery",
+   "file": "src/app/crates/melosik-ui/ui/app.slint",
+   "old": "low: root.battery-banner.open;\n                back => { root.volume-back(); }",
+   "new": "low: false;\n                back => { root.volume-back(); }",
+   "why": "The low battery banner would cover \"Use default\" and the lower half of the keys of an alarm's volume.",
+   "expect": [
+    "the_low_battery_banner_raises_the_bottom_of_the_strip_volume"
+   ]
+  },
+  {
+   "id": "strip-cell-opens-another-theme",
+   "file": "src/app/crates/melosik-ui/ui/night.slint",
+   "old": "root.preview(own);",
+   "new": "root.preview(NightTint.amber);",
+   "why": "Each of the three cells would open the preview of the first theme.",
+   "expect": [
+    "each_cell_of_the_strip_night_themes_opens_its_preview"
+   ]
+  },
+  {
+   "id": "strip-preview-menu-key-under-the-cross",
+   "file": "src/app/crates/melosik-ui/ui/night.slint",
+   "old": "if Theme.strip && !root.previewed: MenuIcon {",
+   "new": "if Theme.strip: MenuIcon {",
+   "why": "The menu key of the night clock would be drawn under the cross of the preview.",
+   "expect": [
+    "the_strip_preview_is_black_but_for_its_theme"
+   ]
+  },
+  {
+   "id": "strip-volume-keeps-the-square",
+   "file": "src/app/crates/melosik-ui/ui/app.slint",
+   "old": "|| page == Page.alarm-volume || page == Page.night-theme",
+   "new": "|| page == Page.night-theme",
+   "why": "The volume page would stay in the centred square, its keys away from the places of the strip.",
+   "expect": [
+    "the_keys_of_the_strip_volume_move_it_at_their_corners"
+   ]
+  },
+  {
+   "id": "strip-error-banner-under-low-battery",
+   "file": "src/app/crates/melosik-ui/ui/volume.slint",
+   "old": "y: Theme.strip && root.low ? Theme.vol-strip-up-low-y\n            : Theme.strip ? Theme.vol-strip-banner-y : Theme.ed-banner-y;",
+   "new": "y: Theme.strip ? Theme.vol-strip-banner-y : Theme.ed-banner-y;",
+   "why": "The low battery banner would cover the one that tells the server is away.",
+   "expect": [
+    "only_the_default_strip_volume_tells_that_the_server_is_away"
+   ]
+  }
+ ]
+}

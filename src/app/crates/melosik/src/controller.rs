@@ -641,8 +641,11 @@ where
                     if rings && level >= MIN_RING_VOLUME {
                         alarm.turned(level);
                     }
-                    if of == KnobOf::Music && owed.is_some() {
-                        alarm.chosen(level);
+                    if of == KnobOf::Music {
+                        match owed {
+                            Some(_) => alarm.chosen(level),
+                            None => alarm.volume_chosen(),
+                        }
                     }
                     post(UiUpdate::Volume(level));
                     hold.set(tokio::time::sleep(KNOB_HOLD).fuse());

@@ -39,7 +39,7 @@ pub(crate) struct Mixer {
     /// When no ring was left, here nor there.
     over: Option<Duration>,
     asked: Option<Duration>,
-    /// When the knob last chose a volume for the music, which it sends itself.
+    /// When a volume was last chosen here for the music. It is sent without the alarm.
     chosen: Option<Duration>,
 }
 
@@ -126,6 +126,11 @@ impl Mixer {
     /// The knob counted from the volume owed: this one takes its place.
     pub(crate) fn choose(&mut self, volume: u8, now: Duration) {
         self.music = Some(volume);
+        self.chosen_at(now);
+    }
+
+    /// Its order may still replace the volume that the server sets for a ring.
+    pub(crate) fn chosen_at(&mut self, now: Duration) {
         self.chosen = Some(now);
     }
 

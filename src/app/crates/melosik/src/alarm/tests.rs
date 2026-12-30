@@ -2830,6 +2830,7 @@ async fn stuck_sound_file_gives_the_built_in_sound_and_keeps_the_saved_alarms() 
     // Opening a FIFO for reading blocks until a writer comes: a disk that never answers.
     let fifo = fifo(&dir, "sound.wav");
     let (mut setup, _wanted) = stuck_setup(path, Some(fifo.clone()));
+    let _unblock = Unblock(fifo);
     setup.sound_timeout = Duration::from_millis(200);
     setup.rates = vec![48_000];
     let (engine, queue) = sync_channel(4);
@@ -2849,8 +2850,6 @@ async fn stuck_sound_file_gives_the_built_in_sound_and_keeps_the_saved_alarms() 
         "at the rate a track would be converted to"
     );
     assert_eq!(sound.samples, built_in_sound(&[48_000], true).samples);
-    // Lets the blocked read end, or the runtime would wait for it.
-    drop(std::fs::OpenOptions::new().write(true).open(&fifo).unwrap());
 }
 
 fn fifo(dir: &TempDir, name: &str) -> PathBuf {
@@ -2861,6 +2860,16 @@ fn fifo(dir: &TempDir, name: &str) -> PathBuf {
         .unwrap();
     assert!(made.success());
     path
+}
+
+/// Ends the hung read of a [`fifo`] even when an assert fails: the runtime waits for it at
+/// shutdown. The alarm file is read again after an empty write, not after a newer version.
+struct Unblock(PathBuf);
+
+impl Drop for Unblock {
+    fn drop(&mut self) {
+        let _ = std::fs::write(&self.0, format!("version = {}\n", u32::MAX));
+    }
 }
 
 fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver<Option<Saved>>) {
@@ -2900,6 +2909,7 @@ async fn stuck_alarm_file_gives_the_defaults_and_is_never_written() {
     let dir = tempfile::tempdir().unwrap();
     let path = fifo(&dir, FILE);
     let (mut setup, wanted) = stuck_setup(path.clone(), None);
+    let _unblock = Unblock(path);
     setup.start_timeout = Duration::from_millis(200);
     let (engine, _queue) = sync_channel(4);
     let (ringing, _rung) = watch::channel(None);
@@ -2913,9 +2923,6 @@ async fn stuck_alarm_file_gives_the_defaults_and_is_never_written() {
         .await;
     assert_eq!(alarm.scheduler.alarms(), [seven(None)]);
     assert!(!wanted.has_changed().unwrap(), "nothing goes to the writer");
-    // A newer version ends the read at its first open; an empty write would leave it blocked
-    // in a second one, and the runtime waits for it at shutdown.
-    std::fs::write(&path, format!("version = {}\n", u32::MAX)).unwrap();
 }
 
 #[tokio::test(start_paused = true)]
@@ -3034,13 +3041,6 @@ async fn spawned_alarm_beats_while_its_alarm_file_hangs() {
         news: server_news().1,
         zone: watch::channel(TimeZone::UTC).1,
     };
-    // Ends the hung read even when an assert fails: the runtime waits for it at shutdown.
-    struct Unblock(PathBuf);
-    impl Drop for Unblock {
-        fn drop(&mut self) {
-            let _ = std::fs::write(&self.0, format!("version = {}\n", u32::MAX));
-        }
-    }
     let _unblock = Unblock(path);
     let mac = Mac([2, 0, 0, 0, 0, 1]);
     let handle = spawn_within(NEVER, &mut tasks, &config, mac, None, link);

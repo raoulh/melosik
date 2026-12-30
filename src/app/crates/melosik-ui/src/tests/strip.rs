@@ -11,6 +11,7 @@ use crate::written::date;
 use melosik_core::{DateFormat, ServerCommand};
 
 mod albums;
+mod battery;
 mod editor;
 mod keyboard;
 mod lists;

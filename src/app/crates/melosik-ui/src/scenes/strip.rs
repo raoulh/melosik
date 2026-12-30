@@ -12,7 +12,7 @@ use melosik_core::{Language, NightTheme, SettingsView, UiUpdate};
 /// The mockup's own, then the narrowest and the longest a strip can be.
 pub(crate) const STRIP_SIZES: [(u32, u32); 3] = [(1280, 400), (1120, 400), (1440, 400)];
 
-static SHOWN: [(&str, &str); 602] = [
+static SHOWN: [(&str, &str); 608] = [
     ("strip-clock", "clock-day"),
     ("strip-clock-fr", "clock-fr"),
     ("strip-clock-12h", "clock-12h"),
@@ -702,6 +702,12 @@ static SHOWN: [(&str, &str); 602] = [
         "strip-volume-unreachable-low-battery-fr",
         "alarm-volume-unreachable-fr",
     ),
+    ("strip-night-battery-amber", "battery-night-amber"),
+    ("strip-night-battery-white-low", "battery-night-white-low"),
+    ("strip-night-battery-red-silent", "battery-night-red-silent"),
+    ("strip-night-battery-percent-fr", "battery-night-percent-fr"),
+    ("strip-night-battery-snooze", "battery-night-snooze"),
+    ("strip-night-battery-12h-low", "night-12h-battery-low"),
 ];
 
 /// Only the header of a strip shows the name of the player: the screens drawn have none.

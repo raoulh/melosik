@@ -299,10 +299,15 @@ leaves open:
 - the banner of a track error and the toast stand at the right, under the cards, or over
   their bottom edge when a banner has moved them down.
 
-**The Clock at night**. The time, the bell and the next alarm, not the date. The battery line of the
-SPEC is not drawn yet. The menu key is only drawn: as in the square, the first touch wakes the
-screen. When a tap asks about the snooze, the Stop key stands at the right and the time leaves it
-the room.
+**The Clock at night**. The time, the bell and the next alarm, not the date. On battery, low battery
+or not, one more line at y=470, centred on the window and in the colour of the night theme; on
+mains, nothing. The menu key is only drawn: as in the square, the first touch wakes the screen. When
+a tap asks about the snooze, the Stop key stands at the right, the time leaves it the room and the
+battery line goes away with the rest.
+
+**The battery**. By day on the Clock, its line stands under the date, or under the line that tells
+the end of the snooze. On the menu and in the headers, the icon alone, left of the key at the right
+or against the edge. A banner takes the place of the line, as in the square.
 
 **The menu**. Six tiles in one row, the page it covers highlighted. The words, the states and the
 order of the knob are those of the square.

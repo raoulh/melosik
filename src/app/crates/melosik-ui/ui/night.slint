@@ -162,8 +162,8 @@ export component NightClock inherits Rectangle {
             ]
         }
     }
-    if !Theme.strip && root.battery-shown && root.data.battery.mark != BatteryMark.none && !root.asked: BatteryNote {
-        y: Theme.bt-ng-top;
+    if root.battery-shown && root.data.battery.mark != BatteryMark.none && !root.asked: BatteryNote {
+        y: Theme.strip ? Theme.ng-strip-battery-top : Theme.bt-ng-top;
         width: root.width;
         line: root.data.battery;
         ink: root.tint;

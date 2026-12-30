@@ -8,12 +8,7 @@ targets = [
 ]
 
 [advisories]
-# zbus only reads the desktop's look, with the winit window (never on the board): a cut connection
-# means Slint stops following it. Ends with a Slint release that takes zbus 6.9 or later.
-ignore = [
-    { id = "RUSTSEC-2026-0724", reason = "zbus is fixed in 6.9.0 only and Slint 1.19.1 requires 5.x" },
-]
-# The exception fails the check once it matches nothing, so it cannot outlive the fix.
+# An exception fails the check once it matches nothing, so it cannot outlive the fix.
 unused-ignored-advisory = "deny"
 
 [licenses]

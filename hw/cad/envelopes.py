@@ -134,8 +134,8 @@ def cell_plate():
 
 
 def plate_screws():
-    """Heads of the nylon screws, wholly above the plate, whose holes are not countersunk. Their diameter
-    is to be measured, that of a steel M3 is taken."""
+    """Heads of the screws, wholly above the plate, whose holes are not countersunk. The supplied nylon
+    ones are 5.4 mm wide; the wider head of a bought M3 is drawn."""
     z = d.derived()["cell_plate"] + d.UPS_PLATE["t"]
     return in_block(Part() + [cyl_z(x, y, M3_HEAD, z, z + d.UPS_PLATE["head_k"]) for x, y in ups_front_holes()])
 

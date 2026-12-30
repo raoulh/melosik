@@ -177,8 +177,12 @@ date they were read; "not read" means no vendor page was read, and the line is n
   is needed for the [air inlet](enclosure-a.md#layout). To be measured on receipt.
 - The bag of 10 M2.5 nuts covers the five, with five to spare.
 - The UPS module and the [plate of its cells](enclosure-a.md#plate-of-the-cells) are held by what comes with the module: the plate,
-  two of its four nylon standoffs, four of its nylon screws. Nothing to buy. The jack is held by a printed key, without a
-  screw.
+  two of its four nylon standoffs, four of its nylon screws cut from 15 to 10 mm. Nothing to buy. The jack is held by a
+  printed key, without a screw.
+- Instead of cutting them: four countersunk M3 screws of 8 or 10 mm, only if they
+  [drop through the holes of the module](enclosure-a.md#screws-and-inserts). The two bags of ISO 10642 M3 × 8 above leave six. In
+  nylon, preferred: M3 × 10 DIN 963, RND, RS 490-924, bag of 50, €4.19 incl. VAT, **estimated**: seen in a search
+  result on 2026-12-30, the page of the shop did not open. Not in the total.
 - The M2.5 screws are not in the total: no vendor page with a price was read for these two lines on
   2026-12-27. The nearest one read is a button head M2.5 × 20, black steel, for the amp: Audiophonics
   [13506](https://www.audiophonics.fr/en/button-head-screw/tbhc-buttonhead-screw-iso-7380-steel-109-black-m25x20mm-x10-p-13506.html),

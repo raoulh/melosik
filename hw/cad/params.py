@@ -164,8 +164,9 @@ UPS_TRAY = dict(z0=-1.0, x0=124.0, rim=12.0, lead=0.6)
 UPS_UNDER = ((13.0, 48.0, 4.0, 9.0), (5.0, 53.0, 12.5, 98.5), (50.0, 58.1, 13.5, 17.5))
 UPS_ABOVE = ((10.0, 52.0, 3.0, 9.0, d.UPS["plug"]), (0.0, 60.0, 10.0, 22.0, d.UPS["plug"]),
              (50.0, 59.0, 13.0, 18.0, 17.0))
-# Thickness left under the board by the bore of the head: thin, for the short nylon screws supplied with the
-# module, 2.8 mm over the thread. A steel M3 may be 2.98 mm: it may not go through the holes of the board.
+# Thickness left under the board by the bore of the head: thin, so that a screw of 8 to 10 mm goes far enough
+# into its standoff. The supplied nylon ones, cut to 10 mm, are 2.8 mm over the thread. A bought M3 may be
+# 2.98 mm: it may not go through the holes of the board.
 UPS_SCREW = dict(seat=2.0)
 # The plate rests on the standoffs or on the holder of the cells, whichever is higher: the second would be
 # by 0.4 mm. Its slit takes both. play: on each side. cap: around its rear edge, in the notch of the rear

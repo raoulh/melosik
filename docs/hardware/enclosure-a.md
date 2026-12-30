@@ -478,8 +478,8 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
 | Snooze stop, circuit and pad | 4 | M3 × 16 ISO 4762 | insert |
 | Standby circuit | 2 | M3 × 6 ISO 4762 | insert |
 | Screen clamp | 4 | M3 × 8 ISO 4762 | the plastic of the face, Ø2.5 hole |
-| UPS module, front edge | 2 | nylon screw supplied with the module, thread Ø2.8 | from below the floor, through the board, into the front standoffs |
-| Plate of the cells | 2 | the same nylon screw | from above, into the same standoffs |
+| UPS module, front edge | 2 | nylon screw supplied with the module, thread Ø2.8, **cut to 10 mm**, or M3 × 8 or 10 countersunk | from below the floor, through the board, into the front standoffs |
+| Plate of the cells | 2 | the same screw, cut to 10 mm too | from above, into the same standoffs |
 | Amp, rear left | 1 | M2.5 × 20 ISO 4762 and nut | from above, the nut in the slot of its support |
 | Amp, front left | 1 | M2.5 × 20 ISO 4762 and nut | from above, through the loose `a-amp-spacer`, the nut in the groove under tray 1 |
 | Luckfox, front left and both rear holes | 3 | M2.5 × 14 and nut | **from below, before the amp goes in**, the nut on the board; crosses 10.1 mm: tray 3, standoff 3.5, board 1.6, nut 2 |
@@ -487,17 +487,34 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
 - **UPS module**: its rear edge slides into a slit of the drawer plate, 2.0 mm high for a board taken at
   1.6 mm. Its two rear holes get no screw. The two front holes of the floor are slotted by ±0.6 mm from
   front to back. No nut: each screw goes into a standoff of the [plate of the cells](#plate-of-the-cells).
-  - **Length**: 2.0 mm of floor stay between the bore of the head and the board, and the board is 1.6 mm thick. A screw
-    enters the standoff by its length less 3.0 to 3.3 mm, after the diameter of its head: about 3 mm for a 6 mm screw,
-    5 mm for 8 mm, 7 mm for 10 mm. 6 mm at least. Two screws of 10 mm, one at each end, do not meet in a standoff of 20 mm. Length of the supplied ones: to be
-    measured.
-  - **Head**: 1.7 mm high, measured on 2026-12-29. Its diameter is to be measured: the countersink takes Ø6.8 at most.
-  - **Tightening**: by hand, without forcing: the thread is nylon. Straight screwdriver from under the drawer, the
-    drawer out of the body and laid on its side.
-  - **Not a steel M3 without a try**: the holes of the board are Ø2.9 and an M3 thread is Ø2.874 to 2.980
+  - **Which screws**: the supplied ones are 15 mm long, head included, measured by the human on 2026-12-30. One at each
+    end of a standoff, they meet: the bottom one enters by 12.1 mm and the top one by 11.5 mm, 23.6 for a standoff of 20.
+    Two ways out, for the four screws:
+    - **the supplied ones cut to 10 mm**, head included, with a cutter or side cutters, the end deburred. They
+      enter by 7.1 mm below and 6.5 mm above, 6.4 mm stay between their ends. 8 to 11 mm does as well;
+    - or **M3 countersunk screws of 8 or 10 mm**, head included, nylon rather than steel, under the condition below.
+      ISO 10642 ones enter by at least 4.4 or 6.4 mm below and 4.3 or 6.3 mm above.
+  - **How far they enter**: 2.0 mm of floor stay between the bore of the head and the board, and the board is 1.6 mm
+    thick. A bottom screw enters by its length less 2.9 mm with the supplied head of Ø5.4, which sits 0.7 mm up in the
+    countersink, and less 3.6 mm at most with a head of Ø6.72. A top one enters by its length less the height of its
+    head and the 1.8 mm of the plate, and 0.4 mm less until it is tight if the plate stands on the cells.
+  - **Head**: the supplied one is Ø5.4 (measured on 2026-12-30) and 1.7 mm high (2026-12-29). The countersink takes Ø6.8. An
+    ISO 10642 M3 head is Ø6.72 at most and 1.86 mm high at most
+    ([Fabory](https://www.fabory.com/en_GB/hexagon-socket-countersunk-head-screw-iso-10642-steel-plain-010-9-m3x8/p/07400030008)
+    for the height, read 2026-12-30): it fits. Both stay in a bore 6.0 mm deep under the countersink, nothing stands out under
+    the floor. Above the plate, the ISO 10642 head takes 0.16 mm of the 3.50 mm left under the tray of the amp.
+  - **Tightening**: by hand, without forcing: the thread of the standoff is nylon, and a steel screw strips it more
+    easily. Screwdriver from under the drawer, straight for the supplied screws, the drawer out of the body and laid on its side.
+  - **A bought M3 is tried in the bare board first**, the module off: the holes are Ø2.9 and an M3 thread is Ø2.874 to 2.980
     (class 6g, [AmesWeb](https://amesweb.info/Screws/metric-external-thread-dimensions-chart.aspx) after
-    ASME B1.13M, read 2026-12-29). An M3 × 10
-    countersunk screw is good only if it drops through the hole by itself. The holes of the board are not drilled.
+    ASME B1.13M, read 2026-12-29), when the supplied ones are Ø2.8. It is good for the bottom only if it drops through by
+    itself. It is not screwed through the board, and the holes of the board are not drilled. If it does not pass, cut
+    the supplied ones.
+  - **Steel joins nothing**: under the board, both front holes stand in a ring of bare laminate of about Ø6, without
+    pad nor track (read on a photo of the part, 2026-12-30). The head of the bottom screw is in the plastic of the floor, its end in a
+    nylon standoff; the top one touches only the plate and that standoff. The two do not touch each other. The plus
+    wire of the amp passes behind the top heads: with its insulation cut there it would touch an isolated screw. The
+    top face of the board around the holes and its inner layers are not checked.
 - **Amp**: three supports, two screws. The rear right corner sits on its seat under a lip, without a screw:
   its hole is out of reach once the bridge board is on. The front right corner has nothing, the opening for
   the header is there. The front spacer is loose, because a fixed one would stop the amp on its way in.
@@ -542,9 +559,9 @@ They are held by **the acrylic plate supplied with the module**, which bears on 
 | Part | Size (mm), measured by the human, 2026-12-29 |
 |---|---|
 | Acrylic plate | 1.8 thick; taken as wide and as long as the board, 60 × 107.5, read on a photo, **to be measured** |
-| Its holes | plain, not countersunk: the heads of the screws stand out above, 1.7 at most |
+| Its holes | plain, not countersunk: the heads of the screws stand out above, 1.7 at most for the supplied ones |
 | Four nylon standoffs, female at both ends | 20 long, 5.34 across the flats; an M3 screw goes in |
-| Nylon screws, countersunk head | thread Ø2.8, head 1.7 high; diameter of the head and length **to be measured** |
+| Nylon screws, countersunk head | thread Ø2.8, head 1.7 high; head Ø5.4, 15 long, head included (2026-12-30): [too long as supplied](#screws-and-inserts) |
 
 **In the drawer**, the two front standoffs only. The two rear ones would stand inside the rear plate of the drawer,
 which starts at 122 mm: they are taken off. The rear edge of the plate goes into a slit of the rear plate, above that of the
@@ -568,7 +585,7 @@ down by 0.4 mm at most over the front standoffs: tighten them by hand until the 
 - **Strength of nylon**: the thread of a standoff strips easily. By hand, a short screwdriver, without forcing.
 
 **On the table**, before the drawer: the plate on its four standoffs, as supplied, its four screws in and four
-under the board. BOOT, on the long edge, and the WARNING LEDs stay reachable and visible: look at it once, the plate covers the
+under the board. Two whole screws of 15 mm meet in a standoff there too: one of the two is a cut one. BOOT, on the long edge, and the WARNING LEDs stay reachable and visible: look at it once, the plate covers the
 board. It is fitted with the module off, the mains adapter and every lead unplugged from it, never on a running
 module. **A cell pushed by a finger does not move.** The two rear standoffs come off just before the module goes in the
 drawer.
@@ -633,10 +650,10 @@ clamp.
    - Take the [plate of the cells](#plate-of-the-cells) and the four standoffs off, nothing plugged on the module. The three
      cells lie at the bottom of their holder.
    - Lower its board on the rails, its front edge slightly raised, push it 5 mm to the rear into the slit of
-     the rear plate. Hold a standoff on each front hole of the board, put its nylon screw in from below the floor.
+     the rear plate. Hold a standoff on each front hole of the board, put its screw, [10 mm long at most](#screws-and-inserts), in from below the floor.
      By hand, without forcing.
    - The plate of the cells, once the wires that pass under it are laid, below: its rear edge into its slit, from the
-     front, then its two nylon screws from above into the same standoffs. It bears on the three cells. A cell that rose
+     front, then its two screws, as short, from above into the same standoffs. It bears on the three cells. A cell that rose
      while the module went in may have cut it: check 4 then reads 0 V, and BOOT asks to take the module out again.
 
    **The first power-up of the amp on battery is done here**, on the table, the drawer outside the
@@ -802,7 +819,7 @@ Parameters are in `hw/cad/params.py`.
    | | thickness of its flange, its real travel | the same 1.50 mm |
    | `a-drawer` | UPS module: thickness of its board (1.6 mm), for a slit of 2.0 mm | above 1.9 mm it does not enter: file the top of the slit |
    | | plate of the cells: its length and its width (107.5 × 60 mm, on a photo), its holes over those of the board | it does not reach its slit, or it touches the screen clamp |
-   | | nylon screws: length, head included, 6 mm at least and 11 mm at most for the two bottom ones; diameter of the head, 6.8 mm at most | the bottom screw does not hold, touches the top one, or its head stands out under the floor |
+   | | screws bought instead of the supplied nylon ones, whose length and head are measured: they drop through the Ø2.9 holes of the board | cut the supplied ones to 10 mm, do not drill the board |
    | | jack: diameter of the metal ring in front of the flange, 8.2 mm at most; diameter of its thread, 8.2 mm at most for a slot whose end is a round of 8.3 mm; 6.4 to 6.8 mm between its two flats (6.6 measured), both whole up to the flange; what stands behind the thread | the ring does not pass the lip; the key does not go in, or stops before its end; under 6.4 mm the jack turns by more than 6°; the solder tabs touch the key |
    | | connector at the end of the cable of the switch (XH, 5.75 × 7.4 mm, assumed) | it does not pass through the hole or the opening of the wall |
    | | AMP Pro: underside, within 3.5 mm of the axis of its two left holes and of the rear right one | a part or a joint rests on a support |
@@ -877,9 +894,8 @@ edges of the plinth (1.04 mm each), the UPS module beside the fuse holder (1.05 
   board (1.6 mm taken, slit of 2.0), centring of its holes across its length (the slots of the floor take
   1 mm), place of BAT, BOOT and the 2×4 connector, read on photos to ±0.5 mm, polarity of BAT.
 - **Plate of the cells**: its outline and the place of its holes (taken as those of the board); height of the top of the
-  cells above the board, 20.4 mm measured on 2026-12-27, 20.0 by the standoffs it rests on; length of its nylon
-  screws and diameter of their head; axes of the cells across the module (11.4, 30.1 and 48.7 mm from its
-  left edge, read on a photo to ±0.5 mm); temperature of the middle cell, away from its ends, and of the plate above it,
+  cells above the board, 20.4 mm measured on 2026-12-27, 20.0 by the standoffs it rests on; axes of the cells across
+  the module (11.4, 30.1 and 48.7 mm from its left edge, read on a photo to ±0.5 mm); temperature of the middle cell, away from its ends, and of the plate above it,
   after an hour of music on battery and at the end of a charge (under 60 °C). **Height a cell must rise to lose its contact**: not published. Everything
   unplugged from the module, meter on BAT in DC volts, a wooden stick under the middle cell, raise it on
   cards slid one by one: the height is that of the cards when the voltage falls.

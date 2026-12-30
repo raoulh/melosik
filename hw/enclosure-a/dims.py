@@ -80,8 +80,13 @@ def ring_section():
 # 2026-12-27. cells: both ends of the cell holder from the front edge, the first one read on a photo of
 # the part, 0.5 mm either way. plug: mated XH connector above the board, JST XH datasheet. pcb: assumed, to
 # be measured.
-UPS = dict(x0=125.0, x1=185.0, y0=19.0, y1=126.5, z0=7.0, pcb=1.6, holder=20.4, under=2.0,
+UPS = dict(x0=125.0, x1=185.0, y0=19.2, y1=126.7, z0=7.0, pcb=1.6, holder=20.4, under=2.0,
            cells=(22.0, 100.2), plug=9.8)
+# Acrylic plate supplied with the module, as wide and as long as its board on a photo, over the cells
+# on nylon standoffs. t: its thickness; post, across: length and width across the flats of a standoff;
+# head_k: height of the countersunk head of its screws, above the plate: its holes are plain. Measured
+# by the human, 2026-12-29.
+UPS_PLATE = dict(t=1.8, post=20.0, across=5.34, head_k=1.7)
 SHELF1 = dict(z0=36.0, z1=39.0, y0=34.0, x0=112.0)
 # AMP Pro: board, height of the capacitors and length of the header measured on the part
 # (docs/hardware/audio.md). under: parts under it, the header apart; tall_x1: right end of the
@@ -130,10 +135,17 @@ LIGHT_BOARD = dict(x=117.0, y0=90.7, w=13.85, l=18.25, t=2.62, pcb=1.6, hole=2.9
                    cap=(3.6, 6.7, 0.15, 1.2, 0.9), photo=0.3)
 # d: hole of the plate, measured on both parts, 2026-12-27; body: largest diameter behind the plate, over
 # the length back, wires included; flange: largest diameter of what stands out behind the plate, over the
-# length front. The nut of the switch, 14 across its flats, is taken across its corners. The jack has no
-# nut: a printed clamp holds it. Every back and front, and the flange of the jack, are assumed: to be
-# measured.
-JACK = dict(x=193.0, z=24.0, d=8.0, body=8.0, back=30.0, flange=11.5, front=5.5)
+# length front. The nut of the switch, 14 across its flats, is taken across its corners. Its back and
+# front are assumed: to be measured.
+# Jack: flange and its thickness, what its metal ring stands out of it, length of the thread, flats: size of
+# the thread between its two opposite flats, diameter and length of the smooth part behind, measured by the
+# human, 2026-12-29. ring_d, the diameter of the metal, and back, from the flange to the end of the bend of
+# the wires, are assumed: to be measured. d is taken for the thread too.
+JACK = dict(x=193.0, z=24.0, d=8.0, flats=6.6, flange=10.25, flange_t=3.2, ring=1.11, ring_d=8.0,
+            thread=7.86, smooth=(6.93, 2.0), back=28.0)
+# Plug of the charger: diameter of its grip and length of its barrel, measured by the human, 2026-12-29.
+# grip_l is assumed: to be measured.
+CHARGER = dict(grip=9.18, barrel=10.25, grip_l=30.0)
 SWITCH = dict(x=216.5, z=56.3, d=11.7, body=11.7, back=30.0, flange=16.2, front=5.0)
 # In-line holder of the fuse of the amp, ESKA datasheet: two tubes of diameter d and, from collar[0] to
 # collar[1], an oval collar taken round at its largest width.
@@ -160,6 +172,8 @@ def face_y(z):
 def derived():
     d = {}
     d["ups_top"] = UPS["z0"] + UPS["pcb"] + UPS["holder"]
+    # Underside of the plate over the cells: on its standoffs, or on the holder where this one is higher.
+    d["cell_plate"] = max(d["ups_top"], UPS["z0"] + UPS["pcb"] + UPS_PLATE["post"])
     d["amp_pcb"] = SHELF1["z1"] + AMP["spacer"]
     d["amp_top"] = d["amp_pcb"] + AMP["pcb"] + AMP["top"]
     d["lf_pcb"] = SHELF2["z1"] + LF["spacer"]

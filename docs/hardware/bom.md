@@ -156,12 +156,11 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | ISO 4762 cap screw M3 × 16: snooze pad | 4 | Audiophonics 12328, black steel 8.8, bag of 10 | €1.80 | 2026-12-24 |
 | ISO 7380-1 button head screw M3 × 10, **steel**: speaker | 6 | Audiophonics 6210, black steel 10.9, bag of 10 | €1.20 | 2026-12-24 |
 | M3 washer, 0.5 mm thick, speaker, covering a Ø4.3 hole | 6 | Audiophonics 12048, stainless, bag of 10 | €0.70 | 2026-12-24 |
-| M2.5 nut, 2 mm high: Luckfox (3), amp (2), UPS module (2), clamp of the jack (1) | 8 | Audiophonics 10274, stainless DIN 934, bag of 10 | €0.70 | 2026-12-24 |
+| M2.5 nut, 2 mm high: Luckfox (3), amp (2) | 5 | Audiophonics 10274, stainless DIN 934, bag of 10 | €0.70 | 2026-12-24 |
 | Female/female M3 × 12 mm standoff, for the Amp4 | 4 | Audiophonics 14754, brass, bag of 10 | €1.30 | 2026-12-24 |
 | Magnet Ø6 × 2 mm: speaker ring (6), rear cap (8) | 14 | supermagnete S-06-02-N, 2 packs of 10 at €0.31 each | €6.20 | 2026-12-24 |
 | Stick-on foot Ø20.6 × 5 mm, black polyurethane, under the plinth | 4 | Reichelt, FREI GF 62-6, pack of 6 | €1.90 | 2026-12-24 |
 | | | **Total read**, without the "not read" lines below | **€28.40** | |
-| Countersunk screw M2.5 × 12, DIN 965 or ISO 7046: UPS module (2), clamp of the jack (1) | 3 | | not read | |
 | ISO 4762 cap screw M2.5 × 20: AMP Pro | 2 | | not read | |
 | M2.5 × 14 screw: Luckfox, its front right hole left empty | 3 | | not read | |
 | Foam 1 mm thick, behind the screen | 1 | | not read | |
@@ -176,18 +175,21 @@ date they were read; "not read" means no vendor page was read, and the line is n
   Check the thread on receipt.
 - Feet: the page gives 5 mm in its title and 6 mm in its technical data. 5 mm is drawn; at least 4.6 mm
   is needed for the [air inlet](enclosure-a.md#layout). To be measured on receipt.
-- The bag of 10 M2.5 nuts covers the eight, with two to spare. The head of the M2.5 countersunk screws is
-  Ø4.7 × 1.5 mm at most (DIN 965:
-  [Keller & Kalmbach](https://www.keller-kalmbach.com/products/fasteners/screws/countersunk-screws/din-965-countersunk-bolt/p/520965254),
-  [Aspen](https://www.aspenfasteners.com/v/vspfiles/files/docs/Metric_DIN_965_spec.pdf), read 2026-12-27): the
-  countersinks of the drawer are made for it.
-- The M2.5 screws are not in the total: no vendor page with a price was read for these three lines on
+- The bag of 10 M2.5 nuts covers the five, with five to spare.
+- The UPS module and the [plate of its cells](enclosure-a.md#plate-of-the-cells) are held by what comes with the module: the plate,
+  two of its four nylon standoffs, four of its nylon screws cut from 15 to 10 mm. Nothing to buy. The jack is held by a
+  printed key, without a screw.
+- Instead of cutting them: four countersunk M3 screws of 8 or 10 mm, only if they
+  [drop through the holes of the module](enclosure-a.md#screws-and-inserts). The two bags of ISO 10642 M3 × 8 above leave six. In
+  nylon, preferred: M3 × 10 DIN 963, RND, RS 490-924, bag of 50, €4.19 incl. VAT, **estimated**: seen in a search
+  result on 2026-12-30, the page of the shop did not open. Not in the total.
+- The M2.5 screws are not in the total: no vendor page with a price was read for these two lines on
   2026-12-27. The nearest one read is a button head M2.5 × 20, black steel, for the amp: Audiophonics
   [13506](https://www.audiophonics.fr/en/button-head-screw/tbhc-buttonhead-screw-iso-7380-steel-109-black-m25x20mm-x10-p-13506.html),
   bag of 10 at €1.60; the page does not give the size of its head.
 - The M3 × 12 standoffs are for the Amp4 on the bench: the printed drawer is made for the AMP Pro.
-- Not needed any more: the M3 nuts (Audiophonics 4483) and countersunk screws of the UPS module, whose
-  holes are Ø2.9 and take M2.5, the M3 × 12 of the radiator, the two Ø2 × 14 steel pins of the snooze bar,
+- Not needed any more: the M3 nuts (Audiophonics 4483) of the UPS module, its countersunk screws, M3 or
+  M2.5 × 12, with those of the clamp of the jack, the M3 × 12 of the radiator, the two Ø2 × 14 steel pins of the snooze bar,
   the screws and the removable sealant of the separate top, the M3 × 8 of the screen frame.
 - The model takes its insert hole diameter from the RS PRO 204-0616 vendor page. The price of
   that insert could not be read. The ruthex page gives the same length (5.7 mm) and diameters of

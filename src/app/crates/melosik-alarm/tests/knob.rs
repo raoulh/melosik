@@ -566,6 +566,77 @@ fn the_volume_from_before_two_rings_in_a_row_comes_back_after_the_second() {
     assert_eq!(volumes(&out), [ServerVolume { volume: MUSIC }]);
 }
 
+/// A ring turned to 50 and stopped, a volume chosen for the music `before` the next one, which
+/// begins at 7:00:00; the server took the choice.
+fn rings_after_a_choice(before: Duration) -> Scheduler {
+    let mut first = alarm(60);
+    first.id = "b".into();
+    first.time_s -= 60;
+    let saved = Saved {
+        alarms: vec![first, alarm(ALARM)],
+        ..Saved::default()
+    };
+    let mut s = load(saved, true, at(6, 58, 0));
+    let ringing = ServerAlarmState::Ringing;
+    tell(&mut s, Idle, false, MUSIC, at(6, 58, 1));
+    s.on_input(Tick, at(6, 59, 0));
+    tell(&mut s, ringing, true, 60, at(6, 59, 0));
+    s.on_input(Player { playing: true }, at(6, 59, 1));
+    s.on_input(Turned(50), at(6, 59, 5));
+    tell(&mut s, ringing, true, 50, at(6, 59, 6));
+    s.on_input(Stop, at(6, 59, 50));
+    tell(&mut s, Idle, false, 50, at(6, 59, 51));
+    assert_eq!(s.volume_owed(), Some(MUSIC));
+    s.on_input(Chosen(MUSIC + 2), at(7, 0, 0) - before);
+    let out = s.on_input(Tick, at(7, 0, 0));
+    assert!(out.contains(&Ringing(true)), "{out:?}");
+    assert_eq!(volumes(&out), [], "the server does not ring yet");
+    s
+}
+
+#[test]
+fn a_ring_that_follows_a_choice_for_the_music_sends_its_level_once() {
+    // The choice may reach the server before the alarm sets its volume, or after.
+    for told in [MUSIC + 2, ALARM] {
+        let mut s = rings_after_a_choice(SEC);
+        let ringing = ServerAlarmState::Ringing;
+        let mut out = tell(&mut s, ringing, true, told, at(7, 0, 1));
+        assert_eq!(volumes(&out), [ServerVolume { volume: ALARM }], "{told}");
+        out = tell(&mut s, ringing, true, ALARM, at(7, 0, 2));
+        out.extend(wait(&mut s, at(7, 0, 2), at(7, 0, 40)));
+        assert_eq!(volumes(&out), [], "{told}");
+        s.on_input(Stop, at(7, 0, 41));
+        let out = tell(&mut s, Idle, false, ALARM, at(7, 0, 42));
+        let back = ServerVolume { volume: MUSIC + 2 };
+        assert_eq!(volumes(&out), [back], "{told}: the last choice");
+    }
+}
+
+#[test]
+fn a_ring_long_after_a_choice_for_the_music_sends_nothing() {
+    let mut s = rings_after_a_choice(6 * SEC);
+    let ringing = ServerAlarmState::Ringing;
+    let mut out = tell(&mut s, ringing, true, MUSIC + 2, at(7, 0, 1));
+    out.extend(wait(&mut s, at(7, 0, 1), at(7, 0, 40)));
+    assert_eq!(volumes(&out), []);
+}
+
+#[test]
+fn the_level_of_a_ring_that_follows_a_choice_is_sent_again_when_lost_not_for_ever() {
+    let mut s = rings_after_a_choice(SEC);
+    let start = at(7, 0, 1);
+    let out = tell(&mut s, ServerAlarmState::Ringing, true, MUSIC + 2, start);
+    let level = ServerVolume { volume: ALARM };
+    assert_eq!(volumes(&out), std::slice::from_ref(&level));
+    let out = s.on_input(Tick, start + Duration::from_millis(2400));
+    assert_eq!(volumes(&out), []);
+    let out = s.on_input(Tick, start + Duration::from_millis(2500));
+    assert_eq!(volumes(&out), [level]);
+    let out = wait(&mut s, start + 3 * SEC, start + MIN);
+    assert!((4..=12).contains(&out.len()), "{out:?}");
+    assert_eq!(wait(&mut s, start + MIN, start + 3 * MIN), []);
+}
+
 #[test]
 fn the_volume_of_a_ring_seen_late_is_nobody_s_choice() {
     let ringing = ServerAlarmState::Ringing;

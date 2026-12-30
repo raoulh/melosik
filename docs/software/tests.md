@@ -312,11 +312,13 @@ cancel and the error stays, so the verdict is taken on the mean:
   all invalid, the run ends in `[bench-load]`, never green;
 - the lead of one page and the content match stay asserted on each valid pass.
 
-A pass takes about 5 s, so 11 take about one minute and 21 about two. Each pass prints its validity,
+A pass takes about 6 s, so 11 take about one minute. Each pass prints its validity,
 its offsets, the lateness and the restarts of both sides and their leads (`control pass`); the
 verdict prints the mean and the values it was taken on (`control run`). The two players of a pass
 have ids of their own, and LMS is told to forget them once they are stopped: it keeps a stopped
 player five minutes, and `serverstatus` is asked for 50 players.
+
+The rule was chosen on these first series:
 
 | Corrected offset, one value per valid pass | Runs | Valid (invalid) passes | Mean | Standard deviation | Extremes | Beyond 1.5 ms |
 |---|---|---|---|---|---|---|
@@ -324,11 +326,25 @@ player five minutes, and `serverstatus` is asked for 50 players.
 | 2026-12-30, 4 cores | 12 | 44 (0) | -0.30 ms | 1.27 ms | -2.62 and +2.59 ms | 11 |
 | 2026-12-30, 2 cores | 14 | 56 (6) | -0.31 ms | 1.25 ms | -2.58 and +2.43 ms | 19 |
 
-The four clicks of a pass read the same offset. In these series the mean of 11 passes in a row stays
-between -1.12 and +1.04 ms, and the host tests replay them: every 21 passes in a row are green at
-the eleventh, and red with 3 ms added either way. One start off by 6 ms, or by one of the values
+The four clicks of a pass read the same offset. In these first series the mean of 11 passes in a row
+stays between -1.12 and +1.04 ms, and the host tests replay them: every 21 passes in a row are green
+at the eleventh, and red with 3 ms added either way. One start off by 6 ms, or by one of the values
 that turned the control red when it judged its first valid pass alone (3.11 to 3.83 ms), leaves them
 green.
+
+The control was then run 22 times with the rule in place, on new passes. Every run was green at the
+eleventh valid pass, and LMS forgot every player:
+
+| Rule in place, one value per valid pass | Runs | Valid (invalid) passes | Mean | Standard deviation | Extremes | Beyond 1.5 ms | Means judged |
+|---|---|---|---|---|---|---|---|
+| 2026-12-30, quiet PC | 10 | 110 (0) | -0.10 ms | 1.51 ms | -4.77 and +3.18 ms | 41 | -0.67 to +0.17 ms |
+| 2026-12-30, 4 cores | 6 | 66 (0) | -0.27 ms | 1.41 ms | -2.91 and +2.53 ms | 21 | -0.60 to -0.02 ms |
+| 2026-12-30, 2 cores | 6 | 66 (9) | -0.22 ms | 1.41 ms | -2.67 and +2.68 ms | 24 | -0.56 to +0.46 ms |
+
+The standard deviation is larger than in the first series: 1.45 ms over the 242 passes, against 1.21
+to 1.27 ms. The whole control, start of LMS included, took 69 to 80 s on the quiet PC and with
+4 cores, 71 to 87 s with 2 cores. No run needed the verdict at 21 passes: its duration, about two
+minutes, is an estimate.
 
 The lead was one full page (23.220 ms) on each pass of 2026-12-19.
 

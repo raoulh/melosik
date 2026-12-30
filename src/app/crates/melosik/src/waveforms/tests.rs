@@ -536,6 +536,10 @@ impl Probe {
             let Some(waves) = probe.waves.get() else {
                 return true;
             };
+            // Seen once is enough: more waits would end the test before its assert.
+            if probe.under_lock.load(Ordering::SeqCst) {
+                return true;
+            }
             // The io thread may hold it for an instant.
             let asked = Instant::now();
             while asked.elapsed() < Duration::from_secs(10) {

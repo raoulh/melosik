@@ -3063,8 +3063,8 @@ mod load_verdict {
         start(&shifted(-8_000_000), &stalled(3 * P + 5000));
     }
 
-    /// Corrected offsets of valid passes in the order they were read, in microseconds, with every
-    /// core of a PC, then with 4 and with 2.
+    /// Corrected offsets of valid passes, in the order they were read within each run, in
+    /// microseconds, with every core of a PC, then with 4 and with 2.
     const QUIET_US: [i64; 89] = [
         -1001, -743, 535, -422, -226, -2313, -123, -1616, 597, 320, 1435, 927, -619, 2596, 417,
         -2117, 871, 1421, -304, 198, 39, 1454, 848, -16, -2170, -735, -354, -2470, -389, 2664,
@@ -3084,7 +3084,7 @@ mod load_verdict {
         -1395, -1163, 1120, 2281, -2199, 2121, 173, 401, 1974, -826, -1082, -541, -150, -1949, 352,
         -365, -1516, 277, 356, 1943, -2427, -1993, -25, -1070, 694, 895,
     ];
-    /// Passes that turned the control red when one pass decided, in microseconds.
+    /// Single starts far from zero seen on the bench, in microseconds.
     const ALONE_US: [i64; 5] = [3107, 3110, 3150, 3250, 3830];
 
     /// Every run of `CONTROL_LAST` passes in a row among the measured ones, in nanoseconds.

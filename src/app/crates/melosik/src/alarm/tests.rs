@@ -1615,6 +1615,26 @@ async fn what_an_alarm_does_here_reaches_the_server_as_player_commands() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_snooze_is_told_to_the_server_at_its_address() {
+    // A paused clock moves only when every task rests: with this one, no time limit is reached.
+    tokio::spawn(async {
+        loop {
+            tokio::task::yield_now().await;
+        }
+    });
+    let snooze = include_str!("../../../melosik-lms/fixtures/jivealarm_snooze.json");
+    let (port, mut requests) = serve(vec![snooze]).await;
+    let mac = Mac([2, 0, 0, 0, 0, 1]);
+    let told = tell_server(Ipv4Addr::LOCALHOST, port, mac, Told::Snoozed).await;
+    let request = requests.recv().await.unwrap();
+    assert!(
+        request.contains(r#""02:00:00:00:00:01",["jivealarm","snooze:1"]"#),
+        "{request}"
+    );
+    told.unwrap();
+}
+
 #[tokio::test]
 async fn the_music_is_stopped_even_when_the_server_does_not_end_its_alarm() {
     let (port, mut requests) = serve(vec!["not json", DONE[1]]).await;

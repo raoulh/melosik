@@ -25,7 +25,7 @@ those of the LAFVIN; the CAD file of Waveshare does not describe it.
 | Mounting | 4 holes Ø2.9, 52 × 99.1 mm between centres (102 mm outer edge to outer edge along the length) | measured on the part, 2026-12-27 |
 | Places on the board | XH connectors on one short edge, BOOT near one long edge, 2×4 connector near the other | photos of the part, ±0.5 mm: [`dims.py`](../../hw/enclosure-a/dims.py) |
 | Cells | 3 × 18650 in series, not supplied, about 32 Wh | Waveshare wiki |
-| Battery output | XH2.54 connector marked BAT, 9 to 12.6 V, 2 A per the wiki; cut by the SWITCH connector, no fuse on it | Waveshare wiki, UPS schematic |
+| Battery output | XH2.54 connector marked BAT, 9 to 12.6 V, 2 A per the wiki; 8.2 V measured when the power went off ([below](#the-amp-over-the-whole-discharge)); cut by the SWITCH connector, no fuse on it | Waveshare wiki, UPS schematic; measured on the board, 2026-12-29 |
 | 5 V output | 5 V 5 A, on USB-C and on a pin connector | Waveshare wiki |
 | Gauge | INA219 on I2C (voltage, current) | Waveshare wiki |
 | Input | 5.5 × 2.1 DC jack, push-button switch | Waveshare wiki |

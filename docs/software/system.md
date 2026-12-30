@@ -924,15 +924,21 @@ discharge from the full pack to the cut, and rounded to 10 mV:
   3 points.
 
 Another load moves the voltage: when the light went down near the end, the current fell from 230 to
-170 mA and the voltage rose by 48 mV.
+170 mA and the voltage rose by 48 mV. Loud music is not in the record: the voltage drops under its
+load, so the low battery alert may come earlier.
+
+The app takes less than 50 mA out of the pack as mains. The reading closest to that bound is
+-133 mA, with the backlight at 51 out of 255; the current with the screen off is not measured.
 
 To record the curve of a pack, over one full discharge (several hours, the board goes off at the
 end):
 
 1. Charge the pack to the end, and leave the board on mains.
-2. Put this script on the board as `/data/bench/gauge-log.sh` and start it with
-   `nohup sh /data/bench/gauge-log.sh >/dev/null 2>&1 &`, so that it outlives the SSH session. It
-   writes a line every 30 s: time, mV, mA, backlight.
+2. Do not start if `/run/data-unavailable` exists on the board: `/data` is then in RAM, and the
+   record is lost at the power cut. Otherwise `mkdir -p /data/bench`, put this script there as
+   `gauge-log.sh` and start it with `nohup sh /data/bench/gauge-log.sh >/dev/null 2>&1 &`, so that
+   it outlives the SSH session. It writes a line every 30 s: time, mV, mA, backlight. Stop it
+   before a reboot: it keeps a file of `/data` open.
 
    ```sh
    #!/bin/sh
@@ -953,7 +959,8 @@ end):
    in the board config. It sums the current over time from 100 %, the first reading 15 minutes
    after the charger is pulled (`--settle`, in seconds), to 0 %, 8.5 V (`--empty`, in mV) or the end of
    the record, whichever comes first. It refuses, with the line at fault, a clock set during the
-   record, a hole of more than five minutes and a charger plugged in.
+   record, a hole of more than five minutes and a charger plugged in. It warns when the first line
+   already discharges: the pack may not have been full.
 
 The record must have the sign of the INA219 of this board: negative while discharging.
 

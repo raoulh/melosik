@@ -335,7 +335,7 @@ Shown only when the battery module answers, or the device configuration says the
   The night light does not change (20 % at most). Measured on the board without the amplifier
   (2026-12-26): 2.0 W at 100 %, 1.45 W at 50 %, 1.34 W at 20 %, 1.30 W screen off. Below 50 %
   almost nothing more is saved and the screen is harder to read.
-- Level: "Bar" is a battery icon filled with one to three segments (one is low); "Percentage" adds " · 60 %" to the pill, approximate, in steps of 10. Never a level while charging.
+- Level: "Bar" is a battery icon filled with one to three segments (one is low); "Percentage" adds " · 60 %" to the pill, approximate, in steps of 10. "0 %" shows only at the bottom of the discharge curve: from 1 to 14 % it is "10 %". Never a level while charging.
 - Low banner, 80 high: top 316 on the Clock, where it takes the place of the pill, 624 on other pages. "Battery low" and "Plug in, or the 06:45 alarm may not ring", or without alarm "Plug in the device". As with "No network": it stays on the Clock while not plugged in; on other pages a touch closes it and it returns on the Clock.
 - Night: the indication only on battery or low, in the theme colour, no banner, no extra light. It sits between the date and the next alarm, at top 440 (48 high).
 - Off screen: the "On battery" line at top 520 (48 high, icon 28), the low banner at top 516.

@@ -509,10 +509,10 @@ at most, and told at the next state the server gives of its alarm:
   stopped even outside the 10 s, unless something was asked from the screen since. Music started
   meanwhile from another controller is then stopped too. After 5 failures, a restart in between
   included, the answer is given up with a WARN; a new answer starts from zero.
-- **A restart keeps the answer**, with its time and the alarm that the server had announced: it is
-  told under the same conditions as without the restart. When its age cannot be known, because the
-  clock is behind the time of the answer, it is dropped with a WARN: told by mistake, it would stop
-  another alarm or music asked since.
+- **A restart keeps the answer**, with its time, the alarm that the server had announced and whether
+  the screen asked for music since: it is told under the same conditions as without the restart. When
+  its age cannot be known, because the clock is behind the time of the answer, it is dropped with a
+  WARN: told by mistake, it would stop another alarm or music asked since.
 - An order may be done by LMS and still be taken for failed (reply lost or late). It is dropped, not
   told again, when a state told since it was sent, with the player connected, had neither alarm nor
   music: music heard after that is not the one of the alarm.
@@ -557,7 +557,7 @@ the server is told to do the same (D-64).
   the list of the server was read, and only if the alarm in it is the one that rang: same id, on,
   one-shot, same time, days, source, volume and shuffle. Changed, deleted, or already off there, it
   is not owed any more and follows the server.
-- The order leaves with a list read at least 30 s after the time of the alarm: a server whose clock
+- The order leaves with a list handled at least 30 s after the time of the alarm: a server whose clock
   is a little behind may still ring it by itself. Until then the alarm shows as off here, whatever
   that list says, and the next one, a minute later at most, sends the order.
 - **A server that still announces the alarm** has not come to it: its next alarm is that one, or one
@@ -578,7 +578,7 @@ the server is told to do the same (D-64).
 - 12 h after the time of the ring, nothing is told any more and the alarm follows the server.
   Someone who sees it still on there that late may count on it.
 - A restart keeps what is owed, with its time. When the clock is behind that time, the age of the
-  ring is unknown: nothing is told, and the alarm follows the server.
+  ring is unknown: nothing is told, a WARN says why, and the alarm follows the server.
 - An older app reads the file and ignores what is owed: a one-shot alarm rung here then follows the
   server, as it always did there.
 - What is owed never costs the alarms: an entry of the file that cannot be read, written by another
@@ -594,9 +594,13 @@ When in doubt the alarm stays on (D-55), so these cases may ring once too often:
 Limit of the announcement: a list handled between the return of the server and its first state is
 judged without it. A clock ahead at that very moment has the alarm turned off before its real time.
 
-One case turns off an alarm that may be wanted: within these 12 h, someone who looks at the server
-from another controller, finds the alarm still on and leaves it as it is for the next day. Nothing
-tells it from an alarm nobody looked at.
+Two cases turn off an alarm that may be wanted:
+
+- within these 12 h, someone leaves the alarm on for the next day from another controller: they find
+  it still on and keep it as it is, or turn it off and on again on purpose. When the list shows the
+  same alarm, on, nothing tells it from one nobody touched;
+- the board has a wrong time zone: an alarm rung here hours early, without the server, is turned off
+  there too, and does not ring at its real time.
 
 ### The usual server
 

@@ -5252,6 +5252,86 @@ async fn an_alarm_stopped_with_the_server_away_stops_there_at_its_return() {
     }
 }
 
+/// A one-shot alarm comes due while neither the player nor the app has the server: it rings here,
+/// and once they are back the server has it off, and will not ring it the day after. Takes up to
+/// 4 minutes: LMS sets alarms to the minute, and the minute of the ring must be over.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_one_shot_alarm_rung_with_the_server_away_is_turned_off_there_at_its_return() {
+    const FOLLOWED: Duration = Duration::from_secs(5);
+    const TOLD: Duration = Duration::from_secs(90);
+    /// Whether LMS has a ring of this player to come.
+    async fn due_there(c: &Client<HyperTransport>) -> bool {
+        let args = ["status", "0", "1", "alarmData:1"].map(String::from);
+        let status = c.player_request(args.to_vec()).await.unwrap();
+        !status["alarm_next2"].is_null()
+    }
+    let copied =
+        |on: bool| move |l: &Vec<melosik_alarm::LocalAlarm>| l.len() == 1 && l[0].enabled == on;
+
+    let bench = bench();
+    let player = ReferencePlayer::start(&bench, reference_mac(84), PLAYER_TIMEOUT).unwrap();
+    let mac = player.mac();
+    let c = client(&bench, mac);
+    seen(&c).await;
+    delete_alarms(&c).await;
+    let mut own = OwnAlarm::start(&bench, mac);
+    let alarm = &mut own.handle;
+    let address = *own.server.borrow();
+    let add = LmsAction::AlarmAdd(AlarmSpec {
+        time: Duration::from_secs(next_minute()),
+        days: (0..7).collect(),
+        enabled: true,
+        repeat: false,
+        volume: Some(40),
+        url: Some("file:///music/album/02.flac".into()),
+        shuffle: None,
+        picked: None,
+    });
+    assert!(matches!(c.perform(&add).await, Ok(Reply::AlarmId(_))));
+    let before = alarms(&c).await.remove(0);
+    assert!(before.spec.enabled && !before.spec.repeat, "{before:?}");
+    own.tell.resync();
+    becomes(&mut alarm.alarms, "copy", FOLLOWED, copied(true)).await;
+
+    own.server.send_replace(None);
+    drop(player);
+    // LMS sounds the alarm of a player gone for less than 300 s, and turns it off by itself.
+    forget(&c).await;
+    assert!(alarm.ringing.borrow().is_none(), "forgotten too late");
+    let ring = Duration::from_secs(90);
+    becomes(&mut alarm.ringing, "ring", ring, Option::is_some).await;
+    alarm.inputs.send(AlarmInput::Stop).await.unwrap();
+    becomes(&mut alarm.ringing, "stop", FOLLOWED, Option::is_none).await;
+    becomes(&mut alarm.alarms, "copy off", FOLLOWED, copied(false)).await;
+
+    // A player back within the minute of its alarm gets no next ring from LMS.
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    let _player = ReferencePlayer::start(&bench, mac, PLAYER_TIMEOUT).unwrap();
+    seen(&c).await;
+    let mut there = alarms(&c).await.remove(0);
+    assert_eq!(there, before, "LMS changed it by itself");
+    assert!(due_there(&c).await, "LMS would not have rung it again");
+
+    own.server.send_replace(address);
+    let deadline = Instant::now() + TOLD;
+    while there.spec.enabled {
+        assert!(Instant::now() < deadline, "still on there after {TOLD:?}");
+        tokio::time::sleep(POLL).await;
+        there = alarms(&c).await.remove(0);
+        assert!(copied(false)(&alarm.alarms.borrow()), "on again here");
+    }
+    there.spec.enabled = true;
+    assert_eq!(there, before, "more than the switch was changed");
+    assert!(!due_there(&c).await, "due again there");
+    // Time for the app to read the list again.
+    tokio::time::sleep(FOLLOWED).await;
+    assert!(copied(false)(&alarm.alarms.borrow()), "on again here");
+    assert!(alarm.upcoming.borrow().is_none(), "due again here");
+    assert!(alarm.ringing.borrow().is_none(), "rang again");
+    delete_alarms(&c).await;
+}
+
 /// An alarm played by LMS and turned with the knob gives its volume back to the music. Takes up to
 /// 90 s: LMS sets alarms to the minute.
 #[tokio::test]

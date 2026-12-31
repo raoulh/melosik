@@ -355,7 +355,7 @@ fn a_page_nobody_waits_for_is_taken_back_and_a_command_is_not() {
     assert_eq!(q.take_left(), Some(UiCommand::Drop(t)));
     assert_eq!(q.take_left(), None);
 
-    // A tap on a row does not wait behind the page.
+    // A tap on a row takes the place of the page.
     let (mut q, t) = reading();
     let (play, _) = sent(q.play(2));
     assert_eq!(q.take_left(), Some(UiCommand::Drop(t)));

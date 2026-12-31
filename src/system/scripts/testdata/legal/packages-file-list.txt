@@ -1,0 +1,10 @@
+alsa-lib,./usr/lib/libasound.so.2.0.0
+alsa-lib,./usr/lib/libasound.so.2
+busybox,./bin/busybox
+busybox,./bin/sh
+evtest,./usr/bin/evtest
+gcc-final,./lib/libgcc_s.so.1
+libzlib,./usr/lib/libz.so.1.4
+libzlib,./usr/lib/libz.so.1
+melosik,./usr/bin/melosik
+melosik,./etc/melosik/melosik.toml

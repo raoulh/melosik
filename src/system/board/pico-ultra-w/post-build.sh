@@ -5,6 +5,8 @@ set -eu
 t=$1
 : "${MELOSIK_KERNEL_OUT:?run through build-image.sh}" "${MELOSIK_WIFI_FW:?}"
 : "${MELOSIK_KEYRING:?}" "${MELOSIK_VERSION:?}" "${MELOSIK_NOTICES:?}" "${MELOSIK_BRIDGE:?}"
+: "${MELOSIK_BUILDROOT:?}"
+ext=$(cd "$(dirname "$0")/../.." && pwd)
 # The mount point of the data partition: git does not keep an empty directory in the overlay.
 mkdir -p "$t/data" "$t/lib/modules" "$t/lib/firmware/aic8800dc"
 cp -a "$MELOSIK_KERNEL_OUT/kmod/lib/modules/." "$t/lib/modules/"
@@ -23,18 +25,11 @@ link /data/var/lib/seedrng /var/lib/seedrng
 sed -i '/melosik\/supervise$/d' "$t/etc/inittab"
 echo 'null::respawn:/usr/libexec/melosik/supervise' >>"$t/etc/inittab"
 
-# The licences of the app's libraries require their notices with every copy of the binary.
-mkdir -p "$t/usr/share/doc/melosik"
-gzip -9nc "$MELOSIK_NOTICES" >"$t/usr/share/doc/melosik/NOTICES.txt.gz"
-
 install -D -m 0755 "$MELOSIK_BRIDGE/melosik-bridge" "$t/usr/bin/melosik-bridge"
 rm -rf "$t/usr/lib/melosik/bridge"
 mkdir -p "$t/usr/lib/melosik/bridge"
 for f in melosik-bridge-grb.uf2 melosik-bridge-rgb.uf2 version SHA256SUMS; do
     install -m 0644 "$MELOSIK_BRIDGE/$f" "$t/usr/lib/melosik/bridge/$f"
-done
-for f in firmware tool; do
-    gzip -9nc "$MELOSIK_BRIDGE/NOTICES-$f.txt" >"$t/usr/share/doc/melosik/NOTICES-bridge-$f.txt.gz"
 done
 
 # Public certificate only: the signing key never enters the build tree.
@@ -49,3 +44,27 @@ case $MELOSIK_VERSION in
 esac
 sed -i -e '/^min-bundle-version=/d' -e "/^\[system\]\$/a min-bundle-version=$MELOSIK_VERSION" \
     "$t/etc/rauc/system.conf"
+
+# The licences ask for their texts with every copy of the programs: the same files go beside the
+# flash set and into the image. Last, once every file of the tree is in place. post-image.sh gives
+# the folder its name, with the flash set it describes.
+legal=$MELOSIK_KERNEL_OUT/legal-new
+rm -rf "$legal"
+mkdir -p "$legal"
+cp "$MELOSIK_NOTICES" "$(dirname "$MELOSIK_NOTICES")/NOTICES-std.txt" "$legal/"
+for f in firmware tool; do
+    cp "$MELOSIK_BRIDGE/NOTICES-$f.txt" "$legal/NOTICES-bridge-$f.txt"
+done
+# Buildroot's own Python: the one of the build container is too old for tomllib.
+"${HOST_DIR:+$HOST_DIR/bin/}python3" -I "$ext/scripts/legal.py" --tree "$t" \
+    --legal-info "$MELOSIK_KERNEL_OUT/buildroot/legal-info" \
+    --packages-files "$MELOSIK_KERNEL_OUT/buildroot/build/packages-file-list.txt" \
+    --parts "$ext/legal/legal.toml" --notices "$legal" --dockerfile "$ext/container/Dockerfile" \
+    --version "$MELOSIK_VERSION" --root "kernel=$MELOSIK_KERNEL_OUT/kernel-src" \
+    --root "uboot=$MELOSIK_KERNEL_OUT/uboot-src" --root "buildroot=$MELOSIK_BUILDROOT" \
+    --root "repo=$ext/../.." --out "$legal/LICENCES.txt"
+rm -rf "$t/usr/share/doc/melosik"
+mkdir -p "$t/usr/share/doc/melosik"
+for f in "$legal"/*.txt; do
+    gzip -9nc "$f" >"$t/usr/share/doc/melosik/${f##*/}.gz"
+done

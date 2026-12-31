@@ -4,7 +4,9 @@
     notices.py --target TRIPLE --out FILE     write the file (runs cargo)
     notices.py --target TRIPLE --check FILE   fail if FILE does not match cargo tree
 
-Run from src/app. The crates come from `cargo tree`, their texts from their sources.
+Run from src/app. The crates come from `cargo tree`, their texts from their sources. The Rust
+standard library is no crate of that tree: --out also writes NOTICES-std.txt next to FILE, from
+the documentation of the toolchain.
 """
 import argparse
 import json
@@ -12,6 +14,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from html.parser import HTMLParser
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -267,6 +270,91 @@ def linked_crates(target):
     return [by_pair[pair] for pair in sorted(pairs)]
 
 
+class StdPage(HTMLParser):
+    """The text of COPYRIGHT-library.html, each equal <pre> text kept once and numbered."""
+
+    BLOCKS = {"p", "h1", "h2", "h3", "li", "div", "details"}
+
+    def __init__(self):
+        super().__init__()
+        self.lines, self.texts, self.line, self.pre = [], [], "", None
+
+    def end_line(self):
+        if self.line.strip():
+            self.lines.append(" ".join(self.line.split()))
+        self.line = ""
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "pre":
+            self.pre = ""
+        elif tag in self.BLOCKS:
+            self.end_line()
+            if tag in ("h2", "h3", "div"):
+                self.lines.append("")
+
+    def handle_endtag(self, tag):
+        if tag == "pre":
+            text = self.pre.strip("\n")
+            if not text.strip():
+                raise Error("the standard library page has an empty licence text")
+            if text not in self.texts:
+                self.texts.append(text)
+            self.line += f" [{self.texts.index(text) + 1}]"
+            self.pre = None
+        elif tag == "title":
+            self.line = ""
+        elif tag in self.BLOCKS:
+            self.end_line()
+
+    def handle_data(self, data):
+        if self.pre is None:
+            self.line += data.replace("\U0001f4e6", "")
+        else:
+            self.pre += data
+
+
+def std_notices(version, docs):
+    """The notices of the Rust standard library, from share/doc/rust of its toolchain."""
+    page_file = docs / "COPYRIGHT-library.html"
+    if not page_file.is_file():
+        raise Error(f"the toolchain has no {page_file.name}")
+    page = StdPage()
+    page.feed(page_file.read_text(encoding="utf-8"))
+    page.close()
+    page.end_line()
+    crates = "Out-of-tree dependencies"
+    # The first match is in the table of contents.
+    if page.lines.count(crates) != 2 or not page.texts:
+        raise Error(f"{page_file.name} is not laid out as expected")
+    in_tree = page.lines[:len(page.lines) - page.lines[::-1].index(crates)]
+    # The files of the library itself name their licences without quoting them.
+    ids = {word for line in in_tree if line.startswith("License: ")
+           for word in re.findall(r"[^\s()]+", line.removeprefix("License: "))}
+    ids -= {"AND", "OR", "WITH"}
+    if not ids:
+        raise Error(f"{page_file.name} names no licence for the library")
+    out = [f"The Rust standard library {version}, linked into the programs of Melosik.",
+           "From the documentation of its toolchain. A number refers to a text at the end.",
+           "", *page.lines, ""]
+    for number, text in enumerate(page.texts, 1):
+        out += [RULE, f"[{number}]", RULE, "", text, ""]
+    for ident in sorted(ids):
+        path = docs / "licenses" / f"{ident}.txt"
+        if not path.is_file() or not path.stat().st_size:
+            raise Error(f"the toolchain has no text for {ident}")
+        out += [RULE, f"Text of {ident}", RULE, "", path.read_text(encoding="utf-8").strip("\n"), ""]
+    return "\n".join(line.rstrip() for line in "\n".join(out).splitlines()) + "\n"
+
+
+def rustc(*args):
+    return subprocess.run(["rustc", *args], check=True, capture_output=True, text=True).stdout
+
+
+def toolchain_std():
+    version = rustc("--version").split()[1]
+    return std_notices(version, Path(rustc("--print", "sysroot").strip()) / "share/doc/rust")
+
+
 def allowed_licences():
     deny = HERE.parent / "deny.toml"
     if not deny.is_file():
@@ -289,6 +377,7 @@ def main(argv=None):
         else:
             exceptions = read_exceptions(HERE / "exceptions.toml")
             allowed = allowed_licences()
+            std = toolchain_std()
             notices, errors = [], []
             for package in packages:
                 try:
@@ -299,7 +388,7 @@ def main(argv=None):
     except Error as error:
         errors = [str(error)]
     except subprocess.CalledProcessError as error:
-        errors = [f"cargo failed: {error.stderr.strip()}"]
+        errors = [f"{error.cmd[0]} failed: {error.stderr.strip()}"]
     if errors:
         for error in errors:
             print(f"FAILED: notices: {error}")
@@ -308,6 +397,7 @@ def main(argv=None):
         content = render(args.target, notices)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(content, encoding="utf-8")
+        (args.out.parent / "NOTICES-std.txt").write_text(std, encoding="utf-8")
         print(f"summary: {args.out}: {len(content.encode())} bytes, {len(notices)} crates")
     return 0
 

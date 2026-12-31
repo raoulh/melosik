@@ -483,6 +483,15 @@ def light_board():
     for side in (-1, 1):
         at = light_at(b["holes_u"], b["w"] / 2 + side * (b["gap"] + b["hole"]) / 2)
         s -= cyl_z(*at, b["hole"], back - 1, face + 1)
+    w, u = LIGHT_ADDR, b["pin"][0]
+    ends = [b["pin"][1] + i * b["pitch"] for i in w["on"]]
+    r = w["d"] / 2
+    s += box(*sorted(light_at(0, v)[0] for v in ends), *(light_at(w["u"] + side, 0)[1] for side in (-r, r)),
+             face, face + w["d"])
+    for v in ends:
+        x, y = light_at(u, v)
+        s += cyl_z(x, y, b["pad"], face, face + w["d"])
+        s += box(x - r, x + r, y, light_at(w["u"] + r, v)[1], face, face + w["d"])
     return s
 
 

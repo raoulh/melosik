@@ -94,6 +94,63 @@ Mechanical principle:
 | Circuit | strip board 34 × 24 mm, held by 2 M3 × 6 screws from below | params.py |
 | Price | €0.48 | DigiKey, Dec 2026 |
 
+## The two button circuits
+
+Two pieces of strip board cut and drilled by hand. Places in mm, **seen from above**, the side of the switches,
+the front of the radio at the bottom; X to the right, Y to the rear. Sizes and screw holes come from
+`TOUCH_FRAME`, `TOUCH`, `STANDBY` and `STANDBY_BOARD` in `hw/cad/params.py`, the holes of the switches from the
+drawings of the Omron datasheets ([D2F](https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf),
+[B3F](https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf)).
+
+| | Snooze circuit, from its **centre** | Standby circuit, from its **front left corner** |
+|---|---|---|
+| Outline | 70 × 46, corners rounded by 3 | 34 × 24 |
+| Thickness | 1.6 taken, **to be measured** | 1.6 taken, **to be measured** |
+| Screw holes | 4 × Ø3.4 at X ±30.5, Y ±17.5 | 2 × Ø3.4 at (5.4, 4.9) and (27.4, 19.0) |
+| Switch | 2 × D2F-01F, on Y 0, bodies centred at X ±10.05, 12.8 × 5.8 | B3F-4055 centred at (14, 17), 12 × 12 |
+| Plungers | X ±12, on the outer side of each body | centre of the switch |
+| Pins | 3 per switch, 5.08 apart on Y 0, holes Ø1.2: X ±15.13, ±10.05, ±4.97 | 4, holes Ø1.2, at ±6.25 in X and ±2.5 in Y from the centre |
+| Pegs | none on the D2F-01F | 2 × Ø1.8 holes at ±4.5 in Y from the centre, for pegs of Ø1.6 |
+| To GND | the outer pin of each switch, COM | the two rear pins |
+| To the header | the middle pin of each, NO, both joined: Snooze | the two front pins: Standby |
+| Left free | the inner pin of each, NC | |
+
+- **D2F**: its COM pin is on the side of the plunger, and C, NO and NC are moulded on its case: read them before
+  soldering. The two switches are turned towards each other, plungers outwards.
+- **B3F**: the two pins that face each other over the 12.5 mm are one contact, joined inside. A half turn
+  changes nothing; the pegs stop a quarter turn, which would short the button for good.
+- **Copper strips along X**: right for standby, the two pins of a strip are already one contact. On the snooze circuit
+  they join the three pins of a switch: cut them between the pins. Strips along Y are right for snooze, but they join
+  GND to Standby under the B3F: cut them between its two rows.
+- **Strips and screws of the standby circuit**: along X, the hole at (27.4, 19.0) cuts the GND strip of the rear pins:
+  solder the GND wire between the hole and the switch. Along Y, the head at (5.4, 4.9) touches the
+  strip of the left pins: no GND on the other strips under this head.
+- **On a board drilled at 2.54**: the pins of a D2F fall on the holes, the two bodies 8 steps apart, 20.32 instead of
+  20.1: each plunger is 0.11 mm further out, under its tab all the same. The pins of the B3F fall
+  0.1 mm off in X and 0.04 mm in Y; its two pegs fall between the holes, to be drilled. Open the
+  holes of the pins to 1.2 if they do not enter.
+- With an ohmmeter, before fitting: open at rest, closed when pressed, between GND and the signal.
+
+Order of the stack, from the top down. The screws come from below, into the inserts of the body:
+
+| | Snooze, 4 × M3 × 16 | Standby, 2 × M3 × 6 |
+|---|---|---|
+| 1 | bosses of the body, with their inserts | bosses of the body, with their inserts |
+| 2 | `a-snooze-pad`, its leaves 0.8 thick on the bosses | `a-standby-cap`, its flange inside, on the plunger |
+| 3 | `a-snooze-stop`, its four posts 8.2 high | |
+| 4 | circuit, switches up | circuit, switch up, **right against the bosses** |
+| 5 | screw heads, 3.0 high | screw heads, 3.0 high |
+
+- The frame of the stop, 6.4 mm high, lies on the snooze circuit. On the upper face, joints and wires stay in its
+  window: X ±26, Y ±9. Everything else goes below, clear of the four heads. The pins stand out by about
+  2 mm there.
+- The upper face of the standby circuit stays bare around its two screw holes, over the Ø8.6 of the bosses.
+- Screw left in the insert hole: 5.4 mm for snooze and 4.4 mm for standby, less if the boards are thicker than 1.6; the
+  holes are 6.7 deep.
+
+How the inserts go in, and which key turns the screws:
+[Inserts of the top](enclosure-a.md#inserts-of-the-top).
+
 ## Pins
 
 The buttons and the encoder go to the RP2040 of the USB to I2S bridge, not to the Luckfox
@@ -165,8 +222,21 @@ measured in the dark, with the screen off, on the night clock and on a bright sc
 below those of a lit room. A hand on the snooze pad or on the knob shades it for a moment, so a short
 dark reading must not switch the clock.
 
-Module: BH1750 on a GY-302, in hand ([bom.md](bom.md)), on I2C2 at 0x23 (ADDR left free, low on the module:
-**to be checked** with an ohmmeter), kernel `bh1750` IIO driver.
+Module: BH1750 on a GY-302, in hand ([bom.md](bom.md)), on I2C2 at 0x23, kernel `bh1750` IIO driver.
+
+**ADDR is tied to GND on the board**, by a short wire ([where it runs and its length](enclosure-a.md#wire-from-addr-to-gnd)).
+Tried on 2026-12-31 on the board in hand: with ADDR free, it answered neither at 0x23 nor at 0x5C; with ADDR on GND
+it answered at 0x23 40 times out of 40, and the driver found it by itself at both starts that followed. The
+chip wants a firm level on this pin: low gives 0x23, high 0x5C (ROHM datasheet).
+
+Another GY-302 may be wired otherwise. Before soldering its leads, unpowered, with an ohmmeter:
+
+- **ADDR to GND**: a few kΩ, or less: the module pulls it low by itself, the wire is not needed, and does no harm.
+  Open: solder the wire.
+- **ADDR to VCC**: a few kΩ: this module pulls it high. The wire may be soldered all the same, it wins and gives 0x23.
+  A short: do not solder it, it would join VCC to GND; find the link first.
+- If both readings give a few kΩ, one goes through the rest of the board: the lower one is the real link.
+- Once the wire is on: ADDR to GND beeps, ADDR to VCC and VCC to GND do not.
 
 | Board in hand | Value | Source |
 |---|---|---|

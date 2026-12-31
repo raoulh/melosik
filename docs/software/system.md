@@ -73,8 +73,63 @@ the licence chosen, then each text once with the crates that share it.
 - The firmware of the bridge and the tool that writes it have their own files,
   `NOTICES-bridge-firmware.txt.gz` and `NOTICES-bridge-tool.txt.gz`, from
   `src/bridge/notices/notices.py`, with the same rules.
-- Not covered: the Rust standard library and the rest of the image (kernel, BusyBox, system
-  libraries, Wi-Fi firmware).
+- The Rust standard library is linked into every program and is no crate of the lock file: the
+  same script writes its notices as `NOTICES-std.txt`, from the texts of the toolchain.
+- The rest of the image has its own list: [Licences of the image](#licences-of-the-image).
+
+### Licences of the image
+
+The image build writes a folder `legal/` beside `flash/`; the image holds the same files,
+compressed, in `/usr/share/doc/melosik/`.
+
+| File | Content |
+|---|---|
+| `LICENCES.txt` | each component with its version, licence, image file and source; the owner of each program, library, kernel module and firmware; then each licence text once |
+| `NOTICES.txt`, `NOTICES-bridge-*.txt` | the Rust libraries of the app, of the bridge firmware and of its tool |
+| `NOTICES-std.txt` | the Rust standard library |
+
+- `src/system/scripts/legal.py` writes the list at the end of `post-build.sh`. The packages come
+  from Buildroot's `make legal-info`; the kernel, U-Boot, the Rockchip programs, the Wi-Fi driver
+  and its firmware, Buildroot and our programs come from `src/system/legal/legal.toml`.
+- A package without a licence, without a text or without a public source stops the build and is
+  named. An `[[exception]]` of `legal.toml` then gives the text, its source and the reason, for one
+  version.
+- A program, library, module or firmware that no component owns stops the build too. If no package
+  installs it, it needs a `[[part]]` of `legal.toml` that names it in `files`.
+- A part without a text says so with `without_text = true` and a `reason`: only the Wi-Fi firmware
+  does. The list then says `no text`.
+- `image.py check` reads the list again in the built tree, without the code that wrote it. It also
+  asks for the parts that own no file there, such as U-Boot, and for the packages of data.
+- An image build removes the `legal/` and `sources/` of the previous image, and puts the new
+  `legal/` in place with `flash/`.
+- The owner is not given for scripts, configuration, links and data files: they carry no mark
+  that tells them apart from files made by the build. Their packages are in the list all the same.
+
+The sources to publish with an image are gathered apart, from the output of its build:
+
+```sh
+src/system/scripts/sources.sh <worktree>
+```
+
+It writes `sources/` beside `legal/`, in `scratch/cache/image/<worktree name>/`: the archive and
+the patches of each package, the Rust libraries, the SDK trees of the kernel, of U-Boot and of
+the Wi-Fi driver, Buildroot, this repository at the commit of the image, a `README.txt` that says
+what each file is, and `SHA256SUMS`, written last. It refuses an image built from modified
+files, a worktree with modified files, and a container changed since the image.
+
+Each Rust library is compared with its checksum in the `Cargo.lock` of the image. One that the
+image takes from a folder of this repository, such as `src/app/vendor/i-slint-backend-linuxkms`, is
+not in `crates/`: the published one is not the one in the image. `README.txt` names it, with its
+folder in the archive of this repository.
+
+The first publication of an image must join:
+- the content of `legal/`, beside the image;
+- the content of `sources/`, at the same place as the image and for as long as the image is there;
+- the commit of the image, on the public repository.
+
+The Wi-Fi firmware is published in the image although no licence is stated for it (D-35). To be
+confirmed before publishing: the archives of the driver and of U-Boot also hold this firmware and
+the Rockchip programs, as the SDK ships them.
 
 ## Board config
 

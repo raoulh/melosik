@@ -255,16 +255,60 @@ before the rear cap goes on.
 
 ## Wires of the light sensor
 
-Four wires of 26 to 28 AWG, on the pads printed VCC, GND, SCL and SDA. ADDR stays free.
+Four wires of 26 to 28 AWG, on the pads printed VCC, GND, SCL and SDA. ADDR has none: it is
+[tied to GND on the board](#wire-from-addr-to-gnd).
 
 **On the board**: the wires come from the bare back, their stripped ends go through the holes and are soldered on
-the **chip side**, then cut lower than the top of the regulator.
+the **chip side**, then cut at 0.8 mm at most over the bare board. The roof of the slot stops at 1.0 mm there, just
+under the top of the regulator.
 - The right lip covers 1.4 mm of the board from its long edge, and the pad of VCC starts 0.7 mm from this edge:
   a joint on the back would lie on the lip. The bare wire of VCC leans to the middle of the board as it leaves
   its hole; its insulation starts there. About 0.3 mm is left to the lip, 0 at worst with the 0.3 mm of
   the photos.
 - No lip is cut. If the VCC wire rubs, shave 0.3 mm off the inner edge of the right lip, over the first 5 mm behind
   the front stop: nothing more, this lip is a rail only 1.5 mm thick.
+
+### Wire from ADDR to GND
+
+Why: [Light sensor](controls.md#light-sensor). An insulated wire, on the chip side, flat on the board:
+
+```
+   rear        regulator and small parts
+               ADDR   .-----------------.
+   the wire      |                      |        about 3 mm from the pin edge
+   pins        ADDR   SDA    SCL       GND   VCC
+   front stop  =================================
+```
+
+| | Value | From |
+|---|---|---|
+| Between the two pins | 7.62 mm | three pitches of 2.54 |
+| Length of the wire along this path | 10.5 mm, plus the two ends that enter the holes | 7.62 + 2 × 1.45, from the row of the pins, 1.2 mm from the edge, to the axis of the wire, 2.65: `LIGHT_BOARD`, `LIGHT_ADDR` |
+| Free band behind the joints of SDA and SCL, up to the regulator | 2.05 to 3.5 mm from the pin edge, 1.15 mm wide once the 0.3 mm of the photo are taken off | `LIGHT_BOARD` |
+| Height under the roof as printed, over the bare board | 1.0 mm for a board of 1.6 mm, **to be measured** | `LIGHT_SEAT` |
+| **Largest wire, insulation included, and largest joint** | **0.8 mm**, 0.2 mm is left under the roof | `LIGHT_ADDR`, checked by `hw/cad` |
+
+- **Which wire**: solid 30 AWG for wire wrapping is 0.51 mm over its insulation ([McMaster-Carr
+  3113N6](https://www.mcmaster.com/product/3113N6/), read 2026-12-31). The 26 to 28 AWG of the leads, Ø1.5 mm
+  taken, does **not** pass.
+- The row of the pins is read on photos, within 0.3 mm: the wire may touch the joints of SDA and SCL, so its insulation
+  stays whole there. It goes behind them, never over them.
+- **Check with a caliper**, whatever the thickness of the bare board: from the bare back to the top of the wire and of
+  each joint, **2.4 mm at most**. That is the slot as drawn, 2.6 mm, less 0.2: if the printed one is lower, count from
+  its measured height.
+- The whole way in counts: the board slides from the rear, and the wire goes under all the roof. The sanded strip,
+  X 117.7 to 121.7, covers the way of the regulator, not that of the wire.
+- The tape on the chip is 8 mm behind: the wire does not touch it.
+- **Nothing stands out of the back at ADDR.** On this side the board does not lie on a lip of 1.5 mm but on the wall
+  of the chamber, solid up to X 112: it covers 1.9 mm of the board, and about 0.2 mm of the hole of ADDR.
+  Solder the end from above, cut it flush below. At GND, the wire shares the pad with the lead, which comes from
+  below.
+
+If it jams, on the printed body, in this order: flatten the joints with a file; take a thinner wire;
+last, sand the roof by 0.2 mm, the same depth as for the regulator, on a wider strip: X 111 to 121.7, from the rear
+to Y 91. The lips and the wall of the chamber are not cut.
+
+### Path of the lead
 
 **Path**: under the board, below the right rail, then to the right, taped under the flat of the knob dish (X 128
 to 138, Y 90 to 100), before the encoder. From there it drops to its plug above the Luckfox. It passes neither
@@ -562,6 +606,49 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
 - The clamp taps the face only: a thread in the wall and in the face at once can hold a gap open
   between them.
 
+### Inserts of the top
+
+Six inserts are set from below, under the top: four for snooze, two for standby. The floor of the body is in the way
+of an iron. Bare body: the heights are given by `hw_cad`, over a tool of Ø6; the last line is the edge of the
+body, Y 125, less the Y of the holes:
+
+| | Snooze | Standby |
+|---|---|---|
+| From the floor to the mouth of the insert hole | 127.6 to 129.3 mm | 123.7 and 126.0 mm |
+| From the floor to the screw heads, circuit in place | 114.0 mm at least | 119.1 mm at least |
+| From the rear opening to the hole | 55.5 and 90.5 mm | 21 and 35.1 mm |
+
+**An iron does not stand upright there**: the shortest whose size was found is 155 mm long with its tip ([Pinecil
+V2](https://pine64.org/documentation/Pinecil/Further_information/Specifications/), read 2026-12-31), without its
+cable. No maker's page was found for a bent tip nor for another way in.
+
+**Not tried.** No sure way is known. To be tried in this order, on a printed scrap first: a boss of Ø8.6 at least
+with a blind hole of Ø4.0 × 6.7, in the same plastic, under a board held 124 mm above it. One boss per trial.
+Before any heat, try the iron **cold** in the empty body: does it reach the six holes without touching a wall?
+
+1. **Iron lying flat.** The body is upside down, its top on a cloth: the holes look up and the insert stands in its hole.
+   Before that, screw the insert on an M3 × 16, a nut locked against it, the end of the screw level with the end of the
+   insert: the hole is only 1 mm deeper. The iron comes in level through the rear opening and lies on the **head
+   of the screw**, 13 mm above the boss at the end of the push. Hold the screw upright with pliers and push gently,
+   until the nut touches the boss.
+2. **Screw heated outside.** The same screw, nut and insert, held in pliers, heated by the iron outside the body, then
+   brought in and pushed at once. It cools on the way: likely too cold for the two front holes.
+3. **Glue**, if the first two fail: an epoxy around a cold insert, in a hole opened until it goes in by hand. Keep it
+   out of the thread.
+
+- **Burns**: the screw, the nut and the pliers get as hot as the iron, and stay so for a while. Air the room.
+- Each time: let it cool completely, hold the screw while undoing the nut, then take the screw out. Good if the insert
+  is straight and level, the boss not split, and it does not turn with a tightened screw.
+- The heat and the time are not known: note them on the scrap. A steel screw is slower than the insert
+  alone. PLA softens from 52 °C: the barrel of the iron stays away from the walls.
+- For the two left snooze holes, X 117.5, come from their right: a boss of the drawer stands behind them.
+- Do these six **first**, in the empty body. Start with the two of standby, the nearest to the rear opening.
+
+**Key for their screws**: a 2.5 mm hexagon key, bent, its long arm up. ISO 2936 gives 58.5 mm for the normal one and
+87.5 mm for the long one ([fasten.it](https://fasten.it/en/Norms/Norm/DIN%20ISO%202936), read 2026-12-31): both
+pass. The extra long one, 114.5 mm, does not pass under the snooze screws. A straight driver passes up to about 110 mm,
+handle included.
+
 ### Screws of the speaker
 
 Six M3 × 10 button head screws ISO 7380-1, in steel, **without a washer**. The pocket of the ring is
@@ -683,7 +770,7 @@ clamp.
 
 ## Assembly order
 
-1. **Body**: the inserts, each from its own side.
+1. **Body**: the inserts, each from its own side, the six [under the top](#inserts-of-the-top) first.
 2. **Radiator** on the chamber back, with its gasket and 4 screws; then the back into the body, with
    sealant and 6 screws.
 3. **Speaker** from the front: wadding through its opening, gasket, wires through their hole, then
@@ -692,14 +779,14 @@ clamp.
 4. **Screen**, on the bench: into the face from the front, the tail passed by hand.
 5. **Face** on the body, speaker ring on its magnets. The clamp from the rear opening: two upper
    screws straight, two lower ones with a ball-ended key, 9° off.
-6. **Light sensor**, its four wires soldered and its slot tried with the bare board before that
-   ([Places for the light sensor](#places-for-the-light-sensor)): from the rear into its two grooves, chip up, pins to
-   the front, up to its stop; a dot of glue at its rear edge, its lead taped under the top.
+6. **Light sensor**, its four wires and [the one from ADDR to GND](#wire-from-addr-to-gnd) soldered and its slot tried
+   with the bare board before that ([Places for the light sensor](#places-for-the-light-sensor)): from the rear
+   into its two grooves, chip up, pins to the front, up to its stop; a dot of glue at its rear edge, its lead taped under the top.
 
    Before steps 7 and 8, on the bench: solder [their wires](#wires-of-the-buttons-and-of-the-encoder) on the
    standby and snooze circuits and on the encoder, and try them on the bridge board.
 7. **Standby** cap from below, its flange inside, then its circuit, 2 screws from below; then snooze pad,
-   stop and circuit, 4 screws from below.
+   stop and circuit, 4 screws from below: [the circuits and their order](controls.md#the-two-button-circuits).
 8. **Encoder** from below, its nut on the floor of the dish, then the knob.
 9. **Drawer**, on the bench, in this order:
    - The three M2.5 × 14 of the Luckfox, from below in tray 2: the two left holes and the rear right one, held
@@ -828,7 +915,7 @@ clamp.
     [notch](#notch-of-the-printed-rear-cap) first.
 
 The screen and the face come out only once the top controls are out. The tool room was checked with an
-**assumed** 80 mm driver; the compartment leaves about 115 mm.
+**assumed** 80 mm driver; the compartment leaves 114.0 mm at least ([key](#inserts-of-the-top)).
 
 ## Printing and dry fit
 
@@ -840,6 +927,7 @@ Parameters are in `hw/cad/params.py`.
 | Test | Zone to cut | Look at | If it fails |
 |---|---|---|---|
 | Insert hole Ø4.0 | `a-chamber-back`, one radiator boss | insert straight and flush, boss not split, no turning when tightened | `INSERT`, `HOLE_ALLOWANCE` |
+| Inserts of the top, set from below: **not tried** | a scrap with bosses of Ø8.6 and blind holes of Ø4.0 × 6.7, under a board 124 mm above | the same, by one of the [three ways](#inserts-of-the-top) | the next way |
 | Ø3.4 hole and countersink | `a-drawer`, one corner of the plate | the screw passes freely, its head is flush | `HOLE_ALLOWANCE`, `M3_HEAD` |
 | Speaker boss | `a-body`, around one hole of the speaker, first 20 mm above the bed | insert flush, no split | `SPK_BOSS_N`, `INSERT` |
 | Leaves of the snooze pad, 0.8 × 4 mm | `a-snooze-pad`, whole | bent 1.5 mm several hundred times: no crack, no set | `TOUCH` |
@@ -1003,11 +1091,13 @@ edges of the plinth (1.04 mm each), the UPS module beside the fuse holder (1.05 
   (Ø1.5 mm taken), the room for a finger under the bridge board.
 - **Controls**: height of the D2F and B3F once soldered, total travel of the B3F (not published, 1.0 mm
   taken), depth of the recess of the knob over the encoder nut and of its bore.
+- **Button circuits**: thickness of the strip board (1.6 mm taken), length of the 2.5 mm key.
 - **Feet**: height, 5 mm taken. The [vendor page](bom.md#screws-inserts-and-small-hardware) gives 5 and 6 mm;
   4.6 mm at least. Diameter, 20.6 mm taken, 1.04 mm to the edges of the plinth.
 - **Light sensor**: height of the printed slot, thickness of the bare board (1.6 mm taken), which part is the
-  tallest, height of the edge capacitor (0.9 mm taken), insulation of its wires (Ø1.5 mm taken), ADDR level and
-  pull-ups ([controls.md](controls.md#light-sensor)).
+  tallest, height of the edge capacitor (0.9 mm taken), insulation of its wires (Ø1.5 mm taken), height over the
+  [wire from ADDR to GND](#wire-from-addr-to-gnd) (2.4 mm at most from the back), pull-ups
+  ([controls.md](controls.md#light-sensor)).
 - **Housing of the I2C wires on the Luckfox**: 14.2 mm high taken, that of the plug of the buttons; room of its
   wires above it, 3.6 mm taken. The place of its pins comes from the STEP file of the Luckfox.
 - **AMP Pro, electrical**: the V3.2 in hand has no I2C pull-ups (SDA and SCL float at about 1.15 V,

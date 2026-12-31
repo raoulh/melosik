@@ -205,10 +205,14 @@ content, not by the letter: the letter only says which formats LMS may send.
 - Mixer, under the built-in alarm sound: a control that fails keeps its level, the one of the music
   or of a card just plugged in, and could leave the ring too low to wake anybody. It is therefore
   attached and set to 0 dB again every second, counted from the end of the last try, for as long as
-  that sound plays: one `WARN` at the first failure, one line when it is taken at last. An output without a
-  hardware volume says so, which is no failure, and is not asked again. A control given up for the
-  music is tried again as soon as the sound starts. If it still refuses when the sound stops, the
-  music goes on in software until the next `open`.
+  that sound plays: one `WARN` at the first failure, one line each time it is taken, both with the
+  time the try took (`took`). A try runs on the audio thread: one longer than the buffer of the
+  output (`alsa_buffer_ms`) cuts the sound. One that fails after more than 200 ms is therefore the
+  last one until the output opens again, or another alarm sound starts, and its `WARN` says so: a
+  ring too low is better than a ring silent most of the time. An output without a hardware volume
+  says so, which is no failure, and is not asked again. A control given up for the music is tried
+  again as soon as the sound starts. If it still refuses when the sound stops, the music goes on in
+  software until the next `open`.
 - `null` and `file:`: paced by a clock, with a virtual buffer of `alsa_buffer_ms`, so that a
   track lasts its duration. ALSA's own `null` PCM does not pace writes.
 - `file:` is a test tool, not a recorder. The file is rewritten at each `open`, including the

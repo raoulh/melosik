@@ -346,7 +346,8 @@ given, not from one the server still tells from before.
   does (`ramp_ms`, 20 ms). During the rise of the first 20 s, a louder choice keeps the end of the
   rise and only moves its top; one under the gain already reached is heard at once.
 - The built-in sound sets its volume in the samples, with the control of the sound card at 0 dB. A
-  control that refuses that level leaves the ring lower than asked: it is tried again every second ([audio.md](audio.md#outputs), Mixer).
+  control that refuses that level leaves the ring lower than asked: it is tried again every second,
+  unless a try takes so long that it cuts the sound ([audio.md](audio.md#outputs), Mixer).
 - **The choice belongs to the ring**: it holds for this ring and for those after its snoozes,
   whichever sound plays next. A stream that takes over from the built-in sound is given it, and the
   built-in sound that covers a silent stream starts with it.
@@ -359,7 +360,9 @@ given, not from one the server still tells from before.
 - **A first ring sends its level only just after a volume chosen for the music**: LMS sets the one
   of the alarm by itself, but the choice may land after it. When the ring begins less than 5 s after
   a volume chosen on this device, its level is sent once, as after a snooze. The music gets the
-  choice afterwards.
+  choice afterwards, even when LMS had told nothing since: music at 40, one notch up to 42, a ring at
+  70 before LMS tells 42, the music ends at 42. LMS may have noted 40 before its alarm and puts it
+  back: the app then sends 42. A volume told by LMS between the choice and the ring takes its place.
 - **An order sent for a ring is checked, for this ring only**: it may be lost, or an older one for
   the music may land after it. 2.5 s after it, if the volume told by LMS is another one, the level
   is sent again, and so on for 30 s at most. Once that check finds the right volume, the app sends
@@ -390,7 +393,8 @@ that volume is not known, the notch counts from what LMS tells. Limits:
   at an earlier one. Someone who chooses exactly one of them just after the ring is not told from
   it. LMS may still tell an older volume for 2.5 s after an order: a choice made within that time is
   noticed only after it. The knob of the device is no exception when its notch does not count from a
-  volume owed: the alarm is told when it was turned, not to which volume;
+  volume owed: the alarm then keeps the choice only for a ring that begins before LMS tells a
+  volume;
 - music still playing 5 s after the end of the ring keeps the volume of the ring for good: a
   volume that changes by itself later would surprise more;
 - during a snooze a notch still counts from the level of the ring. The volume chosen then is lost
@@ -412,8 +416,11 @@ that volume is not known, the notch counts from what LMS tells. Limits:
   choice just after, the level of the ring is neither sent nor checked;
 - a volume chosen on another controller just before an alarm is not seen as a choice: nothing is
   sent;
-- a volume chosen here just before an alarm, which LMS had not told yet when the alarm began, is
-  lost for the music: it gets the one from before. One counted from a volume owed is kept;
+- a volume chosen here just before an alarm is lost for the music if LMS tells the one from before
+  it once more, after the choice and before the alarm: nothing tells it from a later choice;
+- after a ring that began on a choice LMS had not told, the volume from before that choice is taken
+  for the one that LMS puts back: someone who chooses exactly that one just after the ring gets the
+  choice back;
 - the volume from before is not known to an app that joined the server, or started, during the
   alarm: the one of the ring stays;
 - a player muted before the alarm reads as 0, and gets 0 back.

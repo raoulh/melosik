@@ -207,6 +207,98 @@ fn a_once_alarm_rung_early_rings_again_across_a_restart() {
     }
 }
 
+/// Set back two hours while the app runs, then the app is off from before 7:00 until just after:
+/// it no longer knows how the clock was.
+fn started_late(s: &Scheduler) -> (Scheduler, Vec<AlarmAction>) {
+    let text = toml::to_string(&s.saved()).unwrap();
+    started(toml::from_str(&text).unwrap(), due() + 5 * MIN)
+}
+
+#[test]
+fn a_once_alarm_rung_early_rings_when_the_app_starts_just_after_its_time() {
+    for repeat in [false, true] {
+        for set in [BY_NETWORK, BY_HAND, Tick] {
+            let alarm = LocalAlarm {
+                repeat,
+                ..once("a", 0)
+            };
+            let (mut s, _) = with(vec![alarm], due() - MIN);
+            s.on_input(Tick, due());
+            s.on_input(Stop, due() + MIN);
+            let back = due() + MIN - 2 * HOUR;
+            let out = s.jump(set.clone(), back);
+            assert_eq!(out.last(), Some(&AlarmAction::Persist), "{repeat}, {set:?}");
+            assert_eq!(rings(&mut s, back + MIN, HOUR), []);
+
+            let (mut s, out) = started_late(&s);
+            assert_eq!(starts(&out), 1, "{repeat}, {set:?}");
+            s.on_input(Stop, due() + 6 * MIN);
+            let next: &[_] = if repeat { &[due() + DAY] } else { &[] };
+            assert_eq!(rings(&mut s, due() + 7 * MIN, DAY), next);
+        }
+    }
+}
+
+/// The sound of the early ring, or its snooze, is in the file with the alarm's own time.
+#[test]
+fn a_once_alarm_whose_early_ring_was_cut_rings_once_when_the_app_starts_after_its_time() {
+    for snoozed in [false, true] {
+        for set in [BY_NETWORK, BY_HAND, Tick] {
+            let mut s = ringing();
+            if snoozed {
+                s.on_input(Snooze, due() + MIN);
+            }
+            let back = due() + MIN - 2 * HOUR;
+            s.jump(set.clone(), back);
+            s.on_input(Tick, back + MIN);
+            assert!(s.saved().ring.is_some());
+
+            let (mut s, out) = started_late(&s);
+            assert_eq!(starts(&out), 1, "{snoozed}, {set:?}");
+            s.on_input(Stop, due() + 6 * MIN);
+            assert_eq!(rings(&mut s, due() + 7 * MIN, 2 * DAY), []);
+        }
+    }
+}
+
+/// The clock was right at the ring, then wrong for a while.
+#[test]
+fn an_answered_alarm_counts_again_in_the_file_when_the_clock_is_set_right_again() {
+    let (mut s, _) = with(vec![daily(0)], due() - MIN);
+    s.on_input(Tick, due());
+    s.on_input(Stop, due() + MIN);
+    s.jump(BY_NETWORK, due() - 2 * HOUR);
+    assert_eq!(s.saved().last_fired, None);
+    let out = s.jump(BY_NETWORK, due() + 2 * MIN);
+    assert_eq!(starts(&out), 0);
+    assert_eq!(out.last(), Some(&AlarmAction::Persist));
+    assert_eq!(s.saved().last_fired, Some(DUE));
+    let (mut late, out) = started_late(&s);
+    assert_eq!(starts(&out), 0);
+    for s in [&mut s, &mut late] {
+        assert_eq!(rings(s, due() + 6 * MIN, DAY), [due() + DAY]);
+    }
+}
+
+/// Its clock is a little ahead: the answer given to the early ring is not for this one.
+#[test]
+fn the_early_answer_to_a_once_alarm_does_not_stop_the_real_ring_of_the_server() {
+    let mut s = answered();
+    let now = due() - 2 * HOUR;
+    s.jump(BY_NETWORK, now);
+    come_back(&mut s, DUE, now + MIN);
+    assert_eq!(rings(&mut s, now + 2 * MIN, HOUR + 57 * MIN), []);
+    let there = ServerAlarm {
+        state: Some(ServerAlarmState::Ringing),
+        next: None,
+        ..ServerAlarm::default()
+    };
+    let out = s.on_input(AlarmInput::ServerAlarm(Some(there)), due() - SEC);
+    assert!(!out.iter().any(|a| matches!(a, AlarmAction::Tell(_))));
+    s.on_input(Tick, due());
+    assert!(s.is_ringing());
+}
+
 #[test]
 fn a_once_alarm_rung_early_rings_once_with_the_server_back_before_its_time() {
     let now = due() - 2 * HOUR;

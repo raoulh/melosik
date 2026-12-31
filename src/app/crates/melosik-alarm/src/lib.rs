@@ -742,7 +742,7 @@ impl Scheduler {
             version: FILE_VERSION,
             alarms: self.alarms.clone(),
             alarms_on: self.alarms_on,
-            last_fired: self.last_fired.map(unix),
+            last_fired: self.last_fired.filter(|_| !self.rung_too_soon()).map(unix),
             snooze_s: self.server_snooze.map(|d| d.as_secs()),
             default_volume: self.default_volume,
             ring: self.saved_ring(),
@@ -1039,9 +1039,11 @@ impl Scheduler {
         let Some(s) = self.aside.take_if(|s| !is_far_ahead(s.until, now)) else {
             return;
         };
-        // One still to come, after a clock set back, is announced and rings.
+        // One still to come, after a clock set back, is announced and rings. So does one whose
+        // sound was to go on before its own time: the clock was set back under it.
         if !self.clock_ran(now, FUTURE_SLACK)
             && s.due <= now
+            && s.until >= s.due
             && self.last_fired.is_none_or(|f| f < s.due)
         {
             self.last_fired = Some(s.due);
@@ -1073,6 +1075,9 @@ impl Scheduler {
     /// silent until then. It is not forgotten: it counts again if the clock had lost the time,
     /// or the catch-up would ring an alarm already answered. Nearer, it is a small correction of
     /// the clock just after the ring.
+    ///
+    /// The file goes without one known to have rung early: read after its time, by an app that no
+    /// longer knows the clock was set back, it would hide the real ring.
     fn check_last_ring(&mut self, now: SystemTime) {
         let window = self.cfg.catch_up_max;
         let far_ahead = self.last_fired.is_some_and(|f| f > now + window);
@@ -1081,9 +1086,12 @@ impl Scheduler {
         }
         if self.last_far_ahead && !far_ahead && self.clock_ran(now, window) {
             self.last_fired = None;
+            self.owed.done = None;
             self.dirty = true;
         }
+        let in_file = !self.rung_too_soon();
         self.last_far_ahead = far_ahead;
+        self.dirty |= in_file == self.rung_too_soon();
         let Some(last) = self.last_fired.filter(|_| !far_ahead) else {
             return;
         };
@@ -1097,6 +1105,12 @@ impl Scheduler {
             self.owed.done = None;
             self.dirty = true;
         }
+    }
+
+    /// The clock was seen going back by more than the catch-up window since the last ring. Read
+    /// from the file, a ring as far ahead may as well be right, under a clock that lost the time.
+    fn rung_too_soon(&self) -> bool {
+        self.last_far_ahead && self.last_zero.is_some()
     }
 
     fn name(&mut self, names: &[(String, String)]) {

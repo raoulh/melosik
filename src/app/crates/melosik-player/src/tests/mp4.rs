@@ -138,7 +138,7 @@ impl<'a> M4a<'a> {
             let meta = [&[0; 4], &handler[..], &boxed(b"ilst", &ilst)].concat();
             udta = boxed(b"udta", &boxed(b"meta", &meta));
         }
-        let mut moov = vec![found(self.file, b"mvhd"), &tracks, &udta];
+        let mut moov = [found(self.file, b"mvhd"), &tracks, &udta];
         if self.tag_first {
             moov.swap(1, 2);
         }
@@ -168,7 +168,7 @@ impl<'a> M4a<'a> {
             boxed(b"stco", &words(&[&[0], &chunks[..]].concat()))
         };
         let mut runs = vec![0, 1, 1, PER_CHUNK, 1];
-        if left.len() % PER_CHUNK > 0 {
+        if !left.len().is_multiple_of(PER_CHUNK) {
             runs[1] = 2;
             runs.extend([chunks[0], left.len() % PER_CHUNK, 1]);
         }

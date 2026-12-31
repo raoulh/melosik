@@ -63,7 +63,7 @@ fn assert_is_the_sine(what: &str, out: &[i32], from: usize) {
 #[track_caller]
 fn assert_goes_on(what: &str, out: &[i32]) {
     // The period of the lower sine is 100 frames at 44.1 kHz, 109 at 48.
-    for (i, window) in out.chunks_exact(2 * 110).enumerate() {
+    for (i, window) in out.as_chunks::<{ 2 * 110 }>().0.iter().enumerate() {
         let peak = window.iter().map(|s| s.unsigned_abs()).max().unwrap();
         assert!(peak > HALF / 10 * 9, "{what}: {peak} at {}", 110 * i);
     }

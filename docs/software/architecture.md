@@ -818,10 +818,10 @@ What the screen makes of it: [ui.md](ui.md#battery).
     at start-up, the Settings page says that changes will not be kept.
   - `paths.data_repaired` names another one, read the same way: the Settings page says that some
     settings may be missing, and the changes are kept. `paths.data_unavailable` wins over it.
-- A power cut or an exit with code 70 (watchdog, panic) inside the 2 s window loses only the
-  settings changed less than 2 s before it. While the storage refuses writes, it loses every
-  setting changed since the last write that succeeded. Either way,
-  the file on disk stays the previous valid one, never a corrupted one.
+- A power cut or an exit with code 70 (watchdog, panic) loses only the changes not yet
+  written: those of the last run of changes less than 2 s apart. While the storage refuses
+  writes, it loses every setting changed since the last write that succeeded. Either way, the
+  file on disk stays the previous valid one, never a corrupted one.
 - **`searches.toml`** holds the last five searches ([ui.md](ui.md#search)), one list for the player:
   `[[search]]` tables with `words` (256 bytes at most) and `day`, the local day of the search
   counted from 1970-01-01. It is written at each search. A damaged file, or one over 16 KiB,

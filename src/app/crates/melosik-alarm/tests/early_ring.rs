@@ -283,20 +283,27 @@ fn an_answered_alarm_counts_again_in_the_file_when_the_clock_is_set_right_again(
 /// Its clock is a little ahead: the answer given to the early ring is not for this one.
 #[test]
 fn the_early_answer_to_a_once_alarm_does_not_stop_the_real_ring_of_the_server() {
-    let mut s = answered();
-    let now = due() - 2 * HOUR;
-    s.jump(BY_NETWORK, now);
-    come_back(&mut s, DUE, now + MIN);
-    assert_eq!(rings(&mut s, now + 2 * MIN, HOUR + 57 * MIN), []);
-    let there = ServerAlarm {
-        state: Some(ServerAlarmState::Ringing),
-        next: None,
-        ..ServerAlarm::default()
-    };
-    let out = s.on_input(AlarmInput::ServerAlarm(Some(there)), due() - SEC);
-    assert!(!out.iter().any(|a| matches!(a, AlarmAction::Tell(_))));
-    s.on_input(Tick, due());
-    assert!(s.is_ringing());
+    // Set back far before the alarm, then to a few minutes before.
+    for (left, now) in [
+        (due() + MIN, due() - 2 * HOUR),
+        (due() + 30 * MIN, due() - 5 * MIN),
+    ] {
+        let mut s = answered();
+        s.on_input(Tick, left);
+        s.jump(BY_NETWORK, now);
+        come_back(&mut s, DUE, now + MIN);
+        let silent = due().duration_since(now).unwrap() - 3 * MIN;
+        assert_eq!(rings(&mut s, now + 2 * MIN, silent), []);
+        let there = ServerAlarm {
+            state: Some(ServerAlarmState::Ringing),
+            next: None,
+            ..ServerAlarm::default()
+        };
+        let out = s.on_input(AlarmInput::ServerAlarm(Some(there)), due() - SEC);
+        assert!(!out.iter().any(|a| matches!(a, AlarmAction::Tell(_))));
+        s.on_input(Tick, due());
+        assert!(s.is_ringing());
+    }
 }
 
 #[test]

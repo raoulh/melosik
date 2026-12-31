@@ -168,7 +168,8 @@ date they were read; "not read" means no vendor page was read, and the line is n
 
 - The speaker screws must be steel: the magnets of the ring stick to their heads. A stainless A2
   or A4 screw does not hold them: [how to tell](enclosure-a.md#screws-of-the-speaker). They go in
-  without a washer, the ring has no room for one.
+  without a washer, the ring has no room for one. The page of the vendor gives neither the standard
+  nor the size of the head: [to be measured](enclosure-a.md#to-be-measured-on-receipt).
 - Magnet pull: about 740 g each, on thick steel and in contact (page of the S-06-02-N, read
   2026-12-24). It is not the pull of the cap, magnet to magnet through the prints: to be tried.
 - 12328, the M3 × 16 screws: the address of the page says "wood screw", its title an M3 cap screw.

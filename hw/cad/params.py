@@ -29,7 +29,7 @@ BOSS = INSERT["d"] + 2 * INSERT["wall"] + 0.6
 
 M3 = 3.4  # ISO 273, medium fit
 M3_HEAD = 6.8  # ISO 10642 countersunk head, 6.72 at most
-# Thread pitch 0.5: five threads, reached only if a gasket is not pressed at all.
+# Thread pitch 0.5: five threads. A choice of the project, no source gives a minimum.
 MIN_THREAD = 2.5
 M25 = 2.9  # ISO 273, medium fit
 M25_HEAD = 5.2  # DIN 965 countersunk head, 4.7 at most
@@ -120,7 +120,10 @@ if not 0.0 < SQUEEZE < 0.2:
 # --- ring --------------------------------------------------------------------------------------
 RING_GAP = 0.4  # around it, in the face: it comes off by hand
 RING_HEAD = dict(d=7.0, bolt=90.8, n0=-6.45)  # pockets for the heads of the speaker screws
-HEAD_PLAY = 0.2  # least room around the heads: the ring must rest on the flange, not on them
+# Least room around the heads: the ring must rest on the flange, not on them. Not GAP: the largest
+# head leaves 0.25 mm on the side of its pocket and 0.30 mm above. The pocket has no print
+# allowance, so the printed one can be tighter.
+HEAD_PLAY = 0.2
 MAGNET_BOLT = 93.0  # as far out as the ring allows, still over the heads
 MAGNET_HOLE = dict(d=d.MAGNET["d"] + 0.2, n0=-8.5)
 

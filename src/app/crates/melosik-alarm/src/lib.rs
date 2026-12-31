@@ -321,8 +321,8 @@ pub enum AlarmInput {
     Untold(Untold),
     /// The screen asks the server to change the alarm of this id, whatever comes of it.
     Changing(String),
-    /// Answers [`AlarmAction::TurnOff`]. To be followed by a new list of the server's alarms,
-    /// the only thing that has a failed order sent again.
+    /// Answers [`AlarmAction::TurnOff`]. The next list of the server's alarms has a failed order
+    /// sent again, and only a few times: better not to ask for that list at once.
     TurnedOff {
         id: String,
         outcome: TurnOff,

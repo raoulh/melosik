@@ -1609,7 +1609,11 @@ impl Alarm {
             };
             // As a change: a list read before it still has the alarm on.
             news.changed(AlarmInput::TurnedOff { id, outcome });
-            news.resync();
+            // A server that just started may refuse for a while: the next try is left to the
+            // periodic list.
+            if outcome != TurnOff::Failed {
+                news.resync();
+            }
         });
     }
 

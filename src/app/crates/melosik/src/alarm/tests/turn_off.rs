@@ -115,7 +115,12 @@ async fn a_server_that_does_not_take_it_is_told_a_few_times_then_followed() {
         r.server.send_replace(Some(SERVER));
         r.until("told", |r| !r.tells().is_empty()).await;
         assert!(!is_on(&r), "{takes:?}");
+        let begun = tokio::time::Instant::now();
         r.until("followed", is_on).await;
+        // One a minute: a server that just started may take a while to accept it.
+        let waited = begun.elapsed();
+        let spread = SYNC_PERIOD * u32::from(MAX_TRIES - 1);
+        assert!(waited >= spread, "{takes:?}: {waited:?}");
         tokio::time::sleep(SYNC_PERIOD * 3).await;
         let tries = usize::from(MAX_TRIES);
         assert_eq!(whats(&r), vec![Told::TurnedOff("a".into()); tries]);

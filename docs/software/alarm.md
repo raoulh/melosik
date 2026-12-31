@@ -571,8 +571,10 @@ the server is told to do the same (D-64).
 - **The screen comes first**: a change asked there for that alarm drops what is owed, even when the
   server then refuses the change, and waits for an order already on its way, 3 s at most. An order
   is not sent while a change is on its way.
-- An order that failed is sent again with the next list, 2 s later. After 5 failures, a restart in
-  between included, a WARN says so and the alarm follows the server again: it may ring once more.
+- An order that failed is sent again with the next periodic list, a minute later: a server that just
+  started may refuse for a while. Only a new state of the server or a change of an alarm has the list
+  read sooner. After 5 failures, a restart in between included, a WARN says so and the alarm follows
+  the server again: it may ring once more.
 - 12 h after the time of the ring, nothing is told any more and the alarm follows the server.
   Someone who sees it still on there that late may count on it.
 - A restart keeps what is owed, with its time. When the clock is behind that time, the age of the

@@ -111,7 +111,7 @@ add. A page left out of `has-wide` is drawn in the square, and a test refuses it
 
 **A new page, whatever its form**. Its list is a `PlacedList`, or a `RowList` when the window keeps
 its place: it stops when its page is left and when an alarm rings. The page moves it with `put` or
-`keep-in-view`, never by writing `viewport-y`, which leaves a flick running. Only the window writes
+`keep-in-view`, never by writing `content-y`, which leaves a flick running. Only the window writes
 the place of a `RowList` it keeps, as `settings-scroll = 0`, and only while its page is not the one
 shown. What opens over a page starts with a `Barrier` or a `Veil`, which keep the touches and the
 wheel of a mouse from what is behind. The ground of a page is a `Shield`, which lets the wheel

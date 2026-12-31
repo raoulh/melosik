@@ -102,8 +102,8 @@ export component SheetStrip inherits Rectangle {
             page-w: root.width;
             y: list.y;
             height: list.height;
-            content: list.viewport-height;
-            above: -list.viewport-y;
+            content: list.content-height;
+            above: -list.content-y;
         }
     }
     if !root.ready: SheetWait {

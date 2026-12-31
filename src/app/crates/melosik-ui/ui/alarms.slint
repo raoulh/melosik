@@ -160,12 +160,12 @@ export component AlarmsPage inherits Rectangle {
             : root.data.banner ? Theme.al-list-banner-h : Theme.al-list-h;
         width: parent.width - 2 * self.x;
         watch := DragWatch {
-            scroll: list.viewport-y;
+            scroll: list.content-y;
             clicked => {
                 root.elsewhere();
             }
             list := PlacedList {
-                viewport-height: root.rows-h + (Theme.strip && root.low ? Theme.cols-strip-low : 0);
+                content-height: root.rows-h + (Theme.strip && root.low ? Theme.cols-strip-low : 0);
                 changed scroll-end => {
                     if Theme.strip {
                         self.keep-in-view();
@@ -185,9 +185,9 @@ export component AlarmsPage inherits Rectangle {
                     self.placed-absent = root.data.absent;
                     self.placed-per = root.per;
                 }
-                changed viewport-y => {
+                changed content-y => {
                     if self.placed == self.pitch && self.placed-per == root.per {
-                        self.passed = -self.viewport-y / self.pitch;
+                        self.passed = -self.content-y / self.pitch;
                     }
                 }
                 // On the strip, the note above the list comes and goes at the same pitch.
@@ -203,7 +203,7 @@ export component AlarmsPage inherits Rectangle {
                     self.placed-per = root.per;
                     self.placed = self.pitch;
                     self.placed-absent = root.data.absent;
-                    self.passed = -self.viewport-y / self.pitch;
+                    self.passed = -self.content-y / self.pitch;
                 }
                 interactive: !rows.swiping && !watch.sideways;
                 flicked => {
@@ -313,14 +313,14 @@ export component AlarmsPage inherits Rectangle {
         if Theme.strip: ColumnsMark {
             page-w: root.width;
             page-h: parent.height;
-            content: list.viewport-height;
-            above: -list.viewport-y;
+            content: list.content-height;
+            above: -list.content-y;
         }
         // At some scales, a list that just fills its place comes out longer by a rounding.
-        if !Theme.strip && list.viewport-height > list.height + Theme.hairline: ScrollMark {
+        if !Theme.strip && list.content-height > list.height + Theme.hairline: ScrollMark {
             extra: root.width - root.height - parent.x;
-            content: list.viewport-height;
-            above: -list.viewport-y;
+            content: list.content-height;
+            above: -list.content-y;
         }
     }
     if root.data.rows.length > 0 && !root.data.absent: AddButton {

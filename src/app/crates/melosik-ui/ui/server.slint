@@ -50,7 +50,7 @@ export component ServerPage inherits OverPage {
         y: Theme.strip ? SettingsColumns.top(false) : Theme.row-top;
         width: parent.width;
         height: Theme.strip ? root.height - self.y : root.data.toast != "" ? Theme.sv-toast-list-h : Theme.set-list-h;
-        viewport-height: !Theme.strip ? root.data.rows.length * Form.row-pitch
+        content-height: !Theme.strip ? root.data.rows.length * Form.row-pitch
             : SettingsColumns.content-h(root.total, root.low)
                 + (root.data.toast != "" ? Form.toast-h + Theme.set-strip-foot : 0);
         init => {
@@ -58,7 +58,7 @@ export component ServerPage inherits OverPage {
                 self.put(root.above);
             }
         }
-        changed viewport-y => { root.above = -self.viewport-y; }
+        changed content-y => { root.above = -self.content-y; }
         for row[i] in root.data.rows: MenuRow {
             x: root.cell-x(i, root.total);
             y: root.cell-y(i, root.total, Form.row-pitch);

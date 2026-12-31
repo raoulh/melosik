@@ -887,7 +887,7 @@ export component BrowsePage inherits Rectangle {
         : root.headed ? Theme.oh-top : root.rows-top;
     // Set, not bound to the scroll: bound, the title would be drawn again at every step.
     property <bool> name-gone;
-    property <length> above: -list.viewport-y;
+    property <length> above: -list.content-y;
     // The level the view is placed for: until then it still holds the place of the level
     // before, which is neither reported nor clamped to the new one.
     property <int> placed;
@@ -1014,7 +1014,7 @@ export component BrowsePage inherits Rectangle {
         found := PlacedList {
             y: root.rows-top;
             height: root.height - self.y;
-            viewport-height: (root.two ? Columns.lines([], root.search-rows.length)
+            content-height: (root.two ? Columns.lines([], root.search-rows.length)
                 : ceil(root.search-rows.length / root.per-line)) * Form.row-pitch + root.reserve;
             changed scroll-end => { self.keep-in-view(); }
             for r[i] in root.search-rows: FoundRow {
@@ -1030,8 +1030,8 @@ export component BrowsePage inherits Rectangle {
             page-w: root.width;
             page-h: root.height;
             top: root.rows-top;
-            content: found.viewport-height;
-            above: -found.viewport-y;
+            content: found.content-height;
+            above: -found.content-y;
         }
     }
 
@@ -1040,7 +1040,7 @@ export component BrowsePage inherits Rectangle {
         y: root.rows-top;
         height: root.height - root.rows-top;
         visible: root.data.home && root.data.state == BrowseState.ready;
-        viewport-height: Theme.strip
+        content-height: Theme.strip
             ? Columns.lines([], root.home-rows.length) * root.home-pitch + root.reserve
             : root.data.banner
             ? root.home-rows.length * root.home-pitch + root.reserve : self.height;
@@ -1078,14 +1078,14 @@ export component BrowsePage inherits Rectangle {
         width: root.list-w + 2 * root.flank;
         height: root.height - self.y;
         visible: !root.data.home && !root.data.search-rows && (root.data.state == BrowseState.ready || root.list-head.shown);
-        viewport-height: root.head + root.lead
+        content-height: root.head + root.lead
             + (root.two ? Columns.lines([], root.data.total) : ceil(root.data.total / root.per-line))
                 * root.pitch + root.reserve;
-        changed viewport-y => {
+        changed content-y => {
             root.keep();
             root.report();
         }
-        changed viewport-height => { root.clamp-view(); }
+        changed content-height => { root.clamp-view(); }
         top := ListTop {
             y: 0;
             width: list.width;
@@ -1106,7 +1106,7 @@ export component BrowsePage inherits Rectangle {
                 data: r;
                 index: parent.index;
                 wide: root.wide;
-                delayed: list.viewport-height > list.height;
+                delayed: list.content-height > list.height;
                 clicked => { root.open(parent.index); }
                 held => { root.item-menu(parent.index); }
                 menu => { root.item-menu(parent.index); }
@@ -1114,7 +1114,7 @@ export component BrowsePage inherits Rectangle {
             if root.data.grid: GridCell {
                 data: r;
                 wide: root.wide;
-                delayed: list.viewport-height > list.height;
+                delayed: list.content-height > list.height;
                 clicked => { root.open(parent.index); }
                 held => { root.item-menu(parent.index); }
             }
@@ -1134,8 +1134,8 @@ export component BrowsePage inherits Rectangle {
         page-w: root.width;
         page-h: root.height;
         top: root.rows-top;
-        content: home.visible ? home.viewport-height : list.viewport-height;
-        above: home.visible ? -home.viewport-y : root.above;
+        content: home.visible ? home.content-height : list.content-height;
+        above: home.visible ? -home.content-y : root.above;
     }
 
     if root.beside && Theme.strip: AlbumSide {

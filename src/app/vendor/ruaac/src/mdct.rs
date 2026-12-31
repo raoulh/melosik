@@ -108,7 +108,7 @@ fn fft_body<const N: usize>(src_re: &[f32], src_im: &[f32], bitrev: &[u16; N], r
     }
 }
 
-/// Runs the DCT-IV with the widest vector unit available.
+/// Runs the DCT-IV.
 #[inline(always)]
 fn dct4<const M: usize, const H: usize>(
     x: &[f32; M],

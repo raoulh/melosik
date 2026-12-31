@@ -12,6 +12,6 @@ tools/capture/
 crates/melosik-linux/src/alsa/mixer\.rs$
 # Published crates with small changes, not workspace members, so not measured today. The display
 # backend needs a DRM screen, validated on the board: the logic of our changes is covered in
-# melosik-scanout. Of ruaac we changed no rule of the format, and it runs behind melosik-player's
-# adapter, which is covered.
+# melosik-scanout. ruaac runs behind melosik-player's adapter, which is covered. Our one change to
+# what it accepts, a sixth SBR patch as in FFmpeg, is reached by no test here.
 src/app/vendor/

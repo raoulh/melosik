@@ -488,7 +488,7 @@ a mono core, with data that rebuilds the stereo (PS). symphonia 0.6.1 decodes ne
 the header that tells of them, and plays the core alone, without its treble, when only the frames
 do. One symphonia `AudioDecoder` of ours (`melosik-player/src/aac.rs`) is registered for AAC before
 symphonia's. It hands AAC-LC to symphonia, and HE-AAC to `ruaac`, whose copy without `unsafe` is in
-`src/app/vendor/` ([why and what changed](../../src/app/vendor/README.md)). Each packet is decoded
+`src/app/vendor/` ([why and what changed](../../src/app/vendor/README.md)). Each packet is played
 by one of them only.
 
 **How it is found.** The header says it (object type 5 or 29, or the extension at its end). When the
@@ -500,7 +500,10 @@ once to look for the data.
   start later. An encoder puts the data in each packet.
 - The packets read to look are then played: nothing is lost. A stream that runs dry during the look
   is opened again once it has more bytes.
-- The look costs one more decoder at the opening of each AAC-LC track that says nothing.
+- The look costs one more decoder at the opening of each AAC-LC track that says nothing: 15 to 20 ms
+  by the figures below. The first opening of a run on the RV1106 took 41 ms on an AAC-LC stream,
+  though, and the output holds 40 ms (`audio.alsa_buffer_ms`): not measured in the player yet. The
+  `decoder opened` line of the log, at the `debug` level, gives the time in ms.
 
 **The format does not change inside a track.** From its opening, an HE-AAC track is said to be at the
 doubled rate and in stereo, whatever its core: elapsed, seek, rate conversion, crossfade, group sync
@@ -509,18 +512,24 @@ channels until its stereo data comes, if it does. A packet without SBR data play
 doubled rate.
 
 **Damaged packets.** An error, a sample that is not a number or a peak above 2.0 drops the packet, as
-for the other codecs, and the next one gets a new decoder. The `reset` of `ruaac` is not enough: it
-keeps the last SBR header, and a damaged one makes every packet after it wrong until the next
-header. A new decoder plays the core alone until that header, then all of it. What is played is held
-within full scale.
+for the other codecs, and a new decoder is opened before the next one. The `reset` of `ruaac` is not
+enough: it keeps the last SBR header, and a damaged one makes every packet after it wrong until the
+next header. A new decoder plays the core alone until that header, then all of it. What is played is
+held within full scale.
 
-- Opening a decoder took 5 to 8 ms on the RV1106. A stream of noise alone costs one opening per
-  packet, that is per 46 ms at 44.1 kHz: 11 to 17 % of the core on top of the decoding.
+- Opening a decoder took 5 to 8 ms on the RV1106. A step of the engine takes at most two packets
+  that give no sound, in any format, then serves the output, the commands and the local alarm: a
+  buffered run of damaged packets costs 10 to 16 ms of openings per step, less than the 23 ms of
+  sound that a step writes at 44.1 kHz.
+- After 200 packets refused in a row, about 9 s of HE-AAC at 44.1 kHz, the track ends with a decode
+  error. A good one starts the count again. AAC-LC has no such limit.
 
 **Cost.** On the RV1106, decoding one second takes 49 ms (v1) or 54 ms (v2), against 15 ms for AAC-LC
 with symphonia, and 2.8 ms at most for one packet. These figures come from the same decoder run
 alone on the board, not from the player. Decoding a file takes about 350 KiB of heap, against
-160 KiB for AAC-LC in MP4 (`melosik-player/tests/levels_memory.rs`). No packet allocates.
+160 KiB for AAC-LC in MP4 (`melosik-player/tests/levels_memory.rs`). A good packet allocates
+nothing, except the first that brings a new element or an SBR header. After a damaged one, the new
+decoder and the old one are both in memory for a moment.
 
 **Limits.**
 

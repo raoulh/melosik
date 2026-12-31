@@ -47,8 +47,9 @@ const SAVE_DELAY: Duration = Duration::from_secs(2);
 /// After a failed write: rare enough not to matter on a partition that stays broken.
 pub(crate) const RETRY_DELAY: Duration = Duration::from_secs(60);
 
-/// A disk that hangs must not hold the process past what a supervisor grants a stop.
-const EXIT_WAIT: Duration = Duration::from_secs(2);
+/// A clean stop waits this long for the alarms, then as long again for the settings: a disk that
+/// hangs must not hold the process past what a supervisor grants a stop.
+pub(crate) const EXIT_WAIT: Duration = Duration::from_secs(2);
 
 /// Filled once the settings are read; a stop asked before has nothing to write.
 pub type Opened = OnceLock<Arc<Store>>;

@@ -12,8 +12,9 @@ State as of 2026-12-30.
   `bin/build <worktree> --target cad` exports the parts to print; the body is printed since
   2026-12-25, in matt white for this prototype, and every other part since 2026-12-27, the
   drawer included, redrawn on the measured boards (SQ-118). The rear cap whose edge prints flat
-  (SQ-156) is printed since 2026-12-30, and kept. The drawer is being printed again with its new
-  holds (SQ-178), then the whole is to be assembled. The speaker ring is to be printed again: the
+  (SQ-156) is printed since 2026-12-30, and kept. The drawer is printed again with its new
+  holds (SQ-178): the 12.6 V jack holds well in it, the module and its plate are being tried, then
+  the whole is to be assembled. The speaker ring is to be printed again: the
   first one tore in front of the screw heads, its wall there is 1.4 mm now (SQ-170).
   The first printed face did not take the glass: its corners are square, the model follows (SQ-126).
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
@@ -27,7 +28,8 @@ State as of 2026-12-30.
   image writes the firmware of the bridge over USB, at the first try and in half a second. The
   turns and the press of the knob reach the app; the image has the volume heard at once (SQ-198),
   the search of a better access point (SQ-199) and the battery corrections (SQ-164), to be judged
-  by the human. The light sensor does not answer yet, its wires are to be checked.
+  by the human. The light sensor answers since 2026-12-31, once the ADDR pin of its board was tied
+  to GND: left free, it gives no valid address.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -345,6 +347,9 @@ State as of 2026-12-30.
   follow without a gap: [software/audio.md](software/audio.md).
   A freeze of the PC at the start of the group test runs it again instead of blaming Melosik
   (SQ-222): [software/tests.md](software/tests.md#group-offset).
+  An alarm set "Once" rung early by a wrong clock rings again at its real time, one ring turns off
+  every such alarm it covers, and a failed write of the alarm file is tried again (SQ-221):
+  [software/alarm.md](software/alarm.md#time-and-rtc).
   The speaker is held by six steel screws M3 × 10 without a washer, each tried alone in its hole
   first (SQ-225): [hardware/enclosure-a.md](hardware/enclosure-a.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
@@ -586,6 +591,7 @@ State as of 2026-12-30.
 - SQ-178: assemble the new drawer, `scratch/SQ-118/montage-tiroir.md`.
 - SQ-217: the trials of `scratch/SQ-217/notes.md`, with an image that contains it.
 - SQ-218: the trial of `scratch/SQ-218/notes.md`, with an image that contains it and the test LMS.
+- SQ-221: the trial of `scratch/SQ-221/notes.md`, with an image that contains it and the test LMS.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -736,12 +742,12 @@ State as of 2026-12-30.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, next: a "Once" alarm rung by a wrong clock rings at its real time (SQ-221), then the
-  radios in HE-AAC (SQ-223). An image of `main` is to be compared with `0.2547.0` on the board
-  (start, memory, frame rate). The guards of a gathered branch wait for the answer to P-18. The
-  light sensor received is checked against its printed slot and its wiring is written (SQ-172): a
-  dry fit comes first. The cells of the battery module are held by the acrylic plate delivered
-  with it, as the human asked, and the 12.6 V jack by a slide (SQ-178): to be assembled.
+- Code, next: four small defects with the alarm editor (SQ-224), then the radios in HE-AAC
+  (SQ-223). An image of `main` is to be compared with `0.2547.0` on the board (start, memory,
+  frame rate). The guards of a gathered branch wait for the answer to P-18. The light sensor
+  received is checked against its printed slot and its wiring is written (SQ-172): a dry fit comes
+  first. The cells of the battery module are held by the acrylic plate delivered with it, as the
+  human asked, and the 12.6 V jack by a slide (SQ-178): to be assembled.
 - Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) and of the 1280×400 strip of
   [SPEC-strip.md](design/ui/SPEC-strip.md) is done. The wide Clock (SQ-151) was validated by the
   human on the PC on 2026-12-28; the other pages are to be seen there, the strip included.

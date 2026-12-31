@@ -132,6 +132,8 @@ pub struct Model {
     /// The latest alarm change has no answer yet: a list posted meanwhile predates it.
     switch_pending: bool,
     editor: Option<Editor>,
+    /// Something to take from the list came while the editor waited for its answer.
+    refresh_waits: bool,
     /// Counts the editors opened, so that a held key can tell a reopened editor from its own.
     editor_opened: u64,
     swipe: RowSwipe,
@@ -221,6 +223,7 @@ impl Model {
             turn_on_seq: None,
             alarm_lane: Tickets::new(Lane::Alarms),
             switched: Vec::new(),
+            refresh_waits: false,
             switch_pending: false,
             editor: None,
             editor_opened: 0,
@@ -610,6 +613,7 @@ impl Model {
         let editor = self.editor.as_mut().filter(|e| !e.saving)?;
         let action = editor.send(self.alarm_volume.default_volume())?;
         self.switch_pending = true;
+        self.refresh_waits = false;
         let ticket = self.alarm_lane.issue();
         if matches!(&action, LmsAction::AlarmAdd(spec) if spec.enabled) {
             self.turn_on_seq = Some(ticket.seq);
@@ -619,10 +623,8 @@ impl Model {
 
     /// The queue to the io thread was full: OK gets no answer.
     pub fn editor_refused(&mut self) {
+        self.editor_failed(&LmsFailure::Busy);
         self.switch_pending = false;
-        if let Some(editor) = self.editor.as_mut() {
-            editor.failed(&LmsFailure::Busy);
-        }
     }
 
     /// An answer to an older request than the lane's latest is dropped, except for the alarms
@@ -650,10 +652,6 @@ impl Model {
         } else if answer.ticket.lane == Lane::Playlist {
             self.playlist.answer(answer);
         } else if self.alarm_lane.is_latest(answer.ticket) {
-            self.switch_pending = false;
-            if answer.result.is_err() {
-                self.switched.clear();
-            }
             if self.editor.as_ref().is_some_and(|e| e.saving) {
                 match answer.result.as_ref().err() {
                     None => self.editor_close(),
@@ -661,20 +659,41 @@ impl Model {
                     Some(_) if left_off => self.editor_close(),
                     Some(failure) => {
                         tracing::warn!(%failure, "alarm not saved");
-                        if let Some(editor) = self.editor.as_mut() {
-                            editor.failed(failure);
-                        }
+                        self.editor_failed(failure);
                     }
                 }
             }
+            self.switch_pending = false;
+            if answer.result.is_err() {
+                self.switched.clear();
+            }
+        }
+    }
+
+    /// A list read while the request waited was left out: it is taken now, before the switches it
+    /// may not hold yet are forgotten. Without one, the list is the one the editor already took,
+    /// and may be older than a switch forgotten since: taken again, it would turn the alarm off.
+    fn editor_failed(&mut self, failure: &LmsFailure) {
+        if let Some(editor) = self.editor.as_mut() {
+            editor.failed(failure);
+        }
+        if self.refresh_waits {
+            self.refresh_editor();
         }
     }
 
     fn refresh_editor(&mut self) {
         let default = self.alarm_volume.default_volume();
-        if let Some(editor) = self.editor.as_mut() {
-            editor.refresh(&self.alarms, default);
-        }
+        let Some(editor) = self.editor.as_mut() else {
+            return;
+        };
+        self.refresh_waits = editor.saving;
+        let switched = self
+            .switched
+            .iter()
+            .find(|s| Some(s.id.as_str()) == editor.id())
+            .map(|s| s.on);
+        editor.refresh(&self.alarms, default, switched);
     }
 
     /// Returns whether the update changes what a screen shows.
@@ -750,10 +769,10 @@ impl Model {
                     self.swipe.close();
                 }
                 self.alarms = list.clone();
-                self.refresh_editor();
                 if !self.switch_pending {
                     self.switched.clear();
                 }
+                self.refresh_editor();
             }
             UiUpdate::AlarmsOn(on) => {
                 // Known on until now: a switch off long after the refusal is somebody's choice.
@@ -3738,6 +3757,70 @@ mod tests {
         let (_, id, spec) = update(m.editor_ok());
         assert_eq!(id, "a");
         assert!(spec.enabled, "the switch the user moved");
+    }
+
+    #[test]
+    fn a_list_older_than_a_switch_does_not_undo_it_in_the_editor() {
+        let mut m = connected(Lang::En);
+        let (seq, ..) = turn_on(m.alarm_toggle(1));
+        assert!(m.editor_open(1));
+        m.apply(&UiUpdate::Alarms(alarms()), S(0));
+        let (saved, _, spec) = update(m.editor_ok());
+        assert!(spec.enabled, "LMS had not answered the switch");
+        m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+        m.apply(&UiUpdate::Alarms(alarms()), S(0));
+        m.apply(&alarm_answer(saved, Err(LmsFailure::Expired)), S(0));
+        let (saved, _, spec) = update(m.editor_ok());
+        assert!(spec.enabled, "the list may still be older");
+        m.apply(&alarm_answer(saved, Err(LmsFailure::Expired)), S(0));
+        let (saved, _, spec) = update(m.editor_ok());
+        assert!(spec.enabled, "no list read since");
+
+        m.apply(&alarm_answer(saved, Err(LmsFailure::Expired)), S(0));
+        m.apply(&UiUpdate::Alarms(alarms()), S(0));
+        let (_, _, spec) = update(m.editor_ok());
+        assert!(!spec.enabled, "turned off elsewhere");
+    }
+
+    #[test]
+    fn a_switch_taken_but_not_read_back_stays_in_the_editor() {
+        let mut m = connected(Lang::En);
+        let (seq, ..) = turn_on(m.alarm_toggle(1));
+        m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+        assert!(m.editor_open(1));
+        m.apply(&UiUpdate::AlarmDefaultVolume(Some(60)), S(0));
+        let (_, _, spec) = update(m.editor_ok());
+        assert!(spec.enabled);
+    }
+
+    #[test]
+    fn the_editor_shows_a_time_changed_elsewhere_except_while_saving() {
+        let time = |m: &Model| {
+            let time = m.editor_view(S(0)).time;
+            format!("{}:{:02}", time.hour, time.minute)
+        };
+        let list = |hour| {
+            let mut list = alarms();
+            list[2].spec.time = S(hour * 3600);
+            UiUpdate::Alarms(list)
+        };
+        let mut m = connected(Lang::En);
+        assert!(m.editor_open(0));
+        assert_eq!(time(&m), "06:30");
+        assert!(m.apply(&list(8), S(0)));
+        assert_eq!(time(&m), "08:00");
+        let (seq, ..) = update(m.editor_ok());
+        m.apply(&list(9), S(0));
+        assert_eq!(time(&m), "08:00", "what was sent");
+        m.apply(&alarm_answer(seq, Err(LmsFailure::NotConnected)), S(0));
+        assert_eq!(time(&m), "09:00");
+        update(m.editor_ok());
+        m.apply(&list(10), S(0));
+        m.editor_refused();
+        assert_eq!(time(&m), "10:00");
+        assert!(m.editor_step(Field::Minute, 1));
+        m.apply(&list(11), S(0));
+        assert_eq!(time(&m), "10:01", "set here");
     }
 
     #[test]

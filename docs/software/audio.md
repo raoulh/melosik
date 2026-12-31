@@ -521,8 +521,11 @@ held within full scale.
   that give no sound, in any format, then serves the output, the commands and the local alarm: a
   buffered run of damaged packets costs 11 to 21 ms per step, the decoding of the refused ones
   included. A step writes 21 ms of sound at 48 kHz, 23 ms at 44.1 kHz. These costs are computed from
-  the decoder run alone, not measured in the player. HE-AAC v2 leaves no margin there, so such a
-  step always sleeps 1 ms, even when it wrote sound.
+  the decoder run alone, not measured in the player.
+- The dearest pattern, computed in the same way, is one good packet for two refused after their
+  decoding: 18.8 ms per step in v1 and 24.0 ms in v2, for 21 ms of sound at 48 kHz. The sound may
+  break up there. The thread sleeps all the same: a step that met packets without sound waits 1 ms
+  even when it wrote.
 - After 200 packets refused in a row, about 9 s of HE-AAC at 44.1 kHz, the track ends with a decode
   error. A good one starts the count again. AAC-LC has no such limit.
 

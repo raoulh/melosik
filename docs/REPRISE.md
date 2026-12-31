@@ -1,6 +1,6 @@
 # Resume: prototype A
 
-State as of 2026-12-30.
+State as of 2026-12-31.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
@@ -22,14 +22,17 @@ State as of 2026-12-30.
   AMP Pro: picture, touch and sound checked by the human, 107 minutes in a row without a crackle nor an
   amp error. The board is on the battery module since 2026-12-27, its PoE module removed: a powered
   USB-C takes the only USB controller from the bridge.
-  It runs `0.2547.0` (main after SQ-213) on slot B since 2026-12-30, confirmed; slot A keeps
-  `0.2514.0` as a way back. The human validated on `0.2085.0` the menu of six tiles, the
-  brightness, the night, the search with TuneIn, the off view and the sound. The first start of an
-  image writes the firmware of the bridge over USB, at the first try and in half a second. The
-  turns and the press of the knob reach the app; the image has the volume heard at once (SQ-198),
-  the search of a better access point (SQ-199) and the battery corrections (SQ-164), to be judged
-  by the human. The light sensor answers since 2026-12-31, once the ADDR pin of its board was tied
-  to GND: left free, it gives no valid address.
+  It runs `0.2767.0` (main after SQ-224) on slot B since 2026-12-31, confirmed; slot A keeps
+  `0.2514.0` as a way back. On the same day it had gone back to slot A by itself, probably after
+  power cuts shorter than the minute a start needs to be confirmed; SQ-230 is to shorten it. The
+  human validated on `0.2085.0` the menu of six tiles, the brightness, the night, the search with
+  TuneIn, the off view and the sound. The first start of an image writes the firmware of the
+  bridge over USB, at the first try and in half a second. The turns and the press of the knob
+  reach the app, and so do the Standby and Snooze buttons since 2026-12-31; Snooze is still to be
+  tried on an alarm that rings. The volume heard at once (SQ-198), the search of a better access
+  point (SQ-199) and the battery corrections (SQ-164) are to be judged by the human. The light
+  sensor answers since 2026-12-31, once the ADDR pin of its board was tied to GND: left free, it
+  gives no valid address.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -357,6 +360,11 @@ State as of 2026-12-30.
   The two front screws of the battery module enter from under the drawer (SQ-226);
   the drawer already printed is drilled for them:
   [hardware/enclosure-a.md](hardware/enclosure-a.md).
+  The pages of the lists run beside the orders: a key no longer waits for a slow menu (SQ-228):
+  [software/ui.md](software/ui.md).
+  The parts under the top are described as they are mounted (SQ-227): the two button circuits, the
+  ADDR pin of the light sensor on GND, the height left to set the inserts:
+  [hardware/controls.md](hardware/controls.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -597,6 +605,7 @@ State as of 2026-12-30.
 - SQ-217: the trials of `scratch/SQ-217/notes.md`, with an image that contains it.
 - SQ-218: the trial of `scratch/SQ-218/notes.md`, with an image that contains it and the test LMS.
 - SQ-221: the trial of `scratch/SQ-221/notes.md`, with an image that contains it and the test LMS.
+- SQ-228: the trial of `scratch/SQ-228/notes.md` (4 min), with an image that contains it.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -747,13 +756,12 @@ State as of 2026-12-30.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, next: the keys no longer held by a slow menu page (SQ-228), the licences of all the image
-  holds (SQ-229), then the radios in HE-AAC (SQ-223). An image of `main` is to be compared with
-  `0.2547.0` on the board (start, memory, frame rate). The guards of a gathered branch wait for
-  the answer to P-18. The light sensor received is checked against its printed slot and its wiring
-  is written (SQ-172): a dry fit comes first. The cells of the battery module are held by the
-  acrylic plate delivered with it, as the human asked, and the 12.6 V jack by a slide (SQ-178): to
-  be assembled.
+- Code, next: the licences of all the image holds (SQ-229), a known version confirmed as soon as
+  it runs (SQ-230), then the radios in HE-AAC (SQ-223). The image `0.2767.0` is to be measured on
+  the board (start, memory, frame rate) against `0.2514.0`. The guards of a gathered branch wait
+  for the answer to P-18. The light sensor works on the bench and its hand test is to come
+  (SQ-172). The cells of the battery module are held by the acrylic plate delivered with it, as
+  the human asked, and the 12.6 V jack by a slide (SQ-178): to be assembled.
 - Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) and of the 1280×400 strip of
   [SPEC-strip.md](design/ui/SPEC-strip.md) is done. The wide Clock (SQ-151) was validated by the
   human on the PC on 2026-12-28; the other pages are to be seen there, the strip included.

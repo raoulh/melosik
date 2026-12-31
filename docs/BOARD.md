@@ -107,7 +107,6 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-229](tasks/SQ-229.md) | The image carries the licences of all it holds | in progress | — | implementer | reviewer | 🔨 | licences of Buildroot packages, kernel, U-Boot, Wi-Fi driver; needed before a first published image |
 | [SQ-228](tasks/SQ-228.md) | A slow menu page no longer holds the keys | merged (PR #183) | — | implementer | reviewer | ⏸ | human: on-board check in `scratch/SQ-228/notes.md` (4 min), with a slow menu |
 | [SQ-221](tasks/SQ-221.md) | a one-shot alarm rung by a wrong clock rings at its real time | merged (PR #179) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-221/notes.md` (13 min, by day), with the test LMS |
 | [SQ-220](tasks/SQ-220.md) | M4A files: long ones play, a seek plays, no gap between tracks | merged (PR #177) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-220/notes.md` |
@@ -1018,13 +1017,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     ribs, lying capacitor and rear joints of the bridge board;
   - whether BOOT is needed again after the UPS module cuts by itself: not tested;
   - a drawer for the Amp4: another part, to draw if the Amp4 is chosen.
-- Licence notices, left out of SQ-153, before the first published image:
-  - the kernel, U-Boot, the Wi-Fi driver and its firmware are built outside Buildroot: `make legal-info`
-    does not list them, and it was never run for the rest of the image;
-  - the Rust standard library, and texts a crate keeps outside its root and `LICENSES/`, are absent;
-  - the build covers the whole workspace, the notices only `-p melosik`: a feature enabled by a tool of
-    the workspace could link a crate the file does not name, and `--check` would not see it, since it
-    compares the script with itself.
 - `field-offset` 0.3.6, brought in by Slint, was withdrawn from crates.io: `cargo deny` warns
   about it. Look at each Slint release.
 - Rear cap, left out of SQ-156:
@@ -1299,6 +1291,15 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Inserts of the top (SQ-227): say in `hardware/enclosure-a.md` which way worked, once the human
   has set the six of them; measure the iron, the key, and the back of the sensor to the top of its
   wire.
+- Licences, before the first published image ([software/system.md](software/system.md)):
+  - human: the archives of the Wi-Fi driver and of U-Boot also hold the Wi-Fi firmware, whose vendor
+    states no licence, and the binary programs of Rockchip. D-35 accepts the firmware in the images
+    only: confirm that the source archives may hold both, or have them taken out;
+  - texts a crate keeps outside its root and `LICENSES/` are absent from the notices of the crates;
+  - `sources.sh` is run on the image that is published, from an empty Cargo cache once;
+  - the build covers the whole workspace, the notices only `-p melosik`: a feature enabled by a
+    tool of the workspace could link a crate the file does not name, and `--check` would not see
+    it, since it compares the script with itself.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

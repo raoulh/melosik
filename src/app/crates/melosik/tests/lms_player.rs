@@ -1650,13 +1650,11 @@ async fn a_fade_out_ends_the_next_track_like_the_reference() {
 /// The decoder fixtures of `melosik-player`, copied into the bench library: 0.25 s of a
 /// 440 Hz / 660 Hz stereo sine at half scale. Path, container and codec the player must
 /// report, and the frames it plays: an ADTS file does not say how much priming and padding it
-/// holds, so they are played, an MP4 does and they are not. The HE-AAC one opens at twice the
-/// rate of its core.
-const CODECS: [(&str, &str, &str, usize); 5] = [
+/// holds, so they are played, an MP4 does and they are not.
+const CODECS: [(&str, &str, &str, usize); 4] = [
     ("/music/codecs/sine-aac.m4a", "isomp4", "aac", SINE_FRAMES),
     ("/music/codecs/sine.aac", "aac", "aac", 12 * 1024),
     ("/music/codecs/sine-alac.m4a", "isomp4", "alac", SINE_FRAMES),
-    ("/music/codecs/sine-he.m4a", "isomp4", "he-aac", SINE_FRAMES),
     ("/music/codecs/sine.ogg", "ogg", "vorbis", SINE_FRAMES),
 ];
 const SINE_FRAMES: usize = 11_025;

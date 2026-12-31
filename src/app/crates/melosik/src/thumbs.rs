@@ -125,6 +125,8 @@ struct State {
     /// Only wanted keys.
     retry: HashMap<ThumbKey, u64>,
     retries: u64,
+    /// Looked for on the disk while the server was silent, and not there. Only wanted keys.
+    absent: HashSet<ThumbKey>,
     /// The 5xx answered in a row for a cover.
     server_errors: HashMap<ThumbKey, u8>,
     /// Fetched, waiting for the worker.
@@ -138,6 +140,8 @@ struct State {
 #[derive(Debug, PartialEq, Eq)]
 enum Next {
     Fetch(ThumbKey),
+    /// To be shown if the disk has it, without asking the server.
+    OnDisk(ThumbKey),
     /// Something is wanted, but not before the end of the pause.
     At(Instant),
     Idle,
@@ -156,7 +160,7 @@ struct Pause {
 #[derive(Clone, Copy)]
 struct Current {
     until: Instant,
-    /// Nothing else is asked meanwhile.
+    /// Nothing else is asked from the server meanwhile.
     silent: bool,
 }
 
@@ -237,7 +241,7 @@ impl State {
         if self.fetched.is_some() {
             return Next::Idle;
         }
-        let fresh = self.wanted.iter().find(|k| {
+        let mut fresh = self.wanted.iter().filter(|k| {
             !self.kept.contains(k)
                 && !self.failed.contains(*k)
                 && !self.retry.contains_key(*k)
@@ -249,16 +253,20 @@ impl State {
         };
         let fetch = |key: &ThumbKey| Next::Fetch(key.clone());
         match pause {
-            Some(pause) if pause.silent => match fresh.or_else(again) {
-                Some(_) => Next::At(pause.until),
-                None => Next::Idle,
-            },
-            Some(pause) => match (fresh, again()) {
+            // A cover to ask again was looked for on the disk by the fetch that failed.
+            Some(pause) if pause.silent => {
+                match fresh.clone().find(|k| !self.absent.contains(*k)) {
+                    Some(key) => Next::OnDisk(key.clone()),
+                    None if fresh.next().or_else(again).is_some() => Next::At(pause.until),
+                    None => Next::Idle,
+                }
+            }
+            Some(pause) => match (fresh.next(), again()) {
                 (Some(key), _) => fetch(key),
                 (None, Some(_)) => Next::At(pause.until),
                 (None, None) => Next::Idle,
             },
-            None => fresh.or_else(again).map_or(Next::Idle, fetch),
+            None => fresh.next().or_else(again).map_or(Next::Idle, fetch),
         }
     }
 
@@ -269,6 +277,7 @@ impl State {
         self.kept.clear();
         self.failed.clear();
         self.retry.clear();
+        self.absent.clear();
         self.server_errors.clear();
         self.fetched = None;
         self.preparing = None;
@@ -293,6 +302,7 @@ impl ThumbThread {
                 failed: HashSet::new(),
                 retry: HashMap::new(),
                 retries: 0,
+                absent: HashSet::new(),
                 server_errors: HashMap::new(),
                 fetched: None,
                 preparing: None,
@@ -384,6 +394,7 @@ impl Thumbs {
             .collect();
         state.failed.retain(|k| set.contains(k));
         state.retry.retain(|k, _| set.contains(k));
+        state.absent.retain(|k| set.contains(k));
         state.server_errors.retain(|k, _| set.contains(k));
         if state
             .fetched
@@ -413,6 +424,7 @@ impl Thumbs {
             let mut state = self.shared.lock();
             state.failed.clear();
             state.retry.clear();
+            state.absent.clear();
             state.server_errors.clear();
         }
         let mut pause = Pause::new();
@@ -428,6 +440,14 @@ impl Thumbs {
             }
             let key = match next {
                 Next::Fetch(key) => key,
+                Next::OnDisk(key) => {
+                    // Not recorded in the pause: a cover of the disk says nothing of the server.
+                    match cache.on_disk(&key.cover, key.side()).await {
+                        Some(bytes) => self.fetched(key, Some(Ok(bytes))),
+                        None => self.absent(key),
+                    }
+                    continue;
+                }
                 Next::At(until) => {
                     tokio::select! {
                         () = wake => {}
@@ -447,6 +467,13 @@ impl Thumbs {
             };
             pause.record(Instant::now(), result.as_ref());
             self.fetched(key, result);
+        }
+    }
+
+    fn absent(&self, key: ThumbKey) {
+        let mut state = self.shared.lock();
+        if state.wants(&key) {
+            state.absent.insert(key);
         }
     }
 

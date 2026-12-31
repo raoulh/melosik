@@ -600,7 +600,8 @@ Playing's single cover:
   5 s. There is one delay for the whole worker, and one request at its end: the others follow
   only if it succeeds. During the delay, the covers never asked are fetched at once if the server
   answers (HTTP 5xx, closed without a reply, body cut short); if it does not (no connection, no
-  network, timeout), they wait for the same deadline. A try dropped by a scroll while the server
+  network, timeout), those already in the cache on the disk are shown at once, without a request,
+  and the others wait for the same deadline. A try dropped by a scroll while the server
   is silent waits the current delay again, without lengthening it. After three HTTP 5xx in a row
   for the same cover, it waits like a missing one. Such a cover, and any other failure, a 404
   for one, is asked again when wanted anew or at the next session. No timer runs when nothing
@@ -1624,8 +1625,9 @@ In the session ([lms.md](lms.md#expected-behavior)):
 - `Reconnect` (the Retry button) ends a session that is `Retrying`: the controller follows
   the same server again with a fresh backoff, so the next attempt is immediate. In any other
   state it is ignored. A "No network" banner stays up during the new attempt until it
-  succeeds. Retry reconnects the controller (Cometd) only; the player (SlimProto) keeps its
-  own reconnection schedule.
+  succeeds. Retry also ends the wait of the player link (SlimProto) before its next try, in
+  whatever state the controller is; the delay after a try that fails keeps growing. A player link
+  that is up is not touched, and repeated presses never open two connections at a time.
 
 There is no optimistic state: the screen changes only when Cometd reports the new LMS state.
 Play/pause asks `Pause` when LMS last reported playing, `Play` otherwise. Seek is a fraction
@@ -1703,8 +1705,8 @@ the days from Monday ("Mon–Fri", "Sat–Sun", "Mon, Wed, Fri", "Once" for an a
 not repeat) and the station name, on two lines at most, then the switch. The list scrolls
 under a fixed header and a fixed "Add an alarm" button; when it is longer than its place, and only
 then, the scroll bar of Settings (`ScrollMark`) shows at the right edge of the page (on a strip,
-`ColumnsMark`). With no alarm, the empty state shows instead. A row tap opens the editor on that alarm, Add on a new one. On the Clock screen the
-Next alarm card opens this list, and its add button opens the editor over it.
+`ColumnsMark`). With no alarm, the empty state shows instead. A row tap opens the editor on that
+alarm, Add on a new one. On the Clock screen the Next alarm card opens this list, and its add button opens the editor over it.
 
 While the player's switch for all its alarms is off (`UiUpdate::AlarmsOn`,
 [alarm.md](alarm.md#the-players-switch)), every row shows off, since none will ring.
@@ -1796,13 +1798,16 @@ rings: the ringing screen takes the finger, and its lift would never reach the k
 columns are fixed instances, not a repeater over the editor's data: a repeater would rebuild
 its keys at every step and drop the touch the held key took.
 
-OK sends, on the `Alarms` lane, `alarm update` with the alarm's spec and only the time and the
-days changed (a switch the server took but has not read back yet is kept; the alarm's own state
-is sent, not the off shown for the player's switch), the volume only when
-the user changed it ("Use default" on an alarm with its own volume sends
+OK sends, on the `Alarms` lane, `alarm update` with the time, the days and the repeat: each is the
+one of the last list read, unless the user changed it in this editor. The hour and the minute are
+one value, and a value moved then put back counts as changed. The alarm's own on/off state goes
+with them, from the list too (a switch the server took but has not read back yet counts more), not
+the off shown for the player's switch. One exception: an alarm that was on when the editor opened
+and is off since, because it rang once or was turned off elsewhere, is sent on when the time, the
+days or the repeat were changed here: it may ring once too often, never be missed. OK also sends
+the volume only when the user changed it ("Use default" on an alarm with its own volume sends
 `AlarmReplace`, [lms.md](lms.md#alarms)), the source the user picked, else the one the alarm
-had, or `alarm add` for
-a new one: enabled, repeating, and without a source picked no URL, which LMS stores as
+had, or `alarm add` for a new one: enabled, repeating, and without a source picked no URL, which LMS stores as
 `CURRENT_PLAYLIST`: the alarm plays
 the current playlist (checked on the bench LMS by `lms_bench`). OK does nothing, and shows dimmed, with no day
 selected, while the server cannot take it (the list's "No network" and "Music server
@@ -1821,7 +1826,11 @@ the volume shown. A copy left on the server by `AlarmReplace` serves every later
 goes back to the default this way takes its value, and does not follow it if it moves afterwards
 ([lms.md](lms.md#alarms)). A list read while the editor is open, or a default that moves alone,
 corrects a volume the user has not touched; the list also corrects the source as long as none
-was picked in this editor. The rest stays as it was when the editor opened.
+was picked in this editor, and the time, the days and the repeat the user has not changed. A list
+read while OK has no answer yet moves nothing; it is taken if the answer is a failure. After a
+failure what was changed here stays changed, so the next OK sends it again whatever the server
+took, and the rest follows the list, which says what the server holds. An alarm deleted elsewhere
+leaves the editor as it is.
 
 A change of server closes the editor without saving, with its picker and its volume page: the
 alarm and the source picked belong to the server left ([lms.md](lms.md#server-discovery)).

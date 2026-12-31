@@ -6,6 +6,7 @@ use std::io::{self, Read};
 
 use melosik_core::{PcmParams, StreamFormat};
 
+use crate::mp4::TAGS;
 use crate::ogg::crc;
 
 /// Bytes read at once when they are looked at on their way.
@@ -263,6 +264,8 @@ impl<R: Read> Headers<R> {
             b"trak" | b"mdia" | b"minf" | b"stbl" => len = head as u64,
             b"ftyp" | b"mvhd" | b"tkhd" | b"edts" | b"mdhd" | b"hdlr" | b"smhd" | b"stsd"
             | b"stts" | b"ctts" | b"stss" | b"stsc" | b"stsz" | b"stco" | b"co64" => kept = len,
+            // What the encoder added to the music is read from the tags further on.
+            b"udta" => name.copy_from_slice(TAGS),
             _ => name.copy_from_slice(b"free"),
         }
         let sizes = &*name == b"stsz";

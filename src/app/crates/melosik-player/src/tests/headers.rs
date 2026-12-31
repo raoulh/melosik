@@ -100,13 +100,13 @@ fn at(file: &[u8], name: &[u8; 4]) -> usize {
 }
 
 #[test]
-fn the_tags_of_an_mp4_become_free_space() {
+fn the_tags_of_an_mp4_are_hidden_from_the_reader() {
     let moov = at(M4A, b"moov");
     let udta = at(M4A, b"udta");
     assert!(udta > moov);
     let out = filtered(M4A).unwrap();
     assert_eq!(out.len(), M4A.len());
-    assert_eq!(&out[udta + 4..udta + 8], b"free");
+    assert_eq!(&out[udta + 4..udta + 8], crate::mp4::TAGS);
     let changed = |i: usize| out[i..i + 4] != M4A[i..i + 4];
     for name in [
         b"mvhd", b"tkhd", b"stsd", b"stts", b"stsc", b"stsz", b"stco",

@@ -35,6 +35,7 @@ mod opus;
 mod opus_hostile;
 mod paced;
 mod panics;
+mod priming;
 mod radio;
 mod recovery;
 mod resampling;

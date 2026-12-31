@@ -1,4 +1,5 @@
 use std::io::{self, ErrorKind, Read};
+use std::ops::Range;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use melosik_core::{PcmParams, StreamFormat};
@@ -213,6 +214,8 @@ pub(crate) enum Chain {
         end: Option<u64>,
         /// That sample was read.
         over: bool,
+        /// What an AAC track of an MP4 holds besides its priming and padding, when it tells.
+        music: Option<Range<u64>>,
     },
     Raw {
         src: Shared,
@@ -361,10 +364,14 @@ impl Chain {
             lock(walk).limit(bound);
         }
         let id = track.id;
-        let frames = track.num_frames;
         let pre_skip = pre_skip(track, params);
         let adts = reader.format_info().format == FORMAT_ID_ADTS;
-        let end = mp4::taken(&found).filter(|t| t.id == id).map(|t| t.length);
+        let told = mp4::taken(&found).filter(|t| t.id == id);
+        let end = told.map(|t| t.length);
+        let music = told
+            .filter(|_| params.codec == CODEC_ID_AAC)
+            .and_then(|t| t.music());
+        let frames = music.as_ref().map(|m| m.end - m.start).or(track.num_frames);
         let dec = new_decoder(params)?;
         // Tells a stream sent as is from one transcoded by the server.
         tracing::info!(
@@ -387,6 +394,7 @@ impl Chain {
             pre_skip,
             end,
             over: false,
+            music,
         })
     }
 
@@ -468,6 +476,7 @@ impl Chain {
                 pre_skip,
                 end,
                 over,
+                music,
                 ..
             } => loop {
                 if *over {
@@ -511,6 +520,9 @@ impl Chain {
                 match dec.decode(&packet) {
                     Ok(buf) => {
                         buf.copy_to_vec_interleaved(out);
+                        if let Some(music) = music {
+                            clip(out, usize::from(format.channels), at, music);
+                        }
                         if let Some(left) = pre_skip {
                             trim(
                                 out,
@@ -596,6 +608,14 @@ fn trim(out: &mut Vec<i32>, channels: usize, pre_skip: &mut u64, end: u64) {
     let front = usize::try_from(*pre_skip).unwrap_or(usize::MAX).min(kept);
     out.drain(..front * channels);
     *pre_skip -= front as u64;
+}
+
+/// Leaves of `out`, decoded from the time `at`, what is inside `music`.
+fn clip(out: &mut Vec<i32>, channels: usize, at: u64, music: &Range<u64>) {
+    let frames = out.len() / channels.max(1);
+    let within = |t: u64| usize::try_from(t.saturating_sub(at)).map_or(frames, |n| n.min(frames));
+    out.truncate(within(music.end) * channels);
+    out.drain(..within(music.start).min(within(music.end)) * channels);
 }
 
 // Sizes are the worst case the codec allows, plus room for the next frame header that some

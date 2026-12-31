@@ -3,8 +3,12 @@
 //! After a seek LMS sends a rebuilt header: the tables start at the asked sample, but the
 //! empty boxes of the file are lost while the chunk offsets and the sizes of their parents
 //! still count them. They are given back here, just before the audio.
+//!
+//! The header also tells the music from what an AAC encoder adds around it, which symphonia
+//! leaves in.
 
 use std::io::{self, Read};
+use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::headers::{be32, fill};
@@ -16,8 +20,15 @@ const CHUNK: usize = 2048;
 /// Boxes one in the other. An audio file needs seven.
 const MAX_DEPTH: usize = 16;
 const EMPTY: &[u8; 8] = b"\0\0\0\x08free";
+/// Name of the tags under which symphonia does not read them.
+pub(crate) const TAGS: &[u8; 4] = b"tags";
 /// Empty boxes given back, at most: a longer gap has another cause.
 const MAX_LOST: u64 = 16;
+/// Samples of an AAC packet.
+const FRAME: u64 = 1024;
+/// Samples an encoder adds at each end, at most. They take two packets or so: more is not a
+/// priming but a mistake, or the cut of an editor.
+const MAX_ADDED: u64 = 4 * FRAME;
 
 /// What the header says of the audio track, for the decoder.
 #[derive(Clone, Copy, Debug, Default)]
@@ -27,8 +38,14 @@ pub(crate) struct Track {
     whole: u64,
     /// Its length in this stream, from the table of the times.
     pub length: u64,
-    /// Length of the first sample.
+    /// Length of the first sample, and of the last one.
     delta: u64,
+    last: u64,
+    samples: u64,
+    /// Where its edit list starts, in the time of the whole file.
+    edit: Option<u64>,
+    /// Priming, padding and music between them, as iTunes counts them in the whole file.
+    gapless: Option<[u64; 3]>,
 }
 
 impl Track {
@@ -37,6 +54,29 @@ impl Track {
     pub fn cut(&self) -> u64 {
         let cut = self.whole.saturating_sub(self.length);
         if cut < self.delta.max(1) { 0 } else { cut }
+    }
+
+    /// The music of an AAC track, in the time of this stream; `None` to play all of it.
+    pub fn music(&self) -> Option<Range<u64>> {
+        // A last sample shorter than its packet tells the padding. Any other length means that
+        // these times are not the samples of the decoder.
+        let decoded = self.samples.checked_mul(FRAME)?;
+        let short = decoded.checked_sub(self.length)?;
+        if self.last.checked_add(short) != Some(FRAME) || self.samples > 1 && self.delta != FRAME {
+            return None;
+        }
+        let cut = self.cut();
+        let file = decoded.checked_add(cut)?;
+        let fits = |[start, end, count]: &[u64; 3]| {
+            let sum = start.checked_add(*end).and_then(|s| s.checked_add(*count));
+            *start <= MAX_ADDED && *end <= MAX_ADDED && *count > 0 && sum.is_some_and(|s| s <= file)
+        };
+        let (start, end) = match self.gapless.filter(fits) {
+            Some([start, end, _]) => (start, end),
+            None => (self.edit.filter(|e| *e <= MAX_ADDED).unwrap_or(0), short),
+        };
+        let music = start.saturating_sub(cut)..decoded.saturating_sub(end);
+        (!music.is_empty()).then_some(music)
     }
 }
 
@@ -77,6 +117,7 @@ pub(crate) struct Header<R> {
     sound: Option<Track>,
     /// Lowest first chunk of all the tracks.
     first: Option<u64>,
+    gapless: Option<[u64; 3]>,
     found: Found,
 }
 
@@ -94,6 +135,7 @@ impl<R: Read> Header<R> {
             current: Current::default(),
             sound: None,
             first: None,
+            gapless: None,
             found: found.clone(),
         };
         (header, found)
@@ -121,6 +163,12 @@ impl<R: Read> Header<R> {
         while self.open.last().is_some_and(|end| *end <= start) {
             self.open.pop();
         }
+        // QuickTime ends the user data with four bytes of zero.
+        if let Some(end) = self.open.last().copied().filter(|end| end - start < 8) {
+            self.pass(end);
+            self.state = State::Boxes;
+            return Ok(());
+        }
         if !self.take(8)? {
             return Ok(());
         }
@@ -146,7 +194,8 @@ impl<R: Read> Header<R> {
         };
         match &name {
             b"moof" | b"mvex" => return Ok(()),
-            b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"udta" | b"ilst" => {
+            b"moov" | b"trak" | b"edts" | b"mdia" | b"minf" | b"stbl" | b"udta" | b"ilst"
+            | TAGS => {
                 if name == *b"trak" {
                     self.end_track();
                 }
@@ -164,11 +213,12 @@ impl<R: Read> Header<R> {
             b"stts" if rest >= 8 => {
                 if self.take(head + 8)? {
                     self.current.track.length = 0;
+                    self.current.track.samples = 0;
                     self.state = State::Times(rest - 8);
                 }
                 return Ok(());
             }
-            b"tkhd" | b"mdhd" | b"hdlr" | b"stco" | b"co64" => {
+            b"tkhd" | b"elst" | b"mdhd" | b"hdlr" | b"stco" | b"co64" | b"----" => {
                 let look = usize::try_from(rest).unwrap_or(LOOK).min(LOOK);
                 if !self.take(head + look)? {
                     return Ok(());
@@ -205,6 +255,24 @@ impl<R: Read> Header<R> {
         let Current { track, sound } = &mut self.current;
         match &name {
             b"tkhd" => track.id = be32(body.get(if wide { 20 } else { 12 }..).unwrap_or_default()),
+            b"elst" => {
+                // An entry of time -1 is a silence before the audio.
+                let (each, time, silence) = if wide {
+                    (20, 8, u64::MAX)
+                } else {
+                    (12, 4, u64::from(u32::MAX))
+                };
+                track.edit = (8..body.len().saturating_sub(each - 1))
+                    .step_by(each)
+                    .map(|at| {
+                        if wide {
+                            long(at + time)
+                        } else {
+                            word(at + time)
+                        }
+                    })
+                    .find(|start| *start != silence);
+            }
             b"mdhd" => {
                 let (length, unknown) = if wide {
                     (long(24), u64::MAX)
@@ -214,6 +282,7 @@ impl<R: Read> Header<R> {
                 track.whole = if length == unknown { 0 } else { length };
             }
             b"hdlr" => *sound |= body.get(8..12) == Some(b"soun"),
+            b"----" => self.gapless = gapless(body).or(self.gapless),
             _ if word(4) > 0 => {
                 let first = if name == *b"co64" { long(8) } else { word(8) };
                 self.first = Some(self.first.map_or(first, |f| f.min(first)));
@@ -233,8 +302,10 @@ impl<R: Read> Header<R> {
             if track.length == 0 {
                 track.delta = delta;
             }
-            let run = u64::from(be32(entry)).saturating_mul(delta);
-            track.length = track.length.saturating_add(run);
+            track.last = delta;
+            let count = u64::from(be32(entry));
+            track.samples = track.samples.saturating_add(count);
+            track.length = track.length.saturating_add(count.saturating_mul(delta));
         }
         self.state = match left - n as u64 {
             0 => State::Boxes,
@@ -253,9 +324,10 @@ impl<R: Read> Header<R> {
     /// The audio starts with the box at `start`, whose header is in `out`.
     fn audio(&mut self, start: u64) {
         self.end_track();
-        let Some(track) = self.sound else {
+        let Some(mut track) = self.sound else {
             return;
         };
+        track.gapless = self.gapless;
         let gap = self.first.map_or(0, |first| first.saturating_sub(self.pos));
         let fills = |end: &u64| {
             end.checked_sub(start)
@@ -274,6 +346,27 @@ impl<R: Read> Header<R> {
         }
         *self.found.lock().unwrap_or_else(PoisonError::into_inner) = Some(track);
     }
+}
+
+/// The three counts of an `iTunSMPB` tag, whose boxes are in `body`.
+fn gapless(mut body: &[u8]) -> Option<[u64; 3]> {
+    let mut named = false;
+    while body.len() >= 8 {
+        let len = usize::try_from(be32(body)).ok()?;
+        let (tag, rest) = body.split_at_checked(len)?;
+        match tag.get(4..8)? {
+            b"name" => named = tag.get(12..) == Some(b"iTunSMPB"),
+            b"data" if named => {
+                let text = str::from_utf8(tag.get(16..)?).ok()?;
+                let mut counts = text.split_whitespace().skip(1);
+                let mut next = || u64::from_str_radix(counts.next()?, 16).ok();
+                return Some([next()?, next()?, next()?]);
+            }
+            _ => {}
+        }
+        body = rest;
+    }
+    None
 }
 
 impl<R: Read> Read for Header<R> {

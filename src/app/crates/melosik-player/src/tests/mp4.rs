@@ -40,6 +40,8 @@ pub(super) struct M4a<'a> {
     pub edit: Option<usize>,
     /// Value of `iTunSMPB`.
     pub tag: Option<String>,
+    /// The tags before the tracks.
+    pub tag_first: bool,
     /// An `ilst` without a tag.
     pub empty_ilst: bool,
     /// Empty `free` boxes before the audio.
@@ -70,6 +72,7 @@ impl<'a> M4a<'a> {
             last: delta,
             edit: None,
             tag: None,
+            tag_first: false,
             empty_ilst: false,
             empty: 0,
             before: 0,
@@ -111,11 +114,12 @@ impl<'a> M4a<'a> {
     }
 
     fn boxes(&self, from: usize, audio: usize) -> Vec<u8> {
-        let mut moov = found(self.file, b"mvhd").to_vec();
+        let mut tracks = Vec::new();
         if self.other > 0 {
-            moov.extend(self.text(audio + self.before));
+            tracks.extend(self.text(audio + self.before));
         }
-        moov.extend(self.sound(from, audio + self.before + self.other));
+        tracks.extend(self.sound(from, audio + self.before + self.other));
+        let mut udta = Vec::new();
         let mut ilst = Vec::new();
         if let Some(value) = &self.tag {
             let field = |name: &[u8; 4], text: &[u8]| boxed(name, &[&[0; 4], text].concat());
@@ -132,10 +136,14 @@ impl<'a> M4a<'a> {
         if self.tag.is_some() || self.empty_ilst {
             let handler = boxed(b"hdlr", b"\0\0\0\0\0\0\0\0mdirappl\0\0\0\0\0\0\0\0\0");
             let meta = [&[0; 4], &handler[..], &boxed(b"ilst", &ilst)].concat();
-            moov.extend(boxed(b"udta", &boxed(b"meta", &meta)));
+            udta = boxed(b"udta", &boxed(b"meta", &meta));
+        }
+        let mut moov = vec![found(self.file, b"mvhd"), &tracks, &udta];
+        if self.tag_first {
+            moov.swap(1, 2);
         }
         let mut out = found(self.file, b"ftyp").to_vec();
-        out.extend(boxed(b"moov", &moov));
+        out.extend(boxed(b"moov", &moov.concat()));
         out.extend(boxed(b"free", &[]).repeat(self.empty));
         out
     }
@@ -233,6 +241,11 @@ fn read_through(bytes: &[u8]) -> (Vec<u8>, Option<Track>) {
 
 /// A file of one track, its boxes with their dates on 64 bits.
 fn wide(id: usize, length: [usize; 2], times: &[usize]) -> Vec<u8> {
+    told(id, length, times, &[], &[])
+}
+
+/// The same with a list of edits, and what follows the track.
+fn told(id: usize, length: [usize; 2], times: &[usize], edits: &[usize], after: &[u8]) -> Vec<u8> {
     let v1 = 0x0100_0000;
     let stts = boxed(b"stts", &words(&[&[0, times.len() / 2], times].concat()));
     let mdia = [
@@ -245,10 +258,11 @@ fn wide(id: usize, length: [usize; 2], times: &[usize]) -> Vec<u8> {
     ]
     .concat();
     let tkhd = boxed(b"tkhd", &words(&[v1, 0, 0, 0, 0, id, 0]));
-    let trak = boxed(b"trak", &[tkhd, boxed(b"mdia", &mdia)].concat());
+    let edts = boxed(b"edts", &boxed(b"elst", &words(edits)));
+    let trak = boxed(b"trak", &[tkhd, edts, boxed(b"mdia", &mdia)].concat());
     [
         boxed(b"ftyp", b"M4A "),
-        boxed(b"moov", &trak),
+        boxed(b"moov", &[&trak, after].concat()),
         boxed(b"mdat", b"audio"),
     ]
     .concat()
@@ -370,4 +384,130 @@ fn a_quicktime_meta_is_passed_over() {
     let (out, track) = read_through(&stream);
     assert_eq!(out, stream);
     assert_eq!(track.unwrap().id, 2);
+}
+
+/// Ten packets of AAC, the last one short of 24 samples.
+const TEN: [usize; 4] = [9, 1024, 1, 1000];
+
+#[test]
+fn the_start_of_the_edit_list_is_the_first_one_that_plays() {
+    const NONE: usize = u32::MAX as usize;
+    let v1 = 0x0100_0000;
+    for (what, edits, start) in [
+        ("one", vec![0, 1, 9000, 1024, 0x1_0000], 1024),
+        (
+            "after a silence",
+            vec![0, 2, 500, NONE, 0x1_0000, 9000, 2112, 0x1_0000],
+            2112,
+        ),
+        ("only a silence", vec![0, 1, 500, NONE, 0x1_0000], 0),
+        ("no entry", vec![0, 0], 0),
+        ("cut short", vec![0, 1, 9000, 1024], 0),
+        ("on 64 bits", vec![v1, 1, 0, 9000, 0, 1024, 0x1_0000], 1024),
+        (
+            "a silence on 64 bits",
+            vec![
+                v1, 2, 0, 500, NONE, NONE, 0x1_0000, 0, 9000, 0, 1024, 0x1_0000,
+            ],
+            1024,
+        ),
+        ("beyond 32 bits", vec![v1, 1, 0, 9000, 1, 0, 0x1_0000], 0),
+    ] {
+        let file = told(1, [0, 10_216], &TEN, &edits, &[]);
+        let (out, track) = read_through(&file);
+        assert_eq!(out, file, "{what}");
+        assert_eq!(track.unwrap().music(), Some(start..10_216), "{what}");
+    }
+}
+
+#[test]
+fn only_times_in_samples_of_the_decoder_tell_the_music() {
+    let edits = [0, 1, 9000, 1000, 0x1_0000];
+    for (what, times, music) in [
+        ("a last packet cut", &TEN[..], Some(1000..10_216)),
+        ("whole packets", &[10, 1024], Some(1000..10_240)),
+        ("one packet", &[1, 1010], Some(1000..1010)),
+        ("nothing left", &[1, 1000], None),
+        ("half the rate of the output", &[10, 2048], None),
+        ("half the rate and a last one cut", &[9, 2048, 1, 48], None),
+        ("a time per second", &[10, 1], None),
+        (
+            "a short one in the middle",
+            &[1, 1024, 1, 1000, 8, 1024],
+            None,
+        ),
+        ("a short one at the start", &[1, 1000, 9, 1024], None),
+        ("no packet", &[], None),
+        (
+            "more than there is time for",
+            &[usize::from(u16::MAX), 0xffff_ffff, 0xffff_ffff, 0xffff_ffff],
+            None,
+        ),
+    ] {
+        let (_, track) = read_through(&told(1, [0, 0], times, &edits, &[]));
+        assert_eq!(track.unwrap().music(), music, "{what}");
+    }
+}
+
+#[test]
+fn the_tag_of_itunes_is_found_among_the_others() {
+    let field = |name: &[u8; 4], text: &[u8]| boxed(name, &[&[0; 4], text].concat());
+    let data = |text: &[u8]| boxed(b"data", &[&[0; 8], text].concat());
+    let counts = data(b" 00000000 00000840 00000028 0000000000001F98");
+    let name = field(b"name", b"iTunSMPB");
+    let mean = field(b"mean", b"com.apple.iTunes");
+    let good = boxed(b"----", &[&mean[..], &name, &counts].concat());
+    let norm = [&field(b"name", b"iTunNORM")[..], &data(b" 1 2 3 4 5")].concat();
+    let mut overrun = [&name[..], &counts].concat();
+    overrun[3] += 200;
+    let (tagged, whole) = (Some(2112..10_200), Some(0..10_216));
+    for (what, tags, music) in [
+        ("alone", good.clone(), tagged.clone()),
+        (
+            "after another and before a third",
+            [&boxed(b"----", &norm), &good[..], &boxed(b"----", &norm)].concat(),
+            tagged.clone(),
+        ),
+        ("another", boxed(b"----", &norm), whole.clone()),
+        (
+            "a value before its name",
+            boxed(b"----", &[&counts[..], &name].concat()),
+            whole.clone(),
+        ),
+        ("no value", boxed(b"----", &name), whole.clone()),
+        (
+            "a value longer than its tag",
+            boxed(b"----", &overrun),
+            whole.clone(),
+        ),
+        (
+            "a box shorter than its header",
+            boxed(b"----", &[&boxed(b"name", b"")[..], &[0; 8]].concat()),
+            whole.clone(),
+        ),
+        (
+            "a value without its flags",
+            boxed(b"----", &[&name[..], &boxed(b"data", b"")].concat()),
+            whole.clone(),
+        ),
+        (
+            "no text",
+            boxed(b"----", &[&name[..], &data(&[0xff; 40])].concat()),
+            whole.clone(),
+        ),
+    ] {
+        let handler = boxed(b"hdlr", b"\0\0\0\0\0\0\0\0mdirappl\0\0\0\0\0\0\0\0\0");
+        let meta = [&[0; 4], &handler[..], &boxed(b"ilst", &tags)].concat();
+        let meta = boxed(b"meta", &meta);
+        // QuickTime ends the user data with a zero.
+        for end in [&[][..], &[0; 4]] {
+            for around in [b"udta", crate::mp4::TAGS] {
+                let udta = boxed(around, &[&meta[..], end].concat());
+                let file = told(1, [0, 10_216], &TEN, &[0, 0], &udta);
+                let (out, track) = read_through(&file);
+                assert_eq!(out, file, "{what}");
+                assert_eq!(track.unwrap().music(), music, "{what}");
+            }
+        }
+    }
 }

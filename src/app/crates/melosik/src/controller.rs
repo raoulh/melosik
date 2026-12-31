@@ -500,7 +500,7 @@ where
             if hold.is_terminated() {
                 // Long after its notch: the volume of a ring may be set just before this one.
                 if alarm.knob() == KnobOf::Music {
-                    chose(&alarm, level);
+                    chose(alarm, level);
                 }
                 hold.set(tokio::time::sleep(KNOB_HOLD).fuse());
             }
@@ -654,7 +654,7 @@ where
                         alarm.turned(level);
                     }
                     if of == KnobOf::Music {
-                        chose(&alarm, level);
+                        chose(alarm, level);
                     }
                     post(UiUpdate::Volume(level));
                     hold.set(tokio::time::sleep(KNOB_HOLD).fuse());

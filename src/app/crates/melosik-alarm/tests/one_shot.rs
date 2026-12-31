@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::cell::Cell;
+use std::fmt::Debug;
 use std::sync::Once;
 use std::time::{Duration, SystemTime};
 
@@ -14,6 +15,7 @@ use melosik_alarm::{
     TurnOff as Outcome,
 };
 use melosik_core::{ServerAlarm, ServerAlarmState};
+use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Level, Metadata, Subscriber};
 
@@ -61,6 +63,7 @@ fn count_warnings() {
     static LOG: Once = Once::new();
     LOG.call_once(|| tracing::subscriber::set_global_default(Log).unwrap());
     WARNINGS.set(0);
+    AGE_UNKNOWN.set(0);
 }
 
 fn started(saved: Saved, now: SystemTime) -> Scheduler {
@@ -563,12 +566,12 @@ fn a_debt_dropped_for_the_clock_is_not_logged_as_one_too_old() {
         count_warnings();
         s.jump(input, now);
         assert_eq!(s.saved().rung, []);
-        assert_eq!(WARNINGS.get(), warnings, "{now:?}");
+        assert_eq!(AGE_UNKNOWN.get(), warnings, "{now:?}");
     }
     let s = rung_alone();
     for now in [SystemTime::UNIX_EPOCH + DAY, due() - SEC] {
         restarted(&s, now);
-        assert_eq!(WARNINGS.get(), 1, "{now:?}");
+        assert_eq!(AGE_UNKNOWN.get(), 1, "{now:?}");
     }
 }
 
@@ -837,6 +840,17 @@ fn the_file_is_written_no_more_often_than_the_ring_needs() {
 
 thread_local! {
     static WARNINGS: Cell<usize> = const { Cell::new(0) };
+    static AGE_UNKNOWN: Cell<usize> = const { Cell::new(0) };
+}
+
+struct Message;
+
+impl Visit for Message {
+    fn record_debug(&mut self, field: &Field, value: &dyn Debug) {
+        if field.name() == "message" && format!("{value:?}").contains("its age is unknown") {
+            AGE_UNKNOWN.set(AGE_UNKNOWN.get() + 1);
+        }
+    }
 }
 
 /// Counts the warnings of each test.
@@ -855,8 +869,9 @@ impl Subscriber for Log {
 
     fn record_follows_from(&self, _: &Id, _: &Id) {}
 
-    fn event(&self, _: &Event<'_>) {
+    fn event(&self, event: &Event<'_>) {
         WARNINGS.set(WARNINGS.get() + 1);
+        event.record(&mut Message);
     }
 
     fn enter(&self, _: &Id) {}

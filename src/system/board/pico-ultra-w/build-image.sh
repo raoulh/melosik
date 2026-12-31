@@ -21,6 +21,8 @@ bridge=$MELOSIK_OUT/bridge
 [ -s "$bridge/SHA256SUMS" ] || { echo "no bridge firmware: $bridge" >&2; exit 2; }
 mkdir -p "$MELOSIK_OUT"
 cd "$MELOSIK_OUT"
+# They describe the previous image: if this build fails, nothing must take them for its own.
+rm -rf legal legal-new sources
 export CCACHE_DIR=${BR_CACHE_DIR:-$MELOSIK_OUT/ccache}
 
 # The SDK trees are read-only in the image and both builds write next to their sources.

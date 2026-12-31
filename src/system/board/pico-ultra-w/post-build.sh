@@ -46,8 +46,9 @@ sed -i -e '/^min-bundle-version=/d' -e "/^\[system\]\$/a min-bundle-version=$MEL
     "$t/etc/rauc/system.conf"
 
 # The licences ask for their texts with every copy of the programs: the same files go beside the
-# flash set and into the image. Last, once every file of the tree is in place.
-legal=$MELOSIK_KERNEL_OUT/legal
+# flash set and into the image. Last, once every file of the tree is in place. post-image.sh gives
+# the folder its name, with the flash set it describes.
+legal=$MELOSIK_KERNEL_OUT/legal-new
 rm -rf "$legal"
 mkdir -p "$legal"
 cp "$MELOSIK_NOTICES" "$(dirname "$MELOSIK_NOTICES")/NOTICES-std.txt" "$legal/"

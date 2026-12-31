@@ -291,3 +291,22 @@ fn a_table_of_times_that_disagrees_with_the_samples_ends_the_track_first() {
         assert_eq!(out, pcm::s16le(RAW)[..2 * frames], "{counts:?}");
     }
 }
+
+#[test]
+fn a_track_follows_the_end_of_a_sought_one_without_a_gap() {
+    let from = 3 * AAC_FRAME;
+    for (what, file) in [("iTunSMPB", tagged()), ("edit list", listed())] {
+        let mut r = queued(
+            EngineConfig::default(),
+            MemoryOutput::new(),
+            start(StreamFormat::Aac, false),
+            [&file.sought(4), &file.whole()],
+        );
+        assert_eq!(started_at(&mut r, 2)[1], 2 * (FRAMES - from), "{what}");
+        r.until(&PlayerEvent::PlaybackEnded);
+        let out = r.out.samples();
+        assert_eq!(out.len(), 2 * (2 * FRAMES - from), "{what}");
+        // The first packet lacks the half of the one before.
+        assert_is_the_sine(what, &out[2 * AAC_FRAME..], from + AAC_FRAME);
+    }
+}

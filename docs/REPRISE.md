@@ -354,6 +354,8 @@ State as of 2026-12-30.
   first (SQ-225): [hardware/enclosure-a.md](hardware/enclosure-a.md).
   The alarm editor sends back only what was changed on this device, and a station takes the name
   LMS gives it now (SQ-224): [software/alarm.md](software/alarm.md).
+  The pages of the lists run beside the orders: a key no longer waits for a slow menu (SQ-228):
+  [software/ui.md](software/ui.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -594,6 +596,7 @@ State as of 2026-12-30.
 - SQ-217: the trials of `scratch/SQ-217/notes.md`, with an image that contains it.
 - SQ-218: the trial of `scratch/SQ-218/notes.md`, with an image that contains it and the test LMS.
 - SQ-221: the trial of `scratch/SQ-221/notes.md`, with an image that contains it and the test LMS.
+- SQ-228: the trial of `scratch/SQ-228/notes.md` (4 min), with an image that contains it.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -744,13 +747,12 @@ State as of 2026-12-30.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, next: the keys no longer held by a slow menu page (SQ-228), the licences of all the image
-  holds (SQ-229), then the radios in HE-AAC (SQ-223). An image of `main` is to be compared with
-  `0.2547.0` on the board (start, memory, frame rate). The guards of a gathered branch wait for
-  the answer to P-18. The light sensor received is checked against its printed slot and its wiring
-  is written (SQ-172): a dry fit comes first. The cells of the battery module are held by the
-  acrylic plate delivered with it, as the human asked, and the 12.6 V jack by a slide (SQ-178): to
-  be assembled.
+- Code, next: the licences of all the image holds (SQ-229), the parts under the top (SQ-227), then
+  the radios in HE-AAC (SQ-223). An image of `main` is to be compared with `0.2547.0` on the board
+  (start, memory, frame rate). The guards of a gathered branch wait for the answer to P-18. The
+  light sensor received is checked against its printed slot and its wiring is written (SQ-172): a
+  dry fit comes first. The cells of the battery module are held by the acrylic plate delivered
+  with it, as the human asked, and the 12.6 V jack by a slide (SQ-178): to be assembled.
 - Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) and of the 1280×400 strip of
   [SPEC-strip.md](design/ui/SPEC-strip.md) is done. The wide Clock (SQ-151) was validated by the
   human on the PC on 2026-12-28; the other pages are to be seen there, the strip included.

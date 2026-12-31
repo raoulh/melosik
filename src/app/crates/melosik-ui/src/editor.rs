@@ -265,8 +265,9 @@ impl Editor {
     /// was changed elsewhere since the editor opened. `switched` is the state a switch of the list
     /// asked for and LMS has not confirmed: `alarms` may be older than it.
     ///
-    /// Nothing shown moves while a request waits: the screen shows what was sent. After a failure LMS may
-    /// hold that request or not, and the list tells which; what was touched is sent again.
+    /// Nothing shown moves while a request waits: the screen shows what was sent. After a
+    /// failure LMS may hold that request or not, and the list tells which; what was touched is
+    /// sent again.
     pub(crate) fn refresh(
         &mut self,
         alarms: &[LmsAlarm],
@@ -301,10 +302,16 @@ impl Editor {
             self.base.url.clone_from(&alarm.spec.url);
             self.station.clone_from(&alarm.station);
         }
-        // A default and the volumes read with it come in separate updates, and either may move
-        // alone: whether the alarm follows the default is only known by comparing the last of
-        // both.
-        if self.opened_volume == Some(self.volume) {
+        self.refresh_volume(alarms, default);
+    }
+
+    /// A default and the volumes read with it come in separate updates, and either may move
+    /// alone: whether the alarm follows the default is only known by comparing the last of both.
+    pub(crate) fn refresh_volume(&mut self, alarms: &[LmsAlarm], default: Option<u8>) {
+        let Some(alarm) = alarms.iter().find(|a| Some(a.id.as_str()) == self.id()) else {
+            return;
+        };
+        if !self.saving && self.opened_volume == Some(self.volume) {
             self.volume = AlarmVolume::of(alarm, default);
             self.opened_volume = Some(self.volume);
         }

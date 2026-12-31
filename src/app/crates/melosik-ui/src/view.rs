@@ -132,7 +132,7 @@ pub struct Model {
     /// The latest alarm change has no answer yet: a list posted meanwhile predates it.
     switch_pending: bool,
     editor: Option<Editor>,
-    /// Something to take from the list came while the editor waited for its answer.
+    /// A list came while the editor waited for its answer.
     refresh_waits: bool,
     /// Counts the editors opened, so that a held key can tell a reopened editor from its own.
     editor_opened: u64,
@@ -646,7 +646,7 @@ impl Model {
             self.transport_failure = answer.result.as_ref().err().map(|f| (f.clone(), at));
         } else if answer.ticket.lane == Lane::AlarmDefault {
             self.alarm_volume.answer(answer);
-            self.refresh_editor();
+            self.refresh_editor_volume();
         } else if answer.ticket.lane == Lane::PlayerName {
             self.name.answer(answer, at);
         } else if answer.ticket.lane == Lane::Playlist {
@@ -679,9 +679,21 @@ impl Model {
         }
         if self.refresh_waits {
             self.refresh_editor();
+        } else {
+            self.refresh_editor_volume();
         }
     }
 
+    /// A new default says nothing of the alarm: the list may be older than a switch forgotten
+    /// since, and only its volume is compared again.
+    fn refresh_editor_volume(&mut self) {
+        let default = self.alarm_volume.default_volume();
+        if let Some(editor) = self.editor.as_mut() {
+            editor.refresh_volume(&self.alarms, default);
+        }
+    }
+
+    /// Only for a list the editor has not taken yet.
     fn refresh_editor(&mut self) {
         let default = self.alarm_volume.default_volume();
         let Some(editor) = self.editor.as_mut() else {
@@ -799,7 +811,7 @@ impl Model {
             }
             UiUpdate::AlarmDefaultVolume(volume) => {
                 self.alarm_volume.set_default(*volume);
-                self.refresh_editor();
+                self.refresh_editor_volume();
             }
             UiUpdate::Server(view) => self.server_apply(view, at),
             UiUpdate::Networks(view) => self.network_apply(view, at),
@@ -3791,6 +3803,66 @@ mod tests {
         m.apply(&UiUpdate::AlarmDefaultVolume(Some(60)), S(0));
         let (_, _, spec) = update(m.editor_ok());
         assert!(spec.enabled);
+    }
+
+    #[test]
+    fn a_new_default_does_not_take_back_a_list_older_than_a_switch() {
+        let told = UiUpdate::AlarmDefaultVolume(Some(60));
+        let answered = UiUpdate::Answer(LmsAnswer {
+            ticket: Ticket {
+                lane: Lane::AlarmDefault,
+                seq: 1,
+            },
+            result: Ok(LmsReply::Done),
+        });
+        let sent_on = |default: &UiUpdate, while_saving: bool| {
+            let mut m = connected(Lang::En);
+            let (seq, ..) = turn_on(m.alarm_toggle(1));
+            m.apply(&alarm_answer(seq, Ok(LmsReply::Done)), S(0));
+            assert!(m.editor_open(1));
+            let (seq, ..) = update(m.editor_ok());
+            m.apply(&alarm_answer(seq, Err(LmsFailure::Expired)), S(0));
+            if while_saving {
+                let (seq, ..) = update(m.editor_ok());
+                m.apply(default, S(0));
+                m.apply(&alarm_answer(seq, Err(LmsFailure::Expired)), S(0));
+            } else {
+                m.apply(default, S(0));
+            }
+            update(m.editor_ok()).2.enabled
+        };
+        assert_eq!(
+            [&told, &answered].map(|d| [false, true].map(|saving| sent_on(d, saving))),
+            [[true; 2]; 2]
+        );
+    }
+
+    #[test]
+    fn what_is_told_while_saving_is_taken_after_the_failure() {
+        let default = |v| UiUpdate::AlarmDefaultVolume(Some(v));
+        let follows = |m: &Model, v| m.editor.as_ref().is_some_and(|e| e.follows(Some(v)));
+        let mut read = alarms();
+        read[2].spec.volume = Some(60);
+        let mut m = connected(Lang::En);
+        m.apply(&default(50), S(0));
+        m.apply(&UiUpdate::Alarms(read.clone()), S(0));
+        assert!(m.editor_open(0));
+        assert!(!follows(&m, 61));
+        let (saved, ..) = update(m.editor_ok());
+        m.apply(&default(60), S(0));
+        m.apply(&alarm_answer(saved, Err(LmsFailure::Expired)), S(0));
+        assert!(follows(&m, 61), "the default, whatever it becomes");
+
+        let (saved, ..) = update(m.editor_ok());
+        read[2].spec.time = S(9 * 3600);
+        m.apply(&UiUpdate::Alarms(read), S(0));
+        m.apply(&default(70), S(0));
+        m.apply(&alarm_answer(saved, Err(LmsFailure::Expired)), S(0));
+        assert_eq!(
+            m.editor_view(S(0)).time.to_string(),
+            "09:00",
+            "the list, then a default"
+        );
     }
 
     #[test]

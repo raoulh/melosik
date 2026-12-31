@@ -1706,7 +1706,8 @@ not repeat) and the station name, on two lines at most, then the switch. The lis
 under a fixed header and a fixed "Add an alarm" button; when it is longer than its place, and only
 then, the scroll bar of Settings (`ScrollMark`) shows at the right edge of the page (on a strip,
 `ColumnsMark`). With no alarm, the empty state shows instead. A row tap opens the editor on that
-alarm, Add on a new one. On the Clock screen the Next alarm card opens this list, and its add button opens the editor over it.
+alarm, Add on a new one. On the Clock screen the Next alarm card opens this list, and its add
+button opens the editor over it.
 
 While the player's switch for all its alarms is off (`UiUpdate::AlarmsOn`,
 [alarm.md](alarm.md#the-players-switch)), every row shows off, since none will ring.
@@ -1809,19 +1810,19 @@ here: it may ring once too often, never be missed. An alarm never seen on stays 
 mode of the alarm, which the editor does not show, is sent back as the last list has it. OK also
 sends the volume only when the user changed it ("Use default" on an alarm with its own volume sends
 `AlarmReplace`, [lms.md](lms.md#alarms)), the source the user picked, else the one the alarm
-had, or `alarm add` for a new one: enabled, repeating, and without a source picked no URL, which LMS stores as
-`CURRENT_PLAYLIST`: the alarm plays
-the current playlist (checked on the bench LMS by `lms_bench`). OK does nothing, and shows dimmed, with no day
-selected, while the server cannot take it (the list's "No network" and "Music server
-unreachable" banners show in place of the Volume row, with the time left before the next try as
-it stands when the editor opens, the edits staying until Back) and while the
-previous OK has no answer; while that answer is awaited the ▲▼ keys and the day pills show
-dimmed and do nothing, so the time and the days stay what was sent. The editor closes on the answer and the list shows the read-back
-that follows; it closes too when a new alarm was added but left off by the player's switch: a
-second OK would add it twice, and the list says it. An answer other than success keeps the editor with the edits and a banner: "Server
+had, or `alarm add` for a new one: enabled, repeating, and without a source picked no URL, which
+LMS stores as `CURRENT_PLAYLIST`: the alarm plays the current playlist (checked on the bench LMS
+by `lms_bench`). OK does nothing, and shows dimmed, with no day selected, while the server cannot
+take it (the list's "No network" and "Music server unreachable" banners show in place of the
+Volume row, with the time left before the next try as it stands when the editor opens, the edits
+staying until Back) and while the previous OK has no answer; while that answer is awaited the ▲▼
+keys and the day pills show dimmed and do nothing, so the time and the days stay what was sent.
+The editor closes on the answer and the list shows the read-back that follows; it closes too when
+a new alarm was added but left off by the player's switch: a second OK would add it twice, and the
+list says it. An answer other than success keeps the editor with the edits and a banner: "Server
 unreachable" with the host when the server is not connected; "Couldn't save the alarm" when the
-server refused the command, when the command expired or when the queue to the io thread was
-full, the server's text going to the log only. Back leaves without sending anything.
+server refused the command, when the command expired or when the queue to the io thread was full,
+the server's text going to the log only. Back leaves without sending anything.
 
 A volume change that failed once sent leaves the server's volume unknown: every later OK sends
 the volume shown. A copy left on the server by `AlarmReplace` serves every later OK; one that

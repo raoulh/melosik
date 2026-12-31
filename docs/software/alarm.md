@@ -31,11 +31,12 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   again at the next sync as long as it has not answered. That list holds the favorites and
   the saved playlists, not an album nor a radio that is not a favorite: a source picked on the
   screen goes into the copy with the name of its row, once LMS took the alarm. The name changes
-  nothing to what rings. A file without `station` reads as unnamed. The file also holds the player's switch for all
-  its alarms ([below](#the-players-switch)), the server's snooze duration, its default alarm volume,
-  the last occurrence that rang, so that a restart never rings it twice, the ring or the snooze
-  in progress, which a restart [takes up again](#after-a-restart), and what is still to be told to
-  the server: the [last answer](#answer-given-while-the-server-is-away) and the
+  nothing to what rings. A file without `station` reads as unnamed. The file also holds the
+  player's switch for all its alarms ([below](#the-players-switch)), the server's snooze
+  duration, its default alarm volume, the last occurrence that rang, so that a restart never
+  rings it twice, the ring or the snooze in progress, which a restart
+  [takes up again](#after-a-restart), and what is still to be told to the server: the
+  [last answer](#answer-given-while-the-server-is-away) and the
   [one-shot alarms rung without it](#one-shot-alarm-rung-without-the-server). These two are written
   only while they are owed: an answer or a ring that reaches the server at once costs no write.
 - An alarm rings at its own volume, or at the server's default for an alarm without one. LMS

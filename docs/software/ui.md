@@ -1140,9 +1140,8 @@ no rows to show.
 
 **One request at a time on the Browse lane.** The model takes only the answer to its latest
 ticket ([Tickets and answers](#tickets-and-answers)): two pages asked together would lose one of
-them. Giving each page its own lane would need a lane per page in flight, for no gain, since the
-io thread performs the Browse commands one at a time anyway (the durations of a list and the menu
-of an item run beside them, [Command path](#command-path)). So:
+them. The io thread holds the same rule: one page per screen is out at LMS, and a second one takes
+the place of the first ([Command path](#command-path)). So:
 
 - the prefetches (root pages, level pages, the favorites count) come from `next_command()`,
   which gives one only when nothing is pending; the window calls it after each change and
@@ -1595,10 +1594,10 @@ the key gets `Busy` back at once, and the UI thread never waits.
 The routing is done in the sink rather than on the io thread, so that one queue per consumer
 is enough: a backlog of LMS commands (a server slow to answer) never holds Snooze or Stop.
 
-The bound of 8: the controller performs one LMS command at a time, and a request is answered
-or failed within the 10 s command timeout (the menu of an item runs beside, and waits 90 s). A
-server that answers keeps the queue nearly empty; eight taps waiting means LMS stopped answering, and a full queue gets `Busy`, logged
-at debug. A Snooze or Stop refused by a full alarm queue is logged as a warning: a lost one
+The bound of 8: the controller performs one order at a time, and an order is answered or failed
+within the 10 s command timeout (what only reads for a screen runs beside, below). A server that
+answers keeps the queue nearly empty; eight taps waiting means LMS stopped answering, and a full
+queue gets `Busy`, logged at debug. A Snooze or Stop refused by a full alarm queue is logged as a warning: a lost one
 leaves the alarm ringing.
 
 A request that waited in the queue longer than the command timeout is not sent: it is
@@ -1607,18 +1606,32 @@ would all be replayed once it answers again, a Next skipping several tracks.
 
 In the session ([lms.md](lms.md#expected-behavior)):
 
-- LMS commands run through `Client::perform`, one at a time, in the order they were sent. The
-  durations of a list and the menu of an item are the exceptions: they leave in their turn, then are
-  awaited beside the commands that follow, so a key pressed meanwhile is sent at once. A new request
-  for durations gives up the one under way. A menu waits for the one out
+- Orders, all that changes something in LMS, run through `Client::perform` one at a time, in the
+  order they were sent. What only reads for a screen, the pages of the lists (`RootMenu`, `Found`,
+  `QueuePage`, a paged `Menu`), the durations of a list and the menu of an item, leaves in its turn,
+  after the answer to the order before it, whose effect it must show. It is then awaited beside the
+  orders that follow, so a key pressed meanwhile is sent at once.
+- One page per screen is out at a time (`pages.rs`): Browse, the source list of an alarm and the
+  queue, so three at most, and one or two in practice. LMS runs on one thread, and each screen shows
+  only one list. A page waits for no other page: the latest one a screen asks takes the place of the
+  one out, which is answered `Expired`. A single page for the whole app would make the source list
+  wait up to 10 s behind a Browse page that a plugin is slow to give.
+- A new request for durations gives up the one under way. A menu waits for the one out
   ([lms.md](lms.md#menu-of-an-item)).
-  The Cometd stream, the volume of the knob and the cover fetches are other arms of the same
+- The Cometd stream, the volume of the knob and the cover fetches are other arms of the same
   `select!`: a slow command delays none of them.
+- A page read before an order can be answered after it. The screens take no removed row back from it:
+  - Queue: an edit takes a new ticket on the lane, which makes the page stale. After an order of
+    another screen, the playlist stamp of the page is older than the one LMS then pushes, and the
+    queue is read again.
+  - Browse: an order from the list takes a new ticket too, and an order from the menu of an item
+    makes the page asked again. The results of a search do not change with an order.
 - While the connection is not `Connected`, a command is answered `NotConnected` at once, so
   a key never waits for a reconnection. A command already sent when the connection drops is
-  answered by its own timeout, up to 10 s later, or `NotConnected` if the session ends
-  first.
-- Each command taken from the queue is logged at debug (`lms: command`, with its ticket).
+  answered by its own timeout, up to 10 s later. If the session ends first, an order is answered
+  `Failed`, since LMS may have performed it, and what only reads `NotConnected`.
+- Each command taken from the queue is logged at debug, with its ticket: `lms: command`, or
+  `lms: page` for a page.
 - A `Seek` answered `Done` makes the session read the play status again: LMS pushes no
   status for a seek, and the bar would keep counting from the old position.
 - `Reconnect` (the Retry button) ends a session that is `Retrying`: the controller follows
@@ -1641,7 +1654,7 @@ answer, `UiUpdate::Answer(LmsAnswer { ticket, result })`, comes back through the
 coalesces answers per lane and keeps the highest `seq`. A screen drops an answer that is not
 `is_latest`: a page asked again, or a key pressed again, makes the earlier answer stale. Four
 lanes are exceptions, and the bridge keeps the answer to each of their requests; no more than the
-command queue and the one in flight can wait there. On `Alarms` an older error still puts back the
+command queue and those LMS works on can wait there. On `Alarms` an older error still puts back the
 switch it was for, or an alarm that will not ring could stay on on the screen. On `ItemRun` every
 run is answered, so that one does not hide the failure of another. On `Queue` and `Browse` an older
 answer may be the one that ends the wait of a command that changes the queue
@@ -1674,16 +1687,20 @@ screen or another page, this banner arms nothing.
 #### Dropped requests
 
 `UiCommand::Drop(ticket)` withdraws the requests of the ticket's lane, up to its number. It does
-not go through the command queue, where it would wait behind the request it drops, but through a
+not go through the command queue, where it would wait behind an order under way, but through a
 `watch` channel that holds one number per lane. It applies only to what reads for a screen:
 `ItemMenu`, `RootMenu`, `QueuePage`, `Found` (a count of a search) and a paged `Menu`. The controller
-posts no answer for a menu of an item under way, and does not send a request still queued or a menu
-waiting its turn. A play, an edit or
-any other command asked before the screen was left always goes.
+posts no answer for a page or a menu of an item under way, and does not send a request still queued
+or a menu waiting its turn. A play, an edit or any other command asked before the screen was left
+always goes.
+
+A page under way is given up at once: its connection is closed, and the next page leaves without
+waiting for it. LMS may still work on the one given up, so a user who goes through many slow menus
+can leave several of them at LMS.
 
 What still works while LMS is frozen: the sheet, opening and closing it, moving between pages, what
 is already on screen, the sound already buffered and the local alarm. In the app nothing waits
-behind "More…": pause, play and skip leave by the command queue, volume and power by their own
+behind "More…" nor behind the page of a list: pause, play and skip leave by the command queue, volume and power by their own
 requests, the status by its own. LMS answers none of them before it is free: a command fails after
 10 s, and LMS may still perform it later, which has not been checked on a real server. A player key
 then shows "Couldn’t do that", an action of a sheet or a queue edit "No response". Lists come back

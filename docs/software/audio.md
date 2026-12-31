@@ -48,7 +48,7 @@ its letter (`FORMATS` in `melosik-player`, checked by the host tests in both dir
 | `f` | `flc` | FLAC | `flac` | none |
 | `m` | `mp3` | MP3 (MPEG layers I to III) | `mp3` | trimmed from the LAME tag |
 | `p` | `pcm` | raw PCM, WAV, AIFF | `pcm`, `wav`, `aiff` | none |
-| `a` | `aac` | AAC-LC in MP4 (`mp4`, `m4a`) or as ADTS frames (`aac`) | `aac`, `isomp4` | not trimmed: 1024 frames of priming and the padding of the last frame play |
+| `a` | `aac` | AAC-LC in MP4 (`mp4`, `m4a`) or as ADTS frames (`aac`) | `aac`, `isomp4` | MP4: priming and padding trimmed by the player, from the iTunes tag or the header ([below](#aac-in-mp4-without-a-gap)). ADTS: not trimmed, 1024 frames of priming and the padding of the last frame play |
 | `l` | `alc` | ALAC in MP4 | `alac`, `isomp4` | none |
 | `o` | `ogg` | Vorbis in Ogg | `vorbis`, `ogg` | trimmed from the granule positions |
 | `u` | `ops` | Opus in Ogg | `ogg`; decoder from the `symphonia-opus` 0.1.3 crate | pre-skip and end padding trimmed by the player |
@@ -69,18 +69,31 @@ content, not by the letter: the letter only says which formats LMS may send.
   nominal one, without its high band. LMS still sends such a file as is: the capability is
   `aac` and its rules do not tell AAC-LC from HE-AAC. Neither case is tested on the host,
   since ffmpeg has no HE-AAC encoder; the on-board protocol plays an HE-AAC radio.
-- AAC is not gapless: the 1024 priming frames make a short silence at each track change
-  (about 23 ms at 44.1 kHz), and the iTunes gapless tags of MP4 are ignored.
+- AAC as ADTS frames is not gapless: nothing in the stream tells the priming, which makes a
+  short silence at each track change (about 23 ms at 44.1 kHz).
 - MP4 on a stream: the reader needs the `moov` atom (the index) before the audio. LMS knows
   it: a file whose `mdat` comes first is typed `mp4x` or `alcx` by `Slim/Formats.pm` and only
   has transcoding rules (to FLAC with faad), so it never reaches the player as `a` or `l`. If
   one does, the decoder fails with `isomp4: missing moov atom` and the track ends in error.
-  On a seek, LMS sends a rebuilt `moov` before the audio (`Slim/Formats/Movie.pm`).
+  On a seek, LMS sends a rebuilt `moov` before the audio ([Seek](#seek)).
 - The whole `moov`, cover art included, must fit in the stream buffer
   (`audio.stream_buffer_kb`, 2 MiB by default): a larger header ends the track with
   `stream header larger than the stream buffer` and the track is skipped. Such files (large
   cover art, long audiobooks) were transcoded to FLAC by LMS before AAC and ALAC were
-  announced; they are now skipped.
+  announced; they are now skipped. The tables take about 190 bytes per second of AAC at
+  44.1 kHz: without a cover, a file of about 3 hours is the longest that plays.
+- Memory of an MP4 header: symphonia keeps the tables unpacked for the whole track, 1.0 to
+  1.6 times their size in the file. A table of 2 MiB takes 2.2 MiB as `stsz` or `stco`, 3.2 MiB
+  as `co64`, `stsc` or `stts`; the tables of 90 minutes of AAC take 1.2 MiB
+  (`melosik-player/tests/levels_memory.rs`, decoder and samples included). The player adds a
+  copy of the header, 2 MiB at most, freed once it is read. At a track change it frees the
+  reader of the finished track before it opens the next one. The [waveform](ui.md#waveform-levels)
+  opens one more: two at once at most.
+  - A real file, up to the longest that plays: under 9 MiB for both readers and the copy.
+  - A crafted file has only the 2 MiB of its header as a bound. Runs of chunks that do not
+    exist (`stsc`) take 4.2 MiB per reader, measured by the same test. An edit list (`elst`)
+    and such runs together take about 7 MiB, computed from their entries, not measured: about
+    16 MiB for both readers and the copy.
 - Before each decode, the player waits for as many bytes as the next packet may hold, since a
   reader that runs dry inside a packet cannot resume: for ADTS the bytes up to the end of the
   next frame, read from its header (symphonia is handed one frame at a time, so none sits
@@ -131,7 +144,8 @@ content, not by the letter: the letter only says which formats LMS may send.
   goes on after it.
 - The host tests decode a 0.25 s sine encoded by ffmpeg in each format
   (`melosik-player/tests/fixtures/`): ALAC gives back the source bit for bit; AAC and Vorbis
-  keep their rate, channels and frequencies, and their length is checked to the frame; Opus
+  keep their rate, channels and frequencies, and their length is checked to the frame (that of
+  the source for AAC in MP4); Opus
   also its 48 kHz output, its pre-skip and a corrupt or truncated packet. A cut or corrupt
   file never panics or loops: MP4, Ogg and ALAC end the track with a decode error, while ADTS
   skips the corrupt frames and resynchronizes, so one damaged frame does not stop a radio
@@ -421,7 +435,7 @@ reports, so the player counts from 0 at the start of the new stream, as for any 
 | FLAC | frames from a frame boundary, no `fLaC` nor STREAMINFO | plays |
 | MP3 | the first frame of the file (often the Xing or LAME frame), then frames from the seek point | plays |
 | AAC ADTS | frames from the first `FF F1` sync word after the offset, no head | plays |
-| AAC in MP4, ALAC | an `ftyp` and `moov` rebuilt by Audio::Scan, then the `mdat` from the seek point | refused |
+| AAC in MP4, ALAC | an `ftyp` and `moov` rebuilt by Audio::Scan, then the `mdat` from the seek point | plays |
 | Ogg Vorbis, Opus | the header pages, then pages from the one holding the seek point | plays |
 | WAV | the header with its data size cut to what is sent, then the data | plays |
 | AIFF | the header with its SSND size cut, then the data | plays |
@@ -441,10 +455,49 @@ reports, so the player counts from 0 at the start of the new stream, as for any 
   312 samples at 48 kHz.
 - AIFF: LMS cuts the SSND size by the bytes skipped but leaves out its 8 bytes of offset and
   block size, so the last 2 frames of a 16-bit stereo track are not played.
-- MP4: the header Audio::Scan rebuilds for the test files is 16 bytes short of its own box
-  sizes: the `mdat` header ends up inside the `moov` and the chunk offsets point 16 bytes past
-  the first sample. Such a stream is refused with a decode error and LMS moves to the next
-  track, as before. Host fixtures: `sine-aac-sought.m4a`, `sine-alac-sought.m4a`.
+- MP4: Audio::Scan cuts the tables at the seek point but loses the empty boxes of the file (an
+  empty `free` before the audio, an empty `ilst`), while the chunk offsets and the box sizes
+  still count them: the first chunk is said to start 8 bytes too far for each. The player puts
+  as many empty boxes back before the `mdat` header (`melosik-player/src/mp4.rs`), which also
+  frees that header from a `moov` said too long.
+  - A sought stream is told by its lengths: Audio::Scan cuts the `stts` table and leaves the
+    duration of the media header (`mdhd`). A file read from its start, where both agree, is
+    left as it is, even when its first chunk really starts further.
+  - Limit: a whole file whose `mdhd` is longer than its `stts` by a packet (1024 samples in AAC,
+    4096 in ALAC) or more passes for a sought one. In AAC, part or all of its priming is heard.
+    In both, a gap of 8 to 128 bytes before its first chunk, if it is really there, is filled
+    wrongly. The reverse: with an `mdhd` of 0, a sought stream passes for a whole file. Its boxes
+    are not put back, and in AAC its music loses the length of the priming at the start.
+  - The boxes are put back only for a gap of 8 to 128 bytes, a multiple of 8. A larger one is
+    left as it is: the sound is wrong, or the track ends with a decode error.
+  - Limit: an empty box lost in the middle of a box that others follow shifts these, and the
+    stream is refused with a decode error.
+  - The `mdat` still announces the length of the whole file: the track ends at the last sample
+    of its tables, not at the end of the box.
+  - AAC: the first packet leans on the one before it, which is not sent, so its 1024 frames
+    differ from the whole file. The rest is the same.
+  - Host fixtures: `sine-aac-sought.m4a`, `sine-alac-sought.m4a`.
+
+### AAC in MP4, without a gap
+
+An AAC encoder adds silence before the music (the priming) and after it (the padding).
+symphonia 0.6.1 plays both, so the player drops them (`melosik-player/src/mp4.rs`). The numbers
+come from, in this order:
+
+1. the iTunes tag `iTunSMPB`: priming, padding, and frames of music;
+2. the edit list (`elst`) for the priming, and the length of the last sample in the `stts`
+   table for the padding, as ffmpeg writes them.
+
+A file with neither plays whole. A value that makes no sense is ignored: more than 4096 frames
+at one end, or more frames than the file holds.
+
+- After a seek, what the seek skipped is taken off the priming: nothing more is lost at the
+  start, and the padding is still dropped at the end.
+- The frames are dropped before the rate conversion and the queue: elapsed, the end of the
+  track and the crossfades count the music only.
+- ALAC has no priming: its packets are never cut, the short last one included.
+- Limits: the duration of the edit list is not read. HE-AAC plays with its priming and padding
+  when its times are not those of the AAC-LC core.
 
 ### Rate conversion
 

@@ -1,0 +1,60 @@
+{
+  "task": "SQ-220",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "tables",
+      "file": "src/app/crates/melosik-player/src/headers.rs",
+      "old": "const MAX_TABLES: u64 = 2 * 1024 * 1024;",
+      "new": "const MAX_TABLES: u64 = 256 * 1024;",
+      "why": "The tables of a long file must go through, or its waveform is lost.",
+      "expect": [
+        "the_tables_of_an_mp4_are_let_through_up_to_their_limit",
+        "an_mp4_of_ninety_minutes_has_its_levels_and_plays"
+      ]
+    },
+    {
+      "id": "shift-an-original",
+      "file": "src/app/crates/melosik-player/src/mp4.rs",
+      "old": "        if track.cut() > 0\n",
+      "new": "        if track.length > 0\n",
+      "why": "A file read from its start, whose first chunk really is further, must not be shifted.",
+      "expect": [
+        "mp4_whose_audio_starts_further_than_its_mdat_plays_from_there"
+      ]
+    },
+    {
+      "id": "end-of-the-tables",
+      "file": "src/app/crates/melosik-player/src/decode.rs",
+      "old": "*left = left.map(|n| n.saturating_sub(1));",
+      "new": "*left = left.map(|n| n);",
+      "why": "After a seek the mdat announces more than is sent: the track ends at the last sample of its tables, not in an error.",
+      "expect": [
+        "mp4_sent_from_its_rebuilt_header_plays_the_rest",
+        "mp4_whose_chunks_are_too_far_for_lost_boxes_is_not_shifted",
+        "a_track_follows_the_end_of_a_sought_one_without_a_gap",
+        "after_a_seek_the_padding_is_dropped_and_no_more_than_the_priming"
+      ]
+    },
+    {
+      "id": "priming-after-a-seek",
+      "file": "src/app/crates/melosik-player/src/mp4.rs",
+      "old": "let music = start.saturating_sub(cut)..decoded.saturating_sub(end);",
+      "new": "let music = start..decoded.saturating_sub(end);",
+      "why": "What the seek already skipped is not dropped a second time from the music.",
+      "expect": [
+        "after_a_seek_the_padding_is_dropped_and_no_more_than_the_priming"
+      ]
+    },
+    {
+      "id": "nonsense-tag",
+      "file": "src/app/crates/melosik-player/src/mp4.rs",
+      "old": "*start <= MAX_ADDED && *end <= MAX_ADDED && *count > 0 && sum.is_some_and(|s| s <= file)",
+      "new": "sum.is_some_and(|s| s <= file || file > 0)",
+      "why": "An iTunSMPB that makes no sense must not eat the music.",
+      "expect": [
+        "an_aac_file_that_says_nothing_or_nonsense_is_played_whole"
+      ]
+    }
+  ]
+}

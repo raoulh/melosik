@@ -46,13 +46,14 @@ pub(super) fn assert_steps(what: &str, got: &Waveform, edge: usize, off: u8) {
 #[test]
 fn every_format_gives_the_levels_of_the_track() {
     assert_steps("flac", &levels(FLAC, STEPS).unwrap(), 0, 5);
-    for (what, file) in [
-        ("mp3", STEPS_MP3),
-        ("aac", AAC),
-        ("mp4", M4A),
-        ("vorbis", OGG),
+    // An encoder may overshoot on the step up, and the loudest slice makes 255.
+    for (what, file, off) in [
+        ("mp3", STEPS_MP3, 11),
+        ("aac", AAC, 11),
+        ("mp4", M4A, 13),
+        ("vorbis", OGG, 11),
     ] {
-        assert_steps(what, &levels(file, STEPS).unwrap(), 4, 11);
+        assert_steps(what, &levels(file, STEPS).unwrap(), 4, off);
     }
 }
 

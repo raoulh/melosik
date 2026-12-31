@@ -633,6 +633,20 @@ async fn a_seek_inside_an_mp3_plays_on_from_there() {
     a_seek_plays_on(19, "/music/seek/01.mp3", "Seek MP3").await;
 }
 
+/// After a seek inside an MP4, LMS sends the header of the file rebuilt from the seek point,
+/// whose chunks lie further than its boxes put them.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_seek_inside_an_aac_in_mp4_plays_on_from_there() {
+    a_seek_plays_on(21, "/music/m4a/01.m4a", "Seek AAC").await;
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_seek_inside_an_alac_plays_on_from_there() {
+    a_seek_plays_on(22, "/music/m4a/02.m4a", "Seek ALAC").await;
+}
+
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn playback_resumes_after_an_lms_restart_without_restarting_the_player() {
@@ -1345,6 +1359,59 @@ async fn two_tracks_of_one_format_play_without_a_gap_like_the_reference() {
     assert_eq!(tone_len(&a), tone_len(&b), "melosik and reference lengths");
 }
 
+/// The two halves of the cut tone in AAC.
+const AAC_1: &str = "/music/m4a/03.m4a";
+const AAC_2: &str = "/music/m4a/04.m4a";
+
+/// Phase of the tone at the first frame of `mono`, in frames, measured over `from..from + 2205`:
+/// 22 whole periods at 44.1 kHz, so the level of the tone does not move it.
+fn tone_phase(mono: &[i32], from: usize) -> f64 {
+    let w = std::f64::consts::TAU * TONE_HZ / f64::from(RATE);
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, s) in mono.iter().enumerate().skip(from).take(2205) {
+        let (sin, cos) = (w * i as f64).sin_cos();
+        re += f64::from(*s) * sin;
+        im += f64::from(*s) * cos;
+    }
+    im.atan2(re) / w
+}
+
+/// AAC is lossy, more so at the ends of a file: the frames at the cut are not those of the
+/// tone. A lost or added frame moves the phase of what follows, a multiple of the period
+/// shows in the length, and a hole in the level.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn two_aac_tracks_play_without_a_gap() {
+    let bench = bench();
+    let own = Player::start(&bench, 23);
+    let c = client(&bench, own.mac);
+    seen(&c).await;
+    full_volume(&c).await;
+    request(&c, &["playlist", "play", AAC_1]).await;
+    request(&c, &["playlist", "add", AAC_2]).await;
+    let mono = tone_captured("melosik", TONE_FRAMES, || Some(own_capture(&own))).await;
+    let len = tone_len(&mono);
+    let before = tone_phase(&mono, CUT_AT - 4410);
+    let after = tone_phase(&mono, CUT_AT + 2205);
+    let whole = level(&mono[CUT_AT - 22_050..CUT_AT - 11_025]);
+    let lowest = mono[CUT_AT - 4410..CUT_AT + 4410]
+        .windows(TONE_PERIOD)
+        .map(level)
+        .fold(f64::MAX, f64::min);
+    eprintln!(
+        "melosik, AAC: tone {len} frames, phase {before:.3} then {after:.3} frames, level of \
+         the weakest period around the cut {:.3}",
+        lowest / whole
+    );
+    assert!(len.abs_diff(TONE_FRAMES) <= 64, "{len} tone frames");
+    assert!(
+        (after - before).abs() < 0.5,
+        "the tone moves by {:.3} frames at the cut",
+        after - before
+    );
+    assert!(lowest > whole * 0.8, "the tone drops at the cut");
+}
+
 const SECOND_44100: &str = "/music/signals/04.flac";
 const SECOND_48000: &str = "/music/signals/05.flac";
 
@@ -1582,10 +1649,10 @@ async fn a_fade_out_ends_the_next_track_like_the_reference() {
 
 /// The decoder fixtures of `melosik-player`, copied into the bench library: 0.25 s of a
 /// 440 Hz / 660 Hz stereo sine at half scale. Path, container and codec the player must
-/// report, and the frames it decodes: AAC keeps its 1024 priming frames and the padding of
-/// its last frame.
+/// report, and the frames it plays: an ADTS file does not say how much priming and padding it
+/// holds, so they are played, an MP4 does and they are not.
 const CODECS: [(&str, &str, &str, usize); 4] = [
-    ("/music/codecs/sine-aac.m4a", "isomp4", "aac", 12 * 1024),
+    ("/music/codecs/sine-aac.m4a", "isomp4", "aac", SINE_FRAMES),
     ("/music/codecs/sine.aac", "aac", "aac", 12 * 1024),
     ("/music/codecs/sine-alac.m4a", "isomp4", "alac", SINE_FRAMES),
     ("/music/codecs/sine.ogg", "ogg", "vorbis", SINE_FRAMES),
@@ -1709,7 +1776,7 @@ async fn play_sine(
     assert_eq!(cap.frames(), frames, "{path}: frames decoded");
     let mono = cap.mono();
     let onset = pcm::onset(&mono, SINE_PEAK / 2).unwrap();
-    let priming = if codec == "aac" { AAC_PRIMING } else { 0 };
+    let priming = if container == "aac" { AAC_PRIMING } else { 0 };
     assert!(
         (priming..priming + 64).contains(&onset),
         "{path}: the sine starts at {onset}, after {priming} priming frames"

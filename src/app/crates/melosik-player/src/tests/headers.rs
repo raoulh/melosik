@@ -1,7 +1,12 @@
 use std::io::{Cursor, Read};
+use std::time::Duration;
 
+use super::codecs::{AAC_M4A, on_a_ring};
 use super::levels::{FLAC, M4A, OGG, STEPS, STEPS_MP3, levels, refused};
-use super::{AIFF, WAV};
+use super::mp4::M4a;
+use super::{AIFF, WAV, play_whole};
+use melosik_core::StreamFormat;
+
 use crate::headers::Headers;
 use crate::ogg::crc;
 
@@ -96,13 +101,13 @@ fn at(file: &[u8], name: &[u8; 4]) -> usize {
 }
 
 #[test]
-fn the_tags_of_an_mp4_become_free_space() {
+fn the_tags_of_an_mp4_are_hidden_from_the_reader() {
     let moov = at(M4A, b"moov");
     let udta = at(M4A, b"udta");
     assert!(udta > moov);
     let out = filtered(M4A).unwrap();
     assert_eq!(out.len(), M4A.len());
-    assert_eq!(&out[udta + 4..udta + 8], b"free");
+    assert_eq!(&out[udta + 4..udta + 8], crate::mp4::TAGS);
     let changed = |i: usize| out[i..i + 4] != M4A[i..i + 4];
     for name in [
         b"mvhd", b"tkhd", b"stsd", b"stts", b"stsc", b"stsz", b"stco",
@@ -179,8 +184,45 @@ fn the_tables_of_an_mp4_are_let_through_up_to_their_limit() {
         file.extend_from_slice(b"stts");
         filtered(&file).map_err(|e| e.to_string())
     };
-    assert!(sized(262_144).is_ok());
-    assert_eq!(sized(262_145).unwrap_err(), "MP4 tables too large");
+    assert!(sized(2_097_152).is_ok());
+    assert_eq!(sized(2_097_153).unwrap_err(), "MP4 tables too large");
+}
+
+/// An AAC file at 44.1 kHz with the tables of `minutes`, cut after ten samples of its audio.
+fn tables_of(minutes: usize) -> Vec<u8> {
+    let mut file = M4a::of(AAC_M4A);
+    let audio = file.samples[..10].concat();
+    let count = minutes * 60 * 44_100 / 1024;
+    file.samples = file.samples.iter().copied().cycle().take(count).collect();
+    [file.head(0), audio].concat()
+}
+
+#[test]
+fn an_mp4_of_ninety_minutes_has_its_levels_and_plays() {
+    let file = tables_of(90);
+    assert!(file.len() > 900_000);
+    assert_eq!(filtered(&file).unwrap(), file);
+    let got = levels(&file, Duration::from_millis(232)).unwrap();
+    assert!(got.levels()[32..].iter().all(|v| *v > 100), "{got:?}");
+    let (out, ev) = play_whole(StreamFormat::Aac, &file);
+    assert_eq!(out.len(), 2 * 10 * 1024, "{ev:?}");
+}
+
+#[test]
+fn an_mp4_longer_than_its_bound_has_no_levels() {
+    let why = filtered(&tables_of(240)).unwrap_err().to_string();
+    assert_eq!(why, "MP4 tables too large");
+}
+
+#[test]
+fn an_mp4_table_that_lies_about_its_count_is_refused() {
+    for name in [b"stts", b"stsc", b"stsz", b"stco"] {
+        let mut file = M4a::of(AAC_M4A).whole();
+        let count = at(&file, name) + if name == b"stsz" { 16 } else { 12 };
+        file[count..count + 4].copy_from_slice(&[0xff; 4]);
+        refused(&file, STEPS);
+        assert!(on_a_ring(256 * 1024, StreamFormat::Aac, &file).is_err());
+    }
 }
 
 struct Page {

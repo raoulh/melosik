@@ -107,6 +107,7 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
+| [SQ-220](tasks/SQ-220.md) | M4A files: long ones play, a seek plays, no gap between tracks | merged (PR #177) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-220/notes.md` |
 | [SQ-218](tasks/SQ-218.md) | A one-shot alarm rings once, with or without the server | merged (PR #176) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-218/notes.md` (11 min), with the test LMS |
 | [SQ-217](tasks/SQ-217.md) | A ring is never left at the volume of the music | merged (PR #174) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-217/notes.md` (10 min), to be done with the one of SQ-213 |
 | [SQ-178](tasks/SQ-178.md) | Drawer: a plate over the cells, the 12.6 V jack in a slide | merged (PR #171) | — | hw-designer | hw-reviewer | ⏸ | human: print the drawer (`scratch/SQ-178/print/1-tiroir.3mf`), shorten four screws, cut the notch of the rear cap, then the assembly page `scratch/SQ-118/montage-tiroir.md` |
@@ -369,14 +370,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - an alarm command refused on a full queue logs both the debug and the warn line
     (`melosik/src/commands.rs`).
 - Seek, left out of SQ-65 (review in `scratch/SQ-65/`):
-  - AAC in MP4 and ALAC refuse a seek: the header Audio::Scan rebuilds (LMS 9.1.2) is
-    16 bytes short of its box sizes and LMS skips the track; rebuild the offsets in the
-    player or fix it upstream;
   - Opus applies its pre-skip again after a seek: 312 samples at 48 kHz dropped;
   - LMS `AIFF.pm` leaves the 8 bytes of offset and block size out of the cut SSND size: the
     last 2 frames of a sought AIFF are not played (upstream);
-  - the codec bench fixtures last 0.25 s, too short to seek: bench seek tests exist for FLAC
-    and MP3 only;
   - FLAC head scan (`melosik-player/src/flac.rs`): past offset 0, a false sync read as
     `Unknown` refuses the stream, one accepted on the CRC-8 alone sets the STREAMINFO, and a
     short candidate in the last 10 bytes stops the scan; LMS cuts on a frame header, so only
@@ -497,8 +493,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - an Ogg Skeleton stream placed after the first audio page is not followed;
   - a lost ADTS walk falls back to a fixed bound, about 0.5 s more latency on a 32 kb/s radio:
     resynchronize the walk mid-stream;
-  - AAC (MP4 or ADTS) is not gapless in symphonia 0.6.1; HE-AAC (implicit SBR plays the LC
-    core at half rate) is checked on the board only;
   - an M4A whose moov is larger than `audio.stream_buffer_kb` is skipped, where it was
     transcoded by LMS before;
   - m4b chapter tracks and the probe cost of a large moov are on-board cases (A7, N3);
@@ -1289,6 +1283,15 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - a clock that jumps far ahead during the 30 s of a kept alarm turns it off without a ring;
   - missed alarm: a clock ahead by more than 10 min rings it early without the server, then the
     network sets the clock back while the server is still away: nothing rings at its real time.
+- M4A, left out of SQ-220 (limits in `software/audio.md`):
+  - ADTS keeps its gap between two tracks; HE-AAC is not decoded: the implicit form plays its LC
+    core at half rate, the explicit one is refused. To study: a newer symphonia, or letting LMS
+    transcode it;
+  - an empty box lost in the middle of a box that others follow is still refused;
+  - Ogg Vorbis and Opus have no seek test on the bench;
+  - opening parses the kept header again at each try, about nine times its size in all when the
+    network is slower than the parsing: how long it holds the audio thread is to be measured on the
+    board with a header of 750 KB.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

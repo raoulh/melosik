@@ -811,7 +811,8 @@ decoding stops as soon as it is exceeded.
 so:
 
 - an MP4 whose header is at its end, or one made of fragments;
-- an MP4 whose sample tables exceed 256 KiB: about 25 minutes of AAC;
+- an MP4 whose sample tables exceed 2 MiB, the default size of the stream buffer: about 3 hours
+  of AAC at 44.1 kHz. With that buffer the track does not play either;
 - a FLAC with blocks over 64 Ki samples, an MP4 sample or an Ogg packet over 128 KiB.
 
 **When it runs**: on the `melosik-waves` thread, nice 19, below the covers.
@@ -831,10 +832,11 @@ so:
   longer read.
 - A panic of the decoder ends that analysis only, and counts as a file that cannot be decoded.
 
-**Memory**: encoded bytes and samples hold in 1 MiB, whatever the track. The network side is
-counted for 128 KiB: the 64 KiB above, held by construction, and 64 KiB assumed, not measured, in
-the HTTP client. The rest is bounded at 896 KiB by `melosik-player/tests/levels_memory.rs`. Peak
-heap of the decoding, measured there:
+**Memory**: encoded bytes and samples hold in 1 MiB, whatever the track; the sample tables of an
+MP4 come on top, 3.2 MiB at worst for a real file, more for a crafted one ([audio.md](audio.md),
+"Memory of an MP4 header"). The network side is counted for 128 KiB: the 64 KiB above, held by
+construction, and 64 KiB assumed, not measured, in the HTTP client. The rest is bounded at 896 KiB
+by `melosik-player/tests/levels_memory.rs`. Peak heap of the decoding, measured there:
 
 | Track | Peak |
 |---|---|
@@ -844,6 +846,9 @@ heap of the decoding, measured there:
 | MP3 with a 3 MiB picture | 431 KiB |
 | AAC, in ADTS or MP4 | 158 KiB |
 | AAC in MP4, tables of 25 minutes | 736 KiB |
+| AAC in MP4, tables of 90 minutes | 1182 KiB |
+| MP4, one table of 2 MiB | 2206 to 3233 KiB |
+| MP4 crafted, 2 MiB of runs of no chunk | 4255 KiB |
 | Ogg Vorbis | 1876 KiB |
 
 Pictures and tags are skipped as they arrive. Vorbis is over the sum because of its codebooks,
@@ -851,7 +856,9 @@ which the decoder unpacks whole: neither encoded bytes nor samples, and the same
 the player plays the track.
 
 **Cost**: not measured on the board yet. Playing a FLAC took about 10 % of its core, which puts a
-4-minute track at about 25 s of it, once.
+4-minute track at about 25 s of it, once. The same figure puts a file of 90 minutes at about 9
+minutes of the core and one of 3 hours at about 18, plus a second download of the whole file: an
+estimate from FLAC, AAC was not measured.
 
 **Cache**: `waveforms/` in `paths.cache_dir`, one file of 261 bytes per track, 2000 at most, the
 ones written first removed first.
@@ -862,6 +869,9 @@ ones written first removed first.
   reuses ids this way was not checked.
 - A file is written whole or not at all; one with a wrong size or header is removed and the track
   computed again. A full partition or a folder that cannot be written costs only the caching.
+- The header changes with the way levels are computed and when more files can be decoded: after
+  such an update, what was kept, refusals included, is computed again once, when the track is next
+  played.
 - What will never work is kept as such and not tried again: a 404, a format, a length, a decoding
   error. A network error or an analysis cut short keeps nothing; the track is tried again the next
   time it is played, or with the next session with LMS. Stopping then starting the same track

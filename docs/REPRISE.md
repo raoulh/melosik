@@ -341,6 +341,8 @@ State as of 2026-12-30.
   An alarm set "Once" that rang while the server was away is turned off there at its return, and the
   answer still owed to the server outlives a restart (SQ-218):
   [software/alarm.md](software/alarm.md#one-shot-alarm-rung-without-the-server).
+  M4A files are finished (SQ-220): long ones have their waveform, a seek plays, and AAC tracks
+  follow without a gap: [software/audio.md](software/audio.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -730,13 +732,13 @@ State as of 2026-12-30.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, next: M4A files have their waveform when they are long, a seek and no gap (SQ-220), then a
-  "Once" alarm rung by a wrong clock rings at its real time (SQ-221). An image of `main` is to be
-  compared with `0.2547.0` on the board (start, memory, frame rate). The guards of a gathered
-  branch wait for the answer to P-18. The light sensor received is checked against its printed
-  slot and its wiring is written (SQ-172): a dry fit comes first. The cells of the battery module
-  are held by the acrylic plate delivered with it, as the human asked, and the 12.6 V jack by a
-  slide (SQ-178): to be assembled.
+- Code, next: a "Once" alarm rung by a wrong clock rings at its real time (SQ-221), the bench
+  tells a stall of the PC from a defect of the player (SQ-222), then the radios in HE-AAC
+  (SQ-223). An image of `main` is to be compared with `0.2547.0` on the board (start, memory,
+  frame rate). The guards of a gathered branch wait for the answer to P-18. The light sensor
+  received is checked against its printed slot and its wiring is written (SQ-172): a dry fit comes
+  first. The cells of the battery module are held by the acrylic plate delivered with it, as the
+  human asked, and the 12.6 V jack by a slide (SQ-178): to be assembled.
 - Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) and of the 1280×400 strip of
   [SPEC-strip.md](design/ui/SPEC-strip.md) is done. The wide Clock (SQ-151) was validated by the
   human on the PC on 2026-12-28; the other pages are to be seen there, the strip included.

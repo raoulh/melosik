@@ -29,8 +29,10 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/out" -w /out --entrypoint s
 
 `sine-alac.m4a` is lossless (ALAC in MP4). `sine-aac.m4a` (AAC-LC in MP4, moov first),
 `sine.aac` (the same as ADTS frames) and `sine.ogg` (Vorbis) are lossy: they are checked by
-their length, rate, channels and the frequency of each channel. `sine-moov-end.m4a` is
-`sine-aac.m4a` with its moov atom after the audio, which a stream cannot decode.
+their length, rate, channels and the frequency of each channel. ffmpeg tells the priming of
+`sine-aac.m4a` in its edit list, and the padding by the length of its last sample.
+`sine-moov-end.m4a` is `sine-aac.m4a` with its moov atom after the audio, which a stream cannot
+decode.
 
 `sine.opus` (Opus in Ogg) is lossy too. libopus only encodes at 48 kHz, so ffmpeg resamples
 the source first: the file holds 12000 frames at 48 kHz after a pre-skip of 312, and its
@@ -61,9 +63,9 @@ docker run --rm -e OWNER="$(id -u):$(id -g)" -v "$PWD:/out" -w /out \
 
 `sine-aac-sought.m4a` and `sine-alac-sought.m4a` are what LMS sends for a seek to 100 ms in
 `sine-aac.m4a` and `sine-alac.m4a`: the MP4 header Audio::Scan rebuilds for the seek point,
-then the file from the offset it returns (`Slim/Formats/Movie.pm`). The header is 16 bytes
-short of its box sizes, so they are not decodable as sent. They come from the bench
-LMS image, from this directory:
+then the file from the offset it returns (`Slim/Formats/Movie.pm`). The header lacks
+two empty boxes that its sizes and offsets still count: a player has to put them back. They
+come from the bench LMS image, from this directory:
 
 ```
 docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/f" -w /f --entrypoint perl \

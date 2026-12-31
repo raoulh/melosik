@@ -120,6 +120,7 @@ impl StreamConsumer {
         self.keep = on;
         if !on {
             self.kept.drain(..self.pos);
+            self.kept.shrink_to_fit();
             self.pos = 0;
         }
     }
@@ -191,5 +192,23 @@ impl Read for StreamConsumer {
             self.pos = self.kept.len();
         }
         Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+
+    #[test]
+    fn a_header_read_whole_leaves_no_copy() {
+        let (mut p, mut c) = stream_ring(4096);
+        p.write_all(&[7; 4096]).unwrap();
+        c.keep(true);
+        c.read_exact(&mut [0; 3000]).unwrap();
+        assert!(c.kept.capacity() >= 3000);
+        c.keep(false);
+        assert_eq!(c.kept.capacity(), 0);
     }
 }

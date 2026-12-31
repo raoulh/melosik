@@ -79,7 +79,7 @@ def ups_tray():
     for left in (x0 - r["pad_out"], x1 - r["pad"]):
         s += prism_x(ramp, left, left + r["pad"] + r["pad_out"])
     y, half, head, seat = (y0 + u["y1"] - dy) / 2, hole(M3) / 2, M3_HEAD / 2, under - UPS_SCREW["seat"]
-    # The bore and the cone of the head, stretched along Y like the hole.
+    # The bore and the cone of the head, stretched along Y like the hole. countersink() alone opens 1 mm of bore.
     cone = [(-head, z0 - 1), (head, z0 - 1), (head, seat), (half, seat + head - half), (half, under + 1),
             (-half, under + 1), (-half, seat + head - half), (-head, seat)]
     f = FUSE_SLOTS
@@ -87,6 +87,7 @@ def ups_tray():
         at = (x0 + x1 + i * dx) / 2
         for end in (y - r["slot"], y + r["slot"]):
             s -= Pos(at, end, seat) * Rot(180, 0, 0) * countersink(hole(M3), M3_HEAD)
+            s -= cyl_z(at, end, M3_HEAD, z0 - 1, seat)
         s -= prism_y([(at + x, z) for x, z in cone], y - r["slot"], y + r["slot"])
         inner, outer = sorted((AMP_FUSE["x"] + i * f["x0"], AMP_FUSE["x"] + i * f["x1"]))
         s -= box(inner, outer, f["y"] - f["w"] / 2, f["y"] + f["w"] / 2, z0 - 1, top + 1)

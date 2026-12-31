@@ -92,9 +92,16 @@ compressed, in `/usr/share/doc/melosik/`.
   from Buildroot's `make legal-info`; the kernel, U-Boot, the Rockchip programs, the Wi-Fi driver
   and its firmware, Buildroot and our programs come from `src/system/legal/legal.toml`.
 - A package without a licence, without a text or without a public source stops the build and is
-  named. So does a program, library, module or firmware that no component owns. An
-  `[[exception]]` of `legal.toml` then gives the text, its source and the reason, for one version.
-- `image.py check` reads the list again in the built tree, without the code that wrote it.
+  named. An `[[exception]]` of `legal.toml` then gives the text, its source and the reason, for one
+  version.
+- A program, library, module or firmware that no component owns stops the build too. If no package
+  installs it, it needs a `[[part]]` of `legal.toml` that names it in `files`.
+- A part without a text says so with `without_text = true` and a `reason`: only the Wi-Fi firmware
+  does. The list then says `no text`.
+- `image.py check` reads the list again in the built tree, without the code that wrote it. It also
+  asks for the parts that own no file there, such as U-Boot, and for the packages of data.
+- An image build removes the `legal/` and `sources/` of the previous image, and puts the new
+  `legal/` in place with `flash/`.
 - The owner is not given for scripts, configuration, links and data files: they carry no mark
   that tells them apart from files made by the build. Their packages are in the list all the same.
 
@@ -109,6 +116,11 @@ the patches of each package, the Rust libraries, the SDK trees of the kernel, of
 the Wi-Fi driver, Buildroot, this repository at the commit of the image, a `README.txt` that says
 what each file is, and `SHA256SUMS`, written last. It refuses an image built from modified
 files, a worktree with modified files, and a container changed since the image.
+
+Each Rust library is compared with its checksum in the `Cargo.lock` of the image. One that the
+image takes from a folder of this repository, such as `src/app/vendor/i-slint-backend-linuxkms`, is
+not in `crates/`: the published one is not the one in the image. `README.txt` names it, with its
+folder in the archive of this repository.
 
 The first publication of an image must join:
 - the content of `legal/`, beside the image;

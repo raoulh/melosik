@@ -295,7 +295,7 @@ impl Queue {
         {
             return Change::None;
         }
-        self.ahead = false;
+        let read_first = std::mem::take(&mut self.ahead);
         // The edit keys wait for rows that nothing else asks for again.
         if self.unread {
             self.failure = None;
@@ -308,6 +308,10 @@ impl Queue {
         let changed = self.restamp(stamp);
         if changed {
             self.one_took_effect(np.shuffle);
+        } else if read_first {
+            // The page gave the rows of a shuffle, not its order: only this state tells it is done.
+            let done = np.shuffle.map(Want::Shuffle);
+            self.settling.retain(|want| Some(*want) != done);
         }
         if self.away() {
             if changed {
@@ -748,7 +752,14 @@ impl Queue {
             (of, page.total)
         };
         if self.restamp(stamp) && known {
-            // A command still unanswered was sent after it was read.
+            // One new playlist, one command: one LMS took, else the oldest unanswered, the only one
+            // it can be working on. A page does not say the order: a shuffle is not taken for it.
+            if self.settling.is_empty()
+                && let Some(sent) = self.elsewhere.first_mut()
+                && !matches!(sent.want, Want::Shuffle(_) | Want::ShuffledLoad)
+            {
+                sent.changed = true;
+            }
             self.settling.clear();
             self.ahead = true;
             self.waits += 1;

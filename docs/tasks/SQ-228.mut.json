@@ -1,0 +1,57 @@
+{
+ "task": "SQ-228",
+ "repo": "melosik",
+ "mutants": [
+  {
+   "id": "order-waits-for-a-page",
+   "file": "src/app/crates/melosik/src/controller.rs",
+   "old": "            Some(command) = commands.rx.recv(), if (waking.is_terminated()\n",
+   "new": "            Some(command) = commands.rx.recv(), if (pages.is_empty() && waking.is_terminated()\n",
+   "why": "A page LMS is slow to give holds the keys again.",
+   "expect": [
+    "a_page_lms_never_gives_holds_no_key"
+   ]
+  },
+  {
+   "id": "page-before-the-answer-to-the-order",
+   "file": "src/app/crates/melosik/src/controller.rs",
+   "old": "                && perform.is_terminated()\n                && powering.is_terminated()\n",
+   "new": "                && powering.is_terminated()\n",
+   "why": "A list read again after a removal leaves before LMS removed the row, and shows it again.",
+   "expect": [
+    "a_page_leaves_after_the_answer_to_the_order_before_it"
+   ]
+  },
+  {
+   "id": "one-page-for-the-whole-app",
+   "file": "src/app/crates/melosik/src/pages.rs",
+   "old": "        let before = self.take(|t| t.lane == ticket.lane);\n",
+   "new": "        let before = self.take(|_| true);\n",
+   "why": "The page of a screen gives up the one another screen waits for.",
+   "expect": [
+    "a_screen_has_one_page_out_and_holds_no_other_screen",
+    "a_screen_has_one_page_out_and_the_last_asked_wins"
+   ]
+  },
+  {
+   "id": "page-left-is-answered",
+   "file": "src/app/crates/melosik/src/controller.rs",
+   "old": "            Some(page) = pages.next() => {\n                commands.leave();\n",
+   "new": "            Some(page) = pages.next() => {\n",
+   "why": "A page whose answer comes with the news that its screen was left is answered.",
+   "expect": [
+    "a_page_left_gives_its_place_at_once_and_is_not_answered"
+   ]
+  },
+  {
+   "id": "page-lost-with-the-session",
+   "file": "src/app/crates/melosik/src/controller.rs",
+   "old": "        for ticket in reads.chain(self.pages.clear()) {\n",
+   "new": "        for ticket in reads {\n",
+   "why": "A page out when the session ends is never answered: its list loads for ever.",
+   "expect": [
+    "a_connection_lost_answers_once_what_is_out_and_what_waits"
+   ]
+  }
+ ]
+}

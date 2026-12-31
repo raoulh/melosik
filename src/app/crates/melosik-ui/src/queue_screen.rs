@@ -394,7 +394,7 @@ impl QueueScreen {
                 self.fails(outcome);
             }
         }
-        // The page that was read would make the command wait.
+        // The page being read may be from before the command: nobody waits for it any more.
         self.drop_left();
         self.show(ui);
     }

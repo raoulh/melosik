@@ -107,6 +107,7 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
+| [SQ-228](tasks/SQ-228.md) | A slow menu page no longer holds the keys | merged (PR #183) | — | implementer | reviewer | ⏸ | human: on-board check in `scratch/SQ-228/notes.md` (4 min), with a slow menu |
 | [SQ-221](tasks/SQ-221.md) | a one-shot alarm rung by a wrong clock rings at its real time | merged (PR #179) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-221/notes.md` (13 min, by day), with the test LMS |
 | [SQ-220](tasks/SQ-220.md) | M4A files: long ones play, a seek plays, no gap between tracks | merged (PR #177) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-220/notes.md` |
 | [SQ-218](tasks/SQ-218.md) | A one-shot alarm rings once, with or without the server | merged (PR #176) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-218/notes.md` (11 min), with the test LMS |
@@ -284,8 +285,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the level stack has no depth bound, each level keeping its window of pages: cap the
     depth or drop the pages of the levels under the top one, after the RSS check on the board;
   - `status()` allocates the home rows at each refresh;
-  - Browse prefetches share the single io queue with every screen: a Now Playing key can
-    wait behind a slow plugin page;
   - the page reply size logged by the bench is not shown: `lms_bench` runs without
     `--nocapture` (a change to `bin/`, through a proposal);
 - Ringing screen, left out of SQ-66 (reviews in `scratch/SQ-66/`):
@@ -1290,6 +1289,12 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `alarm update` on an id LMS no longer has is untested on the bench (add an `lms_bench` case);
   - a cover found on the disk at the end of a rest counts as an answer of the server;
   - the scroll mark cannot be seen where it passes over the white Delete key of a row swiped open.
+- Slow pages, left out of SQ-228 (reviews in `scratch/SQ-228/review/`):
+  - giving up a page does not stop LMS: how many slow menus left in a row it bears is unknown, to
+    be watched on the board;
+  - another controller changed the queue just before an order from here: between the answer to the
+    order and its push, an edit works on the rows of before it (already so before SQ-228);
+  - "Shuffle" of a whole list may still hold the edits of the queue for 3 s.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

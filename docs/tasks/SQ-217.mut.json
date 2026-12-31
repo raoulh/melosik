@@ -1,0 +1,60 @@
+{
+ "task": "SQ-217",
+ "repo": "melosik",
+ "mutants": [
+  {
+   "id": "slow-try-again",
+   "file": "src/app/crates/melosik-player/src/engine.rs",
+   "old": "        l.mixer_at = (set.is_err() && !slow).then(|| now + MIXER_RETRY);\n",
+   "new": "        l.mixer_at = set.is_err().then(|| now + MIXER_RETRY);\n",
+   "why": "A card that takes seconds to refuse is asked again every second, on the audio thread: the ring is silent most of the time.",
+   "expect": [
+    "a_hardware_volume_slow_to_refuse_does_not_cut_the_alarm_sound_again",
+    "a_hardware_volume_is_asked_again_up_to_its_first_slow_refusal"
+   ]
+  },
+  {
+   "id": "no-second-try",
+   "file": "src/app/crates/melosik-player/src/engine.rs",
+   "old": "        if mixer_at.is_some_and(|at| at <= self.clock.monotonic()) {\n",
+   "new": "        if false && mixer_at.is_some_and(|at| at <= self.clock.monotonic()) {\n",
+   "why": "A control that refuses when the ring starts is never tried again: the ring stays at the level of the music, or of a bridge just plugged in.",
+   "expect": [
+    "a_hardware_volume_that_refuses_is_tried_again_while_the_alarm_sound_plays",
+    "a_hardware_volume_that_always_refuses_is_told_once_and_tried_once_a_second"
+   ]
+  },
+  {
+   "id": "choice-time-dropped",
+   "file": "src/app/crates/melosik-alarm/src/lib.rs",
+   "old": "            AlarmInput::VolumeChosen(volume) => self.mixer.choose_untold(volume, self.uptime),\n",
+   "new": "            AlarmInput::VolumeChosen(_) => {}\n",
+   "why": "A ring that follows an ordinary notch stays at the volume of the music, which may be 0.",
+   "expect": [
+    "a_ring_just_after_an_ordinary_notch_sends_its_level_once_and_the_music_gets_its_own_back",
+    "a_notch_taken_just_before_the_volume_of_a_ring_is_the_one_of_the_music_after_it"
+   ]
+  },
+  {
+   "id": "choice-not-told",
+   "file": "src/app/crates/melosik/src/controller.rs",
+   "old": "        None => alarm.volume_chosen(level),\n",
+   "new": "        None => {}\n",
+   "why": "The knob does not tell the alarm of an ordinary notch: the ring that follows stays at the volume of the music.",
+   "expect": [
+    "each_volume_chosen_for_the_music_is_told_to_the_alarm_but_none_of_a_ring",
+    "a_volume_kept_without_a_connection_is_told_to_the_alarm_again_when_it_leaves"
+   ]
+  },
+  {
+   "id": "failure-kept-for-the-next-server",
+   "file": "src/app/crates/melosik/src/alarm.rs",
+   "old": "        if last.replace(ip).is_some_and(|last| last != ip) {\n",
+   "new": "        if false && last.replace(ip).is_some_and(|last| last != ip) {\n",
+   "why": "A server that never gives its alarms is not reported when the one before it failed too: alarms missing without a word.",
+   "expect": [
+    "a_failure_of_one_server_is_neither_held_against_the_next_nor_ended_by_it"
+   ]
+  }
+ ]
+}

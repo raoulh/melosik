@@ -107,7 +107,7 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-217](tasks/SQ-217.md) | A ring is never left at the volume of the music | in progress | — | implementer | reviewer, embedded-reviewer | 🔨 | hardware volume tried again during the built-in sound, every notch before a ring counted |
+| [SQ-217](tasks/SQ-217.md) | A ring is never left at the volume of the music | merged (PR #174) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-217/notes.md` (10 min), to be done with the one of SQ-213 |
 | [SQ-178](tasks/SQ-178.md) | Drawer: a plate over the cells, the 12.6 V jack in a slide | merged (PR #171) | — | hw-designer | hw-reviewer | ⏸ | human: print the drawer (`scratch/SQ-178/print/1-tiroir.3mf`), shorten four screws, cut the notch of the rear cap, then the assembly page `scratch/SQ-118/montage-tiroir.md` |
 | [SQ-213](tasks/SQ-213.md) | Right volume after a replugged card and in a ring that follows a notch | merged (PR #167) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the bridge unplugged then plugged back, `scratch/SQ-213/notes.md` |
 | [SQ-164](tasks/SQ-164.md) | The percentage of the battery follows a discharge curve | merged (PR #166) | SQ-137, SQ-148 | implementer | reviewer, embedded-reviewer | ⏸ | human: loud music on battery and starts on mains, `scratch/SQ-164/notes.md` |
@@ -705,10 +705,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - after a failure the banner hides the Volume row until the time or the days change;
   - the two-line banner is tight at the bottom edge (shared component);
   - the hour and minute keys are hard to see without a cover behind them;
-  - `rootfs.img` not measured again;
-  - `default_failing` and `failing` (`melosik/src/alarm.rs`) survive a change of server: a warning
-    missing or a misleading "readable again" in the log; reset them when the address changes, not
-    at each reconnection;
+  - `rootfs.img` not measured again.
 - All alarms off, left out of SQ-89 (reviews in `scratch/SQ-89/`):
   - the Alarms screen does not say that the player's switch is why every alarm shows off;
   - after an update from the previous version, saving from the editor before the first read of LMS
@@ -1262,12 +1259,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     measure on the board; if confirmed, correct the voltage for the load before the curve;
   - the idle current with the backlight off is not measured: under 50 mA the app would read "mains";
   - after a lost gauge the first reading is accepted alone.
-- An ordinary notch in the second before an alarm may leave the ring of the server at the volume
-  of the music: only a notch counted from a volume owed tells the alarm. An input that notes the
-  time of the choice alone would close it, without touching the volume given back.
-- A hardware volume that fails when the local sound of an alarm starts stays at the level of the
-  bridge (−30 dB) until the next opening of the output: nothing tries again meanwhile
-  (`melosik-player/src/engine.rs:1682`).
 - Two failures of a volume control then a return to 0 dB that succeeds on a card still there would
   give a burst of a few tens of milliseconds (`melosik-linux/src/alsa.rs:479`): unlikely.
 - Strip, queue beside the track: a flick under a tenth of a second does not scroll it, as for
@@ -1311,9 +1302,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   once.
 - Key of the jack: 1.00 mm from the UPS module, without margin for the print; if the module does not
   go in, file the back of the key.
-- `melosik-lms/src/cometd.rs` subscribes to `serverstatus 0 50`: on a server with more than 50 known
-  players ours may be missing from the answer, so its state is never read. To ask for our player
-  alone, or for every page of the list.
+- Built-in sound whose hardware volume refuses until its end: the music stays in software until the
+  next opening of the output, thus quieter than asked.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

@@ -128,6 +128,11 @@ def no_sdk_commit(top):
     recommit(top, "src/system/container/Dockerfile", "ARG SDK_COMMIT=", "ARG OTHER=")
 
 
+def two_registries(top):
+    recommit(top, "src/app/Cargo.lock", "version = 4\n",
+             'version = 4\n\n[[package]]\nname = "both"\nversion = "2.0.0"\nsource = "registry+https://example.org"\n')
+
+
 LEGAL = f"scratch/cache/image/{NAME}/legal"
 BROKEN = {
     "empty cache": (lambda t: shutil.rmtree(t / "scratch/cache/cargo"),
@@ -139,6 +144,7 @@ BROKEN = {
     "crate of the tool absent": (lambda t: cached(t, "tool-lib").unlink(), "no source of the crate tool-lib 4.0.0"),
     "crate without a checksum": (lambda t: recommit(t, "src/bridge/Cargo.lock", "checksum", "other"),
                                  "the crate both 2.0.0 has no checksum in src/bridge/Cargo.lock"),
+    "crate of two registries": (two_registries, "the crate both 2.0.0 is there twice in src/app/Cargo.lock"),
     "crate absent from Cargo.lock": (lambda t: put(t / LEGAL / "NOTICES-bridge-tool.txt", notices("app-lib 1.0.0")),
                                      "the crate app-lib 1.0.0 of NOTICES-bridge-tool.txt is not in src/bridge/Cargo.lock"),
     "notices without a crate": (lambda t: put(t / LEGAL / "NOTICES-bridge-tool.txt", notices()),

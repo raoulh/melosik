@@ -508,6 +508,8 @@ def main():
                licences(r"^ca-certificates [^\n]*\n", ""))
         broken("licences-without-tzdata", "licences: tzdata is not in the list",
                lambda t: os.makedirs(os.path.join(t, "usr/share/zoneinfo")))
+        broken("licences-without-xkeyboard-config", "licences: xkeyboard-config is not in the list",
+               lambda t: os.makedirs(os.path.join(t, "usr/share/X11/xkb")))
         broken("licences-without-version", "licences: no /etc/melosik/version",
                lambda t: os.remove(os.path.join(t, "etc/melosik/version")))
         broken("licences-text-missing", "libzlib 1.4: text [",

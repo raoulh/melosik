@@ -71,7 +71,12 @@ def cached(cache, name, version, checksum):
 
 def gather(archive, workspace, notices, cache, out):
     """Copies the crates of one notices file; returns those of our own folders."""
-    locked = {(p["name"], p["version"]): p for p in archive.toml(f"{workspace}/Cargo.lock")["package"]}
+    locked = {}
+    for package in archive.toml(f"{workspace}/Cargo.lock")["package"]:
+        name, version = package["name"], package["version"]
+        if (name, version) in locked:
+            raise Error(f"the crate {name} {version} is there twice in {workspace}/Cargo.lock")
+        locked[name, version] = package
     ours = []
     for name, version in crates_of(notices):
         package = locked.get((name, version))

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 mod clock_step;
 mod mixer;
+mod one_shot;
 mod owed;
 #[cfg(test)]
 mod tests;
@@ -23,8 +24,10 @@ mod usual;
 
 pub use clock_step::stepped;
 use mixer::Mixer;
+use one_shot::OneShots;
+pub use one_shot::{SavedHeld, SavedRung, TURN_OFF_WINDOW, TurnOff};
 use owed::Owed;
-pub use owed::{Answer, MAX_TRIES, RETURN_WINDOW, Untold};
+pub use owed::{Answer, MAX_TRIES, RETURN_WINDOW, SavedAnswer, Untold};
 pub use usual::{KnownServer, Standing};
 
 /// Version of the alarm file this build writes and reads.
@@ -200,6 +203,14 @@ pub struct Saved {
     /// The server the alarms come from. In a file without it, the next one listed becomes it.
     #[serde(default)]
     pub usual: Option<KnownServer>,
+    /// Still to be told to the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<SavedAnswer>,
+    /// Still to be turned off on the server.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rung: Vec<SavedRung>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<SavedHeld>,
 }
 
 fn unix(at: SystemTime) -> u64 {
@@ -226,6 +237,9 @@ impl Default for Saved {
             default_volume: None,
             ring: None,
             usual: None,
+            answer: None,
+            rung: Vec::new(),
+            held: Vec::new(),
         }
     }
 }
@@ -305,6 +319,14 @@ pub enum AlarmInput {
     Stop,
     /// This answer could not be told to the server.
     Untold(Untold),
+    /// The screen asks the server to change the alarm of this id, whatever comes of it.
+    Changing(String),
+    /// Answers [`AlarmAction::TurnOff`]. To be followed by a new list of the server's alarms,
+    /// the only thing that has a failed order sent again.
+    TurnedOff {
+        id: String,
+        outcome: TurnOff,
+    },
     /// The screen asked the server for something that may play: what plays from now on is not
     /// left over from an alarm.
     Asked,
@@ -359,6 +381,8 @@ pub enum AlarmAction {
     Ringing(bool),
     /// Tells the server an answer it missed.
     Tell(Untold),
+    /// Turns off on the server the one-shot alarm of this id, which rang without it.
+    TurnOff(String),
     SetRtcWake(SystemTime),
     ClearRtcWake,
     /// [`Scheduler::saved`] changed and must be written; always the last action of a batch, so
@@ -503,6 +527,9 @@ pub struct Scheduler {
     aside: Option<Snoozed>,
     told: Option<Told>,
     owed: Owed,
+    /// The answer owed as the file has it.
+    answer_in_file: Option<SavedAnswer>,
+    one_shots: OneShots,
     mixer: Mixer,
     /// The knob moved since the file was written: a write per notch would wear the flash.
     turned: bool,
@@ -566,7 +593,9 @@ impl Scheduler {
             snoozed: None,
             aside,
             told: None,
-            owed: Owed::default(),
+            owed: Owed::restored(saved.answer.as_ref()),
+            answer_in_file: saved.answer,
+            one_shots: OneShots::restored(saved.rung, saved.held),
             mixer: Mixer::default(),
             turned: false,
             power_asked: None,
@@ -702,6 +731,9 @@ impl Scheduler {
             default_volume: self.default_volume,
             ring: self.saved_ring(),
             usual: self.usual.clone(),
+            answer: self.saved_answer(),
+            rung: self.one_shots.saved_rung(),
+            held: self.one_shots.saved_held(),
         }
     }
 
@@ -765,6 +797,7 @@ impl Scheduler {
         let ring = self.saved_ring();
         let turns = matches!(input, AlarmInput::Turn(_) | AlarmInput::Turned(_));
         self.forget_old_answer(now);
+        self.forget_old_rungs(now);
         let input = if self.accepts(&input) {
             input
         } else {
@@ -776,6 +809,8 @@ impl Scheduler {
                 // A wake set before the stop may be gone or stale: it is always set again.
                 self.armed = None;
                 self.checked = None;
+                self.judge_saved_answer(now);
+                self.forget_rungs_ahead(now);
                 if let Some(s) = self.aside.as_ref().filter(|s| is_far_ahead(s.until, now)) {
                     let id = &s.id;
                     tracing::warn!(id, ?now, "alarm: a ring waits for the clock to be set");
@@ -832,10 +867,20 @@ impl Scheduler {
                 self.dirty |= accepted.turned_on && !self.alarms_on;
                 self.alarms_on |= accepted.turned_on;
                 self.others.retain(|id| *id != accepted.alarm.id);
+                for id in accepted.replaces.iter().chain([&accepted.alarm.id]) {
+                    self.forget_rung(id);
+                    self.forget_held(id);
+                }
                 let alarms = self.with_accepted(&accepted);
                 self.adopt(alarms, &mut out);
             }
-            AlarmInput::Deleted(id) => self.delete(id, &mut out),
+            AlarmInput::Deleted(id) => {
+                self.forget_rung(&id);
+                self.forget_held(&id);
+                self.delete(id, &mut out);
+            }
+            AlarmInput::Changing(id) => self.forget_rung(&id),
+            AlarmInput::TurnedOff { id, outcome } => self.turned_off(&id, outcome),
             AlarmInput::DefaultVolume(volume) => {
                 let volume = Some(volume.min(100));
                 self.dirty |= volume != self.default_volume;
@@ -877,6 +922,7 @@ impl Scheduler {
                     self.last_fired = None;
                     self.look_back = true;
                     self.owed.done = None;
+                    self.forget_rungs_ahead(now);
                     self.dirty = true;
                 }
             }
@@ -890,6 +936,12 @@ impl Scheduler {
             out.push(AlarmAction::ServerVolume { volume });
         }
         self.dirty |= !turns && ring != self.saved_ring();
+        // Compared with the file: an answer is also owed and told between two inputs.
+        let answer = self.saved_answer();
+        if self.answer_in_file != answer {
+            self.answer_in_file = answer;
+            self.dirty = true;
+        }
         if std::mem::take(&mut self.dirty) {
             out.push(AlarmAction::Persist);
         }
@@ -902,6 +954,7 @@ impl Scheduler {
     fn leave_server(&mut self) {
         self.told = None;
         self.owed = Owed::default();
+        self.one_shots.leave();
         self.mixer = Mixer::default();
         self.connected = false;
         self.seen = false;
@@ -1027,6 +1080,7 @@ impl Scheduler {
             told.due = self.due_since_answer(now);
         }
         self.told = Some(told);
+        self.drop_rung_there(now);
         let starts = state == ServerAlarmState::Ringing
             && before.is_some_and(|b| b.state != ServerAlarmState::Ringing);
         if starts && let Some(r) = self.ring.as_mut() {
@@ -1131,23 +1185,20 @@ impl Scheduler {
 
     /// The server disables a one-shot alarm when it rings it: with a clock ahead of ours, before
     /// it is due here, and the list may be read before the server says that it rings.
-    fn is_one_shot_about_to_ring(&self, a: &LocalAlarm, now: SystemTime) -> bool {
-        !a.repeat
-            && self
-                .alarms
-                .iter()
-                .find(|k| k.id == a.id && self.rings(k) && k.time_s == a.time_s)
-                .and_then(|k| self.next_after(k, self.checked.unwrap_or(now)))
-                .is_some_and(|due| due <= now + SAME_ALARM)
+    fn about_to_ring(&self, a: &LocalAlarm, now: SystemTime) -> Option<SystemTime> {
+        self.alarms
+            .iter()
+            .find(|k| k.id == a.id && !a.repeat && self.rings(k) && k.time_s == a.time_s)
+            .and_then(|k| self.next_after(k, self.checked.unwrap_or(now)))
+            .filter(|due| *due <= now + SAME_ALARM)
     }
 
     fn sync(&mut self, mut alarms: Vec<LocalAlarm>, now: SystemTime, out: &mut Vec<AlarmAction>) {
         self.others.clear();
         self.deleted.retain(|d| alarms.iter().any(|a| a.id == *d));
         alarms.retain(|a| !self.deleted.contains(&a.id));
-        for a in &mut alarms {
-            a.enabled |= self.is_one_shot_about_to_ring(a, now);
-        }
+        self.hold_about_to_ring(&mut alarms, now);
+        self.turn_off_rung(&mut alarms, now, out);
         self.adopt(alarms, out);
     }
 
@@ -1348,6 +1399,7 @@ impl Scheduler {
 
     fn drive(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
         self.fire_due(now, out);
+        self.release_held(now);
         if self.snoozed.as_ref().is_some_and(|s| now >= s.until)
             && let Some(s) = self.snoozed.take()
             && (!s.restored || self.goes_on(&s, now))
@@ -1394,10 +1446,11 @@ impl Scheduler {
         let Some((at, i)) = due else { return };
         self.last_fired = Some(at);
         self.last_far_ahead = false;
+        let id = self.alarms[i].id.clone();
         if !self.alarms[i].repeat {
             self.alarms[i].enabled = false;
+            self.owe_turn_off(&id, at, now);
         }
-        let id = self.alarms[i].id.clone();
         self.dirty = true;
         let (from, ends) = self.length_from(at, now);
         match self.ring.as_mut().filter(|r| r.due == at) {

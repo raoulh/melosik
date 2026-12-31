@@ -71,6 +71,10 @@ impl Mixer {
         self.idle = false;
         self.over = None;
         self.asked = None;
+    }
+
+    /// Another server: a volume chosen for the one left is not for the music of this one.
+    pub(crate) fn moved(&mut self) {
         self.untold = None;
     }
 

@@ -578,6 +578,53 @@ async fn search_again_does_not_wait_for_the_next_search() {
     p.task.abort();
 }
 
+/// A second connection of the player would be waiting by now.
+async fn not_called(lms: &TcpListener) {
+    tokio::select! {
+        biased;
+        _ = lms.accept() => panic!("a second connection"),
+        () = tokio::task::yield_now() => {}
+    }
+}
+
+#[tokio::test]
+async fn search_again_ends_the_wait_of_a_lost_link_and_leaves_one_that_is_up() {
+    let lms = listener(Ipv4Addr::LOCALHOST, 0).await;
+    let mut cfg = config(Some("127.0.0.1"), port(&lms));
+    // Longer than any guard: only the key ends it.
+    cfg.backoff = Backoff::new(Duration::from_secs(3600), Duration::from_secs(3600));
+    let mut p = start(cfg);
+    for reconnect in [false, true, true] {
+        let mut conn = Conn::accept(&lms).await;
+        let helo = conn.expect(b"HELO").await;
+        assert_eq!(reconnect_flag(&helo) != 0, reconnect);
+        // The server has not spoken yet.
+        p.search_again.send_replace(());
+        conn.send(b"aude", &[1, 1]).await;
+        within(p.connected.wait_for(Option::is_some))
+            .await
+            .map(|_| ())
+            .unwrap();
+        p.search_again.send_replace(());
+        conn.send(b"strm", &strm(b't', 0, Ipv4Addr::UNSPECIFIED, b""))
+            .await;
+        conn.expect_stat(b"STMt").await;
+        not_called(&lms).await;
+
+        drop(conn);
+        within(p.connected.wait_for(Option::is_none))
+            .await
+            .map(|_| ())
+            .unwrap();
+        // The presses made while the link was up do not count.
+        not_called(&lms).await;
+        for _ in 0..3 {
+            p.search_again.send_replace(());
+        }
+    }
+    p.task.abort();
+}
+
 #[tokio::test]
 async fn a_server_that_shows_up_later_is_joined() {
     let lms = listener(Ipv4Addr::LOCALHOST, 0).await;

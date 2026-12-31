@@ -93,6 +93,21 @@ async fn covers_are_fetched_once_then_read_from_the_cache() {
 }
 
 #[tokio::test]
+async fn a_cover_is_on_the_disk_only_at_the_size_fetched() {
+    let dir = temp_dir("on-disk");
+    let cache = CoverCache::new(&dir, 64, img);
+    let cover = CoverRef::Artwork("0dd3bd2a".into());
+    assert_eq!(cache.on_disk(&cover, 72).await, None);
+    cache.fetch(&replying(b"img"), &cover, 72).await.unwrap();
+    assert_eq!(
+        cache.on_disk(&cover, 72).await.as_deref(),
+        Some(&b"img"[..])
+    );
+    assert_eq!(cache.on_disk(&cover, 208).await, None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test]
 async fn missing_empty_large_or_unreadable_covers_are_errors_and_not_cached() {
     let dir = temp_dir("miss");
     let cache = CoverCache::new(&dir, 32, img);

@@ -326,9 +326,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Alarm editor, left out of SQ-68 (reviews in `scratch/SQ-68/`):
   - each repeat step rebuilds the whole `EditorData` at up to 20 Hz: measure on the board
     (task file check 5) before changing it;
-  - OK sends the spec read when the editor opened: a change made by another controller
-    meanwhile is overwritten; `alarm update` on an id LMS no longer has is untested on the
-    bench (add an `lms_bench` case);
   - no test guards the font registration order (subsets after `AppWindow::new()`); a probe
     test cost +54 MB of binary and was dropped;
   - a one-shot LMS alarm with no day opens with no day ticked, and OK does nothing until one is;
@@ -336,7 +333,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the old list shows briefly after OK, until the read-back.
 - Alarms list, left out of SQ-67 (reviews in `scratch/SQ-67/`):
   - no test guards the font registration order (subsets after `AppWindow::new()`);
-  - a station renamed on LMS is never looked up again: the stored name stays;
   - the 56 px time does not grow with labels +30 %: say so in the SPEC or the task notes;
   - `alarms_view` allocates a `Vec` and a `VecModel` at each tick;
   - one `alarm playlists` request at each boot, `known` being empty at the first fetch;
@@ -348,8 +344,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     after the reconnection, harmless;
 - Covers, left out of SQ-79 (reviews in `scratch/SQ-79/`):
   - a reply cut in the middle of its body is not asked again (`Http` errors, `thumbs.rs`);
-  - while a silent server is waited for, the thumbnails already in the disk cache wait too; and a
-    disk hit counts as an answer of the server;
   - a fetch dropped by a scroll before its timeout teaches nothing: at first, a silent server
     gets one request per scroll step;
   - the header check of a large JPEG runs on the io thread: 25 to 40 ms estimated on the board;
@@ -363,8 +357,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `deliver` runs under the state lock;
   - no direct test of a request cancelled before its fetch; a 20 ms sleep is a negative test;
 - Command path, left out of SQ-62 (reviews in `scratch/SQ-62/`):
-  - Retry restarts Cometd only, not SlimProto: if step 6 of the protocol shows Play failing
-    just after Retry, restart the player connection too;
   - the DNS resolver lock is shared across lookups (`melosik-net/src/transport.rs`);
   - the bench test of the command path drives the reference squeezelite: switch it to the
     Melosik player, which plays a sought FLAC since SQ-65;
@@ -752,7 +744,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - length of the screen ribbon: measure the tail of the screen before buying it;
   - no price read yet for a few screws, the foam, the sealant, the ribbon, the USB cable and its tie;
 - Source of an alarm, left out of SQ-88 (reviews in `scratch/SQ-88/`):
-  - a favorite renamed in LMS keeps its old name on the device;
   - a one-off alarm turned off from another controller while it rings keeps ringing here;
   - names from `alarm playlists` and the name of the server are not composed to NFC;
   - the test LMS has no playlist folder (`bin/lib/lms_bench.sh`): no saved playlist on the bench;
@@ -836,7 +827,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the other server is not told that its music was cut at the end of a ring: seen on the bench, LMS 9.1.2
     still shows it as playing and "Play" there does nothing until a track is chosen; "Pause" then "Play"
     was not tried;
-  - with that banner three alarms fill the list exactly: nothing shows that a fourth one is below;
   - the first stream of a server joined during a ring, when it comes in the same packet as the first
     message, may not be counted: the built-in sound then goes on until Stop, Snooze or its end;
 - Board image after the first boot, left out of SQ-119 (reviews in `scratch/SQ-119/`):
@@ -1294,6 +1284,12 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     rings again the next day (`use_up_one_shots` is only called by `fire_due`);
   - a clock set back by 30 min is tested by hand only (`melosik-alarm/tests/early_ring.rs` has 2 h);
   - the WARN "lose unsaved settings" of a stop does not name the alarms (`melosik/src/ready.rs`).
+- Alarm editor and covers, left out of SQ-224 (reviews in `scratch/SQ-224/review/`):
+  - missed alarm: an alarm turned on elsewhere, rung and gone off between two lists read here was
+    never seen on, so it stays off when its time is changed here;
+  - `alarm update` on an id LMS no longer has is untested on the bench (add an `lms_bench` case);
+  - a cover found on the disk at the end of a rest counts as an answer of the server;
+  - the scroll mark cannot be seen where it passes over the white Delete key of a row swiped open.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

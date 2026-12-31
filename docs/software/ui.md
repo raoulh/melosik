@@ -855,7 +855,9 @@ which the decoder unpacks whole: neither encoded bytes nor samples, and the same
 the player plays the track.
 
 **Cost**: not measured on the board yet. Playing a FLAC took about 10 % of its core, which puts a
-4-minute track at about 25 s of it, once.
+4-minute track at about 25 s of it, once. The same figure puts a file of 90 minutes at about 9
+minutes of the core and one of 3 hours at about 18, plus a second download of the whole file: an
+estimate from FLAC, AAC was not measured.
 
 **Cache**: `waveforms/` in `paths.cache_dir`, one file of 261 bytes per track, 2000 at most, the
 ones written first removed first.

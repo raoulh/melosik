@@ -1,0 +1,87 @@
+# What the board image holds besides the packages of Buildroot, and the packages whose licence or
+# text `make legal-info` does not give. Read by src/system/scripts/legal.py.
+#
+# A text is `root:path`: the roots are the source trees given by post-build.sh, `data` is this
+# folder. An exception holds for one version: an update of the package is checked again.
+
+[[part]]
+name = "linux"
+version = "{kernel}"
+licence = "GPL-2.0 WITH Linux-syscall-note"
+where = "boot.img and rootfs.img"
+source = "{sdk_url}, commit {sdk_commit}, sysdrv/source/kernel, with our device tree, logo and configuration"
+texts = ["kernel:COPYING", "kernel:LICENSES/preferred/*", "kernel:LICENSES/exceptions/Linux-syscall-note"]
+files = ["lib/modules/*/kernel/*.ko"]
+
+[[part]]
+name = "u-boot"
+version = "{uboot}"
+licence = "GPL-2.0, some files under the other licences of its Licenses folder"
+where = "uboot.img, idblock.img and download.bin"
+source = "{sdk_url}, commit {sdk_commit}, sysdrv/source/uboot/u-boot, with our patches and configuration"
+texts = ["uboot:u-boot/Licenses/*"]
+
+[[part]]
+name = "rockchip-rkbin"
+version = "{sdk}"
+licence = "Rockchip licence, binary only"
+where = "idblock.img and download.bin"
+source = "{sdk_url}, commit {sdk_commit}, sysdrv/source/uboot/rkbin"
+texts = ["uboot:rkbin/LICENSE"]
+reason = "The memory setup and USB download programs of the chip: Rockchip publishes no source for them."
+
+[[part]]
+name = "aic8800-driver"
+version = "{sdk}"
+licence = "GPL"
+where = "rootfs.img"
+source = "{sdk_url}, commit {sdk_commit}, sysdrv/drv_ko/wifi/aic8800dc"
+texts = ["kernel:LICENSES/preferred/GPL-2.0"]
+files = ["lib/modules/*/extra/*.ko"]
+reason = "The source has no licence file. Its modules declare MODULE_LICENSE(\"GPL\") and a few of its files carry a GPL-2.0 header: the text is the one of the kernel."
+
+[[part]]
+name = "aic8800-firmware"
+version = "{sdk}"
+licence = "none stated by its vendor"
+where = "rootfs.img"
+source = "{sdk_url}, commit {sdk_commit}, sysdrv/drv_ko/wifi/aic8800dc/aic8800dc_fw"
+files = ["lib/firmware/aic8800dc/*"]
+reason = "Program of the AIC8800DC Wi-Fi chip, copied as its vendor publishes it. Neither its folder nor the driver states a licence for it, and it has no source."
+
+[[part]]
+name = "buildroot"
+version = "{buildroot}"
+licence = "GPL-2.0-or-later"
+where = "rootfs.img"
+source = "https://buildroot.org/downloads/buildroot-{buildroot}.tar.xz"
+texts = ["buildroot:COPYING"]
+
+[[part]]
+name = "melosik"
+version = "{version}"
+licence = "GPL-3.0-or-later, its Cantarell font under OFL-1.1"
+where = "rootfs.img"
+source = "https://github.com/raoulh/melosik"
+texts = ["repo:LICENSE", "repo:src/app/crates/melosik-ui/fonts/OFL.txt"]
+notices = ["NOTICES.txt"]
+files = ["usr/bin/melosik"]
+
+[[part]]
+name = "melosik-bridge"
+version = "{bridge}"
+licence = "GPL-3.0-or-later"
+where = "rootfs.img"
+source = "https://github.com/raoulh/melosik"
+texts = ["repo:LICENSE"]
+notices = ["NOTICES-bridge-firmware.txt", "NOTICES-bridge-tool.txt"]
+files = ["usr/bin/melosik-bridge", "usr/lib/melosik/bridge/*.uf2"]
+
+[[part]]
+name = "rust-std"
+version = "{rust}"
+licence = "MIT OR Apache-2.0, some parts under the licences of its notices"
+where = "rootfs.img"
+source = "https://static.rust-lang.org/dist/rustc-{rust}-src.tar.xz"
+notices = ["NOTICES-std.txt"]
+files = ["usr/bin/melosik", "usr/bin/melosik-bridge", "usr/lib/melosik/bridge/*.uf2"]

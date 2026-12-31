@@ -1,0 +1,4 @@
+"PACKAGE","VERSION","LICENSE","LICENSE FILES","SOURCE ARCHIVE","SOURCE SITE","DEPENDENCIES WITH LICENSES"
+"alsa-lib","1.2.16.1","LGPL-2.1+ (library), GPL-2.0+ (aserver)","COPYING aserver/COPYING","alsa-lib-1.2.16.1.tar.bz2","https://www.alsa-project.org/files/pub/lib","skeleton-init-sysv [unknown]"
+"busybox","1.38.0","GPL-2.0, bzip2-1.0.4","LICENSE archival/libarchive/bz/LICENSE","busybox-1.38.0.tar.bz2","https://www.busybox.net/downloads","skeleton-init-sysv [unknown]"
+"libzlib","1.4","Zlib","LICENSE","zlib-1.4.tar.xz","https://www.zlib.net","skeleton-init-sysv [unknown]"

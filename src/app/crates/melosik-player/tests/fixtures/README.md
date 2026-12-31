@@ -105,3 +105,30 @@ ff -c:a aac -b:a 64k -f adts steps.aac &&
 ff -c:a libvorbis -q:a 0 steps.ogg &&
 ff -c:a libopus -b:a 48k steps.opus
 ```
+
+`sine-he.*` are HE-AAC v1 and `sine-he2.*` HE-AAC v2: the core of `sine.raw` at 22.05 kHz, to
+which `he_aac.py` adds the high band, a noise 33 dB below the sine between 11 and 22 kHz, and
+for v2 the stereo. v2 takes the left channel only, and plays it 10 dB louder on the left than
+on the right. The noise is there because a sine gives SBR nothing to copy up: without SBR
+decoding, nothing is heard above 11 kHz. The `.aac` files do not say that they hold SBR; the
+`.m4a` ones do, and their media clock counts at the played rate, or at the core's for
+`-core.m4a`. `sine-core.aac` is the core of `sine-he.*`, plain AAC-LC.
+
+An encoder writes 1024 frames of priming at the core rate, to which SBR adds 962 at the played
+rate: 3010 frames in all, or 1505 at the core rate. The MP4 files hold 11025 frames after it,
+11024 for the `-core` ones, whose clock counts by two.
+
+In the Debian image given above, with `python3` added to its packages, from this directory:
+
+```
+core() { ffmpeg -nostdin -loglevel error -y -f s16le -ar 44100 -ac 2 -i sine.raw \
+  -map_metadata -1 -fflags +bitexact -flags:a +bitexact -c:a aac -aac_coder fast -b:a 64k \
+  -ar 22050 -f adts "$@"; } &&
+core sine-core.aac && core -af "pan=mono|c0=c0" /tmp/mono.aac &&
+for v in "he sine-core.aac" "he2 /tmp/mono.aac"; do
+  set -- $v &&
+  python3 he_aac.py $2 sine-$1.aac &&
+  python3 he_aac.py $2 sine-$1.m4a 11025 &&
+  python3 he_aac.py $2 sine-$1-core.m4a 11024 core || exit 1
+done
+```

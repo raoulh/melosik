@@ -3799,7 +3799,7 @@ mod tests {
             let time = m.editor_view(S(0)).time;
             format!("{}:{:02}", time.hour, time.minute)
         };
-        let list = |hour| {
+        let list = |hour: u64| {
             let mut list = alarms();
             list[2].spec.time = S(hour * 3600);
             UiUpdate::Alarms(list)

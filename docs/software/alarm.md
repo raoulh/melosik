@@ -753,7 +753,8 @@ rings only when both are on.
   when the switch goes off, but not when LMS disables the alarm because it rang. The switch of
   [another server](#ring-kept-when-the-server-changes) ends neither.
 - On the screen every alarm is off, and there is no next alarm. The editor saves the alarm's own
-  state, not the one shown.
+  state, not the one shown. An alarm seen on since the editor opened, then off, is saved on when
+  its time, its days or its repeat were changed there ([ui.md](ui.md#alarms-screen)).
 - An alarm turned on or added from the device turns the player's switch on too, once LMS took
   the alarm: the other alarms whose own state is on come back with it. When LMS takes the alarm
   but not the switch, the alarm shows off, with a banner that says so

@@ -98,8 +98,8 @@ pub struct Editor {
     /// Monday first.
     days: [bool; 7],
     touched: Touched,
-    /// The alarm was on when the editor opened.
-    opened_on: bool,
+    /// The alarm was on when the editor opened, or in a list read since.
+    seen_on: bool,
     /// OK was sent and has no answer yet.
     pub(crate) saving: bool,
     pub(crate) failure: Option<LmsFailure>,
@@ -123,7 +123,7 @@ impl Editor {
             minute,
             days: week(&alarm.spec),
             touched: Touched::default(),
-            opened_on: alarm.spec.enabled,
+            seen_on: alarm.spec.enabled,
             saving: false,
             failure: None,
         }
@@ -148,7 +148,7 @@ impl Editor {
             minute: 0,
             days: [true, true, true, true, true, false, false],
             touched: Touched::default(),
-            opened_on: true,
+            seen_on: true,
             saving: false,
             failure: None,
         }
@@ -265,7 +265,7 @@ impl Editor {
     /// was changed elsewhere since the editor opened. `switched` is the state a switch of the list
     /// asked for and LMS has not confirmed: `alarms` may be older than it.
     ///
-    /// Nothing moves while a request waits: the screen shows what was sent. After a failure LMS may
+    /// Nothing shown moves while a request waits: the screen shows what was sent. After a failure LMS may
     /// hold that request or not, and the list tells which; what was touched is sent again.
     pub(crate) fn refresh(
         &mut self,
@@ -273,13 +273,19 @@ impl Editor {
         default: Option<u8>,
         switched: Option<bool>,
     ) {
-        if self.saving {
-            return;
-        }
         let find = |id: Option<&str>| alarms.iter().find(|a| Some(a.id.as_str()) == id);
         let Some(alarm) = find(self.id.as_deref()) else {
             return;
         };
+        // With a copy left behind, one of the two turned off elsewhere leaves the other to ring:
+        // the next OK keeps only one, which must ring too.
+        let copy_on = find(self.copy.as_deref()).is_some_and(|copy| copy.spec.enabled);
+        let enabled = switched.unwrap_or(alarm.spec.enabled) || copy_on;
+        // Also while a request waits: it may fail once the alarm has rung.
+        self.seen_on |= enabled;
+        if self.saving {
+            return;
+        }
         if !self.touched.time {
             (self.hour, self.minute) = clock(&alarm.spec);
         }
@@ -289,10 +295,8 @@ impl Editor {
         if !self.touched.repeat {
             self.base.repeat = alarm.spec.repeat;
         }
-        // With a copy left behind, one of the two turned off elsewhere leaves the other to ring:
-        // the next OK keeps only one, which must ring too.
-        let copy_on = find(self.copy.as_deref()).is_some_and(|copy| copy.spec.enabled);
-        self.base.enabled = switched.unwrap_or(alarm.spec.enabled) || copy_on;
+        self.base.enabled = enabled;
+        self.base.shuffle = alarm.spec.shuffle;
         if !self.picked {
             self.base.url.clone_from(&alarm.spec.url);
             self.station.clone_from(&alarm.station);
@@ -333,8 +337,8 @@ impl Editor {
     }
 
     /// What OK sends; None without a day. An existing alarm keeps all but what was edited. One that
-    /// was on when the editor opened, and that went off since, by its ring or from elsewhere, is
-    /// turned on again with a new time, day or repeat: whoever set them expects it to ring.
+    /// was seen on since the editor opened, and went off, by its ring or from elsewhere, is turned
+    /// on again with a new time, day or repeat: whoever set them expects it to ring.
     pub(crate) fn action(&self, default: Option<u8>) -> Option<LmsAction> {
         // LMS counts from Sunday.
         let days: Vec<u8> = (0..7u8)
@@ -354,7 +358,7 @@ impl Editor {
                 AlarmVolume::Own(v) if moved && !follows => Some(v),
                 _ => None,
             },
-            enabled: self.base.enabled || (self.opened_on && self.touched.schedule()),
+            enabled: self.base.enabled || (self.seen_on && self.touched.schedule()),
             ..self.base.clone()
         };
         // A URL left out keeps the one LMS has.
@@ -844,7 +848,7 @@ mod tests {
                 repeat: false,
                 volume: Some(60),
                 url: Some("db:album.title=Dummy".into()),
-                shuffle: None,
+                shuffle: Some(1),
                 picked: None,
             },
         }
@@ -861,10 +865,11 @@ mod tests {
         })
     }
 
-    type Edit = fn(&mut Editor);
+    /// A change made in the editor, and what it makes of a list read later.
+    type Edit = (fn(&mut Editor), fn(&mut AlarmSpec));
 
-    /// Each change of the time, the days or the repeat, with what it makes of a list read later.
-    const EDITS: [(Edit, fn(&mut AlarmSpec)); 6] = [
+    /// Each change of the time, the days or the repeat.
+    const EDITS: [Edit; 6] = [
         (|e| e.step(Field::Hour, 1), |s| s.time = at(7, 45)),
         (|e| e.step(Field::Minute, 5), |s| s.time = at(6, 50)),
         (|e| e.toggle_day(6), |s| s.days = vec![0, 1, 2, 3, 4, 5]),
@@ -924,45 +929,72 @@ mod tests {
         assert!(!editor.once(), "put back to every week");
     }
 
+    fn turned(on: bool) -> LmsAlarm {
+        let mut read = alarm();
+        read.spec.enabled = on;
+        read
+    }
+
+    /// Each edit, made before and after the lists `reads`, sends the alarm `sent`.
+    fn sent_on(opened: bool, reads: &[bool], sent: bool) {
+        for (index, (edit, change)) in EDITS.into_iter().enumerate() {
+            let mut before = Editor::existing(&turned(opened), DEFAULT);
+            edit(&mut before);
+            let mut after = Editor::existing(&turned(opened), DEFAULT);
+            for read in reads {
+                before.refresh(&[turned(*read)], DEFAULT, None);
+                after.refresh(&[turned(*read)], DEFAULT, None);
+            }
+            edit(&mut after);
+            let mut spec = turned(sent).spec;
+            change(&mut spec);
+            for editor in [before, after] {
+                assert_eq!(
+                    editor.action(DEFAULT),
+                    update_to(spec.clone()),
+                    "edit {index}, opened {opened}, read {reads:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_alarm_never_seen_on_stays_off() {
+        sent_on(false, &[], false);
+        sent_on(false, &[false], false);
+        sent_on(false, &[false, false], false);
+    }
+
+    /// Off at the opening, turned on elsewhere, then off by its only ring.
+    #[test]
+    fn an_alarm_turned_on_elsewhere_that_rang_since_is_sent_on() {
+        sent_on(false, &[true], true);
+        sent_on(false, &[true, false], true);
+        sent_on(false, &[true, false, false], true);
+
+        let mut editor = Editor::existing(&turned(false), DEFAULT);
+        editor.step(Field::Hour, 1);
+        assert!(editor.send(DEFAULT).is_some());
+        editor.refresh(&[turned(true)], DEFAULT, None);
+        editor.refresh(&[turned(false)], DEFAULT, None);
+        editor.failed(&LmsFailure::Expired);
+        let mut spec = turned(true).spec;
+        spec.time = at(7, 45);
+        assert_eq!(editor.action(DEFAULT), update_to(spec), "on while saving");
+    }
+
     /// A one-shot alarm rings while its owner sets its next time: LMS turns it off.
     #[test]
     fn an_alarm_gone_off_since_the_opening_is_sent_on_with_a_new_schedule_only() {
-        let with = |enabled| {
-            let mut read = alarm();
-            read.spec.enabled = enabled;
-            read
-        };
-        for (index, (edit, change)) in EDITS.into_iter().enumerate() {
-            for (opened, read, sent) in [
-                (true, false, true),
-                (true, true, true),
-                (false, true, true),
-                (false, false, false),
-            ] {
-                let mut before = Editor::existing(&with(opened), DEFAULT);
-                edit(&mut before);
-                before.refresh(&[with(read)], DEFAULT, None);
-                let mut after = Editor::existing(&with(opened), DEFAULT);
-                after.refresh(&[with(read)], DEFAULT, None);
-                edit(&mut after);
-                let mut spec = with(sent).spec;
-                change(&mut spec);
-                for editor in [before, after] {
-                    assert_eq!(
-                        editor.action(DEFAULT),
-                        update_to(spec.clone()),
-                        "edit {index}, opened {opened}, read {read}"
-                    );
-                }
-            }
-        }
+        sent_on(true, &[true], true);
+        sent_on(true, &[false], true);
 
-        let mut editor = Editor::existing(&with(true), DEFAULT);
-        editor.refresh(&[with(false)], DEFAULT, None);
-        assert_eq!(editor.action(DEFAULT), update_to(with(false).spec));
+        let mut editor = Editor::existing(&turned(true), DEFAULT);
+        editor.refresh(&[turned(false)], DEFAULT, None);
+        assert_eq!(editor.action(DEFAULT), update_to(turned(false).spec));
         assert!(editor.step_volume(2, DEFAULT));
         editor.source(None, None);
-        let mut spec = with(false).spec;
+        let mut spec = turned(false).spec;
         spec.volume = Some(37);
         spec.url = Some(CURRENT_PLAYLIST.into());
         assert_eq!(
@@ -997,9 +1029,10 @@ mod tests {
         let mut editor = Editor::existing(&alarm(), DEFAULT);
         editor.step(Field::Hour, 1);
         assert!(editor.send(DEFAULT).is_some());
-        let before = editor.clone();
+        let mut waiting = editor.clone();
+        waiting.seen_on = true;
         editor.refresh(&[theirs()], DEFAULT, None);
-        assert_eq!(editor, before);
+        assert_eq!(editor, waiting);
         for failure in [refused(), LmsFailure::NotConnected, LmsFailure::Expired] {
             editor.failed(&failure);
             editor.refresh(&[theirs()], DEFAULT, None);

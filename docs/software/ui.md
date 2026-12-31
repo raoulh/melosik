@@ -1802,10 +1802,12 @@ OK sends, on the `Alarms` lane, `alarm update` with the time, the days and the r
 one of the last list read, unless the user changed it in this editor. The hour and the minute are
 one value, and a value moved then put back counts as changed. The alarm's own on/off state goes
 with them, from the list too (a switch the server took but has not read back yet counts more), not
-the off shown for the player's switch. One exception: an alarm that was on when the editor opened
-and is off since, because it rang once or was turned off elsewhere, is sent on when the time, the
-days or the repeat were changed here: it may ring once too often, never be missed. OK also sends
-the volume only when the user changed it ("Use default" on an alarm with its own volume sends
+the off shown for the player's switch. One exception: an alarm seen on at any moment since the
+editor opened, at the opening or in a list read later, and off in the last list, because it rang
+once or was turned off elsewhere, is sent on when the time, the days or the repeat were changed
+here: it may ring once too often, never be missed. An alarm never seen on stays off. The shuffle
+mode of the alarm, which the editor does not show, is sent back as the last list has it. OK also
+sends the volume only when the user changed it ("Use default" on an alarm with its own volume sends
 `AlarmReplace`, [lms.md](lms.md#alarms)), the source the user picked, else the one the alarm
 had, or `alarm add` for a new one: enabled, repeating, and without a source picked no URL, which LMS stores as
 `CURRENT_PLAYLIST`: the alarm plays

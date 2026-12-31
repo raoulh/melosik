@@ -107,7 +107,6 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-231](tasks/SQ-231.md) | The built-in alarm sound gives way to a stream that starved | in progress | — | implementer | reviewer | 🔨 | leftovers of the build log and of the tests with it |
 | [SQ-223](tasks/SQ-223.md) | HE-AAC radios and files play at their full bandwidth | merged (PR #187) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board check in `scratch/SQ-223/notes.md`, about 31 min |
 | [SQ-230](tasks/SQ-230.md) | Short power cuts do not bring an older version back | merged (PR #186) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board check in `scratch/SQ-230/notes.md` (power cuts, serial console) |
 | [SQ-228](tasks/SQ-228.md) | A slow menu page no longer holds the keys | merged (PR #183) | — | implementer | reviewer | ⏸ | human: on-board check in `scratch/SQ-228/notes.md` (4 min), with a slow menu |
@@ -782,7 +781,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - LMS may stay busy with the request of a menu that was closed;
   - "Cancel" in the confirmation of a deletion also has the list read again;
   - two `Toast` components (`components.slint`, `sheet.slint`) and two check icons to merge into one;
-  - `viewport-height`, used by the list of entries, is deprecated by Slint;
   - after an action, the list read again is the one on the screen at that moment, not always the one the
     action was asked on;
   - "Play" sent to Now playing does not look whether the full-screen menu is open
@@ -1082,9 +1080,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `melosik/src/clock/tests.rs` `an_alarm_rings_while_the_command_does_not_answer`: the real 8 s
     limit of the command;
   - `melosik/src/thumbs/tests.rs` `a_thumbnail_and_a_cover_wait_for_the_same_turn`: another test can
-    satisfy its wait, so it may prove nothing;
-  - the scoped log captures of `melosik-alarm/tests/clock_set.rs` and
-    `melosik-net/tests/slimproto.rs`.
+    satisfy its wait, so it may prove nothing.
 - Search (SQ-121): the last searches cannot be erased from the screen; the source picker of an alarm
   has no search. Left by the reviews:
   - a row of a plugin that says `action: none` and carries its own actions would do nothing: no such
@@ -1319,8 +1315,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - in a file damaged almost everywhere, a good packet alone may start the 30 s of the alarm again,
     or stop the built-in sound for a moment: very narrow, and it ends with the file;
   - the case of the LMS bench waits for P-19 (`scratch/SQ-223/bench-case.patch`).
-- Local alarm, read in the code and not reproduced: a stream that starved and comes back on the same
-  connection while the built-in sound plays does not take over; the alarm rings all the same.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

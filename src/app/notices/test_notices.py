@@ -110,6 +110,65 @@ class Crates(unittest.TestCase):
                           "b 2: listed but not linked"])
 
 
+STD_PAGE = """<html><head><title>Copyright</title></head><body><h1>Copyright</h1>
+<ul><li><a href="#o">Out-of-tree dependencies</a></li></ul>
+<h2>In-tree files</h2>
+<div><p><b>File/Directory:</b> <code>.</code></p><p><b>License:</b> Apache-2.0 OR MIT</p></div>
+<div><p><b>License:</b> BSD-2-Clause AND (Apache-2.0 OR MIT)</p></div>
+<h2 id="o">Out-of-tree dependencies</h2>
+<h3>\U0001f4e6 a-1.0.0</h3><p><b>License:</b> Zlib</p>
+<p><b>Notices:</b><details><summary><code>LICENSE</code></summary><pre>first &#60;a&#62;
+  indented</pre></details></p>
+<h3>\U0001f4e6 b-2.0.0</h3><p><b>License:</b> Zlib</p>
+<p><b>Notices:</b><details><summary><code>COPYING</code></summary><pre>first &#60;a&#62;
+  indented</pre></details></p>
+</body></html>"""
+
+
+class StandardLibrary(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.docs = Path(tmp.name)
+        (self.docs / "licenses").mkdir()
+        self.page(STD_PAGE)
+        for ident in ("Apache-2.0", "MIT", "BSD-2-Clause", "Zlib"):
+            (self.docs / "licenses" / f"{ident}.txt").write_text(f"words of {ident}\n", encoding="utf-8")
+
+    def page(self, text):
+        (self.docs / "COPYRIGHT-library.html").write_text(text, encoding="utf-8")
+
+    def refused(self, message):
+        with self.assertRaisesRegex(notices.Error, message):
+            notices.std_notices("1.2.3", self.docs)
+
+    def test_page_becomes_text_with_each_text_once(self):
+        out = notices.std_notices("1.2.3", self.docs)
+        self.assertTrue(out.startswith("The Rust standard library 1.2.3,"))
+        self.assertIn("\na-1.0.0\nLicense: Zlib\nNotices:\nLICENSE [1]\n", out)
+        self.assertIn("\nb-2.0.0\nLicense: Zlib\nNotices:\nCOPYING [1]\n", out)
+        self.assertEqual(out.count("first <a>\n  indented"), 1)
+
+    def test_licences_of_the_library_itself_have_their_text(self):
+        out = notices.std_notices("1.2.3", self.docs)
+        for ident in ("Apache-2.0", "MIT", "BSD-2-Clause"):
+            self.assertIn(f"words of {ident}", out)
+        # Quoted by the crates that use it.
+        self.assertNotIn("words of Zlib", out)
+        (self.docs / "licenses" / "BSD-2-Clause.txt").unlink()
+        self.refused("no text for BSD-2-Clause")
+
+    def test_missing_or_other_page(self):
+        self.page("<html><body><p>Something else</p></body></html>")
+        self.refused("not laid out as expected")
+        self.page(STD_PAGE.replace("License:", "Licence:"))
+        self.refused("names no licence")
+        self.page(STD_PAGE.replace("first &#60;a&#62;\n  indented", " "))
+        self.refused("empty licence text")
+        (self.docs / "COPYRIGHT-library.html").unlink()
+        self.refused("has no COPYRIGHT-library.html")
+
+
 class Workspace(unittest.TestCase):
     def test_crate_used_only_by_tests_is_left_out(self):
         with tempfile.TemporaryDirectory() as tmp:

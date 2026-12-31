@@ -22,12 +22,13 @@ pub const WINDOW: Duration = Duration::from_secs(30);
 /// short enough to be the real one there too.
 pub const SHORT_CONFIRM: (Duration, Duration) = (Duration::from_secs(20), Duration::from_secs(2));
 
-/// How long after the start the criteria must keep holding, at least.
+/// How long after the start the criteria must keep holding, at least, for a version the record
+/// does not know.
 pub const HOLD_MIN: Duration = Duration::from_secs(60);
 
 /// How long a version the record knows must keep running, counted from `running`. A power cut
 /// before its end costs a boot try, and three in a row bring the other slot back. Several
-/// periods of the counters, so that a beat late on a loaded core does not refuse the slot.
+/// periods of the counters: on a healthy start each has moved by its end.
 pub const KNOWN_HOLD: Duration = Duration::from_secs(5);
 
 /// The criteria are flags and counters, not events: they are looked at on a timer.
@@ -219,9 +220,9 @@ async fn nap(poll: Duration, deadline: Instant) {
 
 /// Calls `running` once the app runs, however late, then, with a command, waits for the criteria
 /// within the window, watches them until the hold ends and runs the command. The criteria are the
-/// healthy ones, or only the running ones and a short hold for a version the record knows. A start
-/// slower than the window is never confirmed. The io runtime answering is shown by this task
-/// running at all.
+/// healthy ones, or only the running ones and a short hold for a version the record knows, longer
+/// when a counter has not moved since `running`. A start slower than the window is never confirmed.
+/// The io runtime answering is shown by this task running at all.
 pub async fn confirm(
     plan: &Plan,
     mut probe: impl FnMut() -> Snapshot,
@@ -274,27 +275,31 @@ pub async fn confirm(
     } else {
         (missing_healthy, plan.start + plan.hold)
     };
-    let lost = |lacking: Vec<&str>| {
-        let (hold, from) = if known {
-            (plan.known_hold, "running")
-        } else {
-            (plan.hold, "the start")
-        };
+    let (hold, from) = if known {
+        (plan.known_hold, "running")
+    } else {
+        (plan.hold, "the start")
+    };
+    let lost = |lacking: Vec<&str>, within: Duration| {
         tracing::warn!(
             missing = lacking.join(", "),
-            "lost within {hold:?} of {from}; the system is not confirmed"
+            "lost within {within:?} of {from}; the system is not confirmed"
         );
         Outcome::Lost
     };
-    loop {
-        let lacking = missing(&probe());
-        if Instant::now() >= by {
-            return not_alive(lacking);
+    // A known version has already met its criteria within the window: a slow read of the record
+    // must not take its hold away.
+    if !known {
+        loop {
+            let lacking = missing(&probe());
+            if Instant::now() >= by {
+                return not_alive(lacking);
+            }
+            if lacking.is_empty() {
+                break;
+            }
+            nap(plan.poll, by).await;
         }
-        if lacking.is_empty() {
-            break;
-        }
-        nap(plan.poll, by).await;
     }
     let now = Instant::now();
     let first = probe();
@@ -313,22 +318,34 @@ pub async fn confirm(
             lacking.push(ALARM_STALLED);
         }
         if !lacking.is_empty() {
-            return lost(lacking);
+            return lost(lacking, hold);
         }
     }
     if known {
-        let snap = probe();
-        // The short hold ends before the stall limit, which can then say nothing.
-        let mut still = Vec::new();
-        if snap.screen && !snap.ui_gone && snap.ui_beats == at_running.ui_beats {
-            still.push(UI_STALLED);
-        }
-        if snap.alarm_beats == at_running.alarm_beats {
-            still.push(ALARM_STALLED);
-        }
-        if !still.is_empty() {
-            return lost(still);
-        }
+        // The short hold ends before the stall limit, which can then say nothing: a counter that
+        // has not moved yet has until that limit, as the watchdog gives it.
+        let limit = ran + plan.stall;
+        let snap = loop {
+            let snap = probe();
+            let lacking = missing(&snap);
+            if !lacking.is_empty() {
+                return lost(lacking, plan.stall);
+            }
+            let mut still = Vec::new();
+            if snap.screen && !snap.ui_gone && snap.ui_beats == at_running.ui_beats {
+                still.push(UI_STALLED);
+            }
+            if snap.alarm_beats == at_running.alarm_beats {
+                still.push(ALARM_STALLED);
+            }
+            if still.is_empty() {
+                break snap;
+            }
+            if Instant::now() >= limit {
+                return lost(still, plan.stall);
+            }
+            nap(plan.poll, limit).await;
+        };
         let absent = missing_healthy(&snap);
         if !absent.is_empty() {
             tracing::warn!(
@@ -833,18 +850,42 @@ mod tests {
     /// A start with the limits of the binary, on a paused clock. The command cannot start, so it
     /// costs no time: `Failed` says that it was asked for, and the time is when.
     fn asked(record: Record, state: impl Fn(Duration) -> Snapshot) -> (Outcome, Duration, String) {
+        asked_after(Duration::ZERO, Duration::ZERO, record, state)
+    }
+
+    /// `asked`, first looked at `age` after the start, with a record that takes `read` to be read.
+    fn asked_after(
+        age: Duration,
+        read: Duration,
+        record: Record,
+        state: impl Fn(Duration) -> Snapshot,
+    ) -> (Outcome, Duration, String) {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .start_paused(true)
+            .max_blocking_threads(1)
             .build()
             .unwrap();
         let ((out, at), log) = logged(|| {
             rt.block_on(async {
-                let start = Instant::now();
+                let start = Instant::now() - age;
                 let command = Some(vec!["/nonexistent/melosik-mark-good".into()]);
-                let mut plan = Plan::new(command, start, 10, RealtimeCpu::current());
+                let mut plan = Plan::new(command, start, WATCHDOG_S, RealtimeCpu::current());
                 plan.record = record;
-                let out = confirm(&plan, || state(start.elapsed()), || {}).await;
+                // The only blocking thread is busy, so the record is not read before the clock has
+                // moved, however fast the disk.
+                let (free, busy) = std::sync::mpsc::channel::<()>();
+                tokio::task::spawn_blocking(move || busy.recv());
+                let (out, ()) = tokio::join!(
+                    biased;
+                    confirm(&plan, || state(start.elapsed()), || {}),
+                    async move {
+                        if !read.is_zero() {
+                            tokio::time::advance(read).await;
+                        }
+                        drop(free);
+                    }
+                );
                 (out, start.elapsed())
             })
         });
@@ -862,6 +903,22 @@ mod tests {
     }
 
     const RAN: Duration = Duration::from_secs(2);
+    const WATCHDOG_S: u32 = 10;
+    const STALL: Duration = Duration::from_secs(WATCHDOG_S as u64);
+
+    /// `runs_from(RAN)`, with one counter that does not move from `running` to `beats_at`.
+    fn still_to(ui: bool, beats_at: Duration, at: Duration) -> Snapshot {
+        let mut snap = runs_from(RAN, at);
+        if at < beats_at {
+            let still = if ui {
+                &mut snap.ui_beats
+            } else {
+                &mut snap.alarm_beats
+            };
+            *still = (*still).min(1);
+        }
+        snap
+    }
 
     #[test]
     fn a_known_version_is_asked_for_soon_after_it_runs() {
@@ -897,27 +954,64 @@ mod tests {
     }
 
     #[test]
+    fn a_slow_read_of_the_record_takes_nothing_from_the_hold_of_a_known_version() {
+        let ran = WINDOW - Duration::from_millis(100);
+        let read = Duration::from_millis(200);
+        let dir = tempfile::tempdir().unwrap();
+        let known = || known(dir.path(), dir.path()).record;
+        let (out, at, log) = asked_after(ran, read, known(), |at| runs_from(ran, at));
+        assert_eq!((out, at), (Outcome::Failed, ran + KNOWN_HOLD), "{log}");
+        let (out, at, log) = asked_after(ran, read, known(), |at| Snapshot {
+            alarm_beats: u64::from(at == ran),
+            ..runs_from(ran, at)
+        });
+        assert_eq!((out, at), (Outcome::Lost, ran + read + POLL), "{log}");
+        let new = record(dir.path(), "1.1");
+        let (out, _, log) = asked_after(ran, read, new, |at| runs_from(ran, at));
+        assert_eq!(out, Outcome::NotAlive, "{log}");
+    }
+
+    #[test]
     fn a_known_version_with_a_counter_still_since_running_is_not_confirmed() {
-        for (ui_still, lacking, moving) in [
+        for (ui, lacking, moving) in [
             (true, UI_STALLED, ALARM_STALLED),
             (false, ALARM_STALLED, UI_STALLED),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let p = known(dir.path(), dir.path());
-            let (out, at, log) = asked(p.record, |at| {
-                let mut snap = runs_from(RAN, at);
-                let still = if ui_still {
-                    &mut snap.ui_beats
-                } else {
-                    &mut snap.alarm_beats
-                };
-                *still = (*still).min(1);
-                snap
-            });
-            assert_eq!((out, at), (Outcome::Lost, RAN + KNOWN_HOLD), "{log}");
-            assert!(log.contains("lost within 5s of running"), "{log}");
+            let (out, at, log) = asked(p.record, |at| still_to(ui, Duration::MAX, at));
+            assert_eq!((out, at), (Outcome::Lost, RAN + STALL), "{log}");
+            assert!(log.contains("lost within 10s of running"), "{log}");
             assert!(log.contains(lacking) && !log.contains(moving), "{log}");
         }
+    }
+
+    #[test]
+    fn a_known_version_whose_counter_beats_late_is_asked_for_at_that_beat() {
+        for ui in [true, false] {
+            for beats_at in [RAN + KNOWN_HOLD + POLL, RAN + STALL] {
+                let dir = tempfile::tempdir().unwrap();
+                let p = known(dir.path(), dir.path());
+                let (out, at, log) = asked(p.record, |at| still_to(ui, beats_at, at));
+                assert_eq!((out, at), (Outcome::Failed, beats_at), "ui {ui}: {log}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_known_version_that_stops_running_while_a_beat_is_awaited_is_not_confirmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = known(dir.path(), dir.path());
+        let stops = RAN + KNOWN_HOLD + POLL;
+        let (out, at, log) = asked(p.record, |at| {
+            let mut snap = still_to(false, Duration::MAX, at);
+            if at >= stops {
+                snap.ui_beats = 0;
+            }
+            snap
+        });
+        assert_eq!((out, at), (Outcome::Lost, stops), "{log}");
+        assert!(log.contains(FIRST_FRAME), "{log}");
     }
 
     #[test]

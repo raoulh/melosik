@@ -123,12 +123,14 @@ fn the_wait_between_two_saves_never_goes_over_a_minute() {
         };
         assert_eq!(waits[..5], [5, 10, 20, 40, 60]);
         assert!(waits[5..].iter().all(|w| *w == 60), "{waits:?}");
-        // The alarm is gone: nobody wants the file any more.
+        // The alarm is gone during a write: that one ends, then a single last try.
+        let before = tries.lock().unwrap().len();
         drop(wanted);
-        tokio::time::timeout(Duration::from_secs(7), task)
+        tokio::time::timeout((SAVE_TIMEOUT + TICK) * 2, task)
             .await
             .expect("the writer ends with the alarm")
             .unwrap();
+        assert_eq!(tries.lock().unwrap().len(), before + 1);
     });
     assert_eq!(count(&log, "takes over"), 1, "{log}");
     assert_eq!(count(&log, "cannot save"), 1, "{log}");

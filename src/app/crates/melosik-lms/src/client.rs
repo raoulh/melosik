@@ -352,7 +352,11 @@ impl<T: Transport> Client<T> {
     /// LMS answers "success" for an alarm it does not have: only the id in its reply says that
     /// the update was applied.
     async fn alarm_update(&self, id: &str, spec: &AlarmSpec) -> Result<String, RpcError> {
-        let result = self.player_request(update_args(id, spec)?).await?;
+        self.alarm_change(id, update_args(id, spec)?).await
+    }
+
+    async fn alarm_change(&self, id: &str, args: Vec<String>) -> Result<String, RpcError> {
+        let result = self.player_request(args).await?;
         crate::json::field_str(&result, "id").ok_or_else(|| RpcError::UnknownAlarm(id.into()))
     }
 
@@ -471,6 +475,12 @@ impl<T: Transport> Client<T> {
             }
             LmsAction::AlarmUpdate { id, spec } => {
                 return self.alarm_update(id, spec).await.map(|_| Reply::Done);
+            }
+            LmsAction::AlarmTurnOff { id } => {
+                return self
+                    .alarm_change(id, action_args(action)?)
+                    .await
+                    .map(|_| Reply::Done);
             }
             LmsAction::AlarmReplace {
                 id,
@@ -647,6 +657,12 @@ pub fn action_args(action: &LmsAction) -> Result<Vec<String>, RpcError> {
         LmsAction::AlarmUpdate { id, spec } | LmsAction::AlarmTurnOn { id, spec } => {
             update_args(id, spec)?
         }
+        LmsAction::AlarmTurnOff { id } => vec![
+            "alarm".into(),
+            "update".into(),
+            format!("id:{id}"),
+            "enabled:0".into(),
+        ],
         LmsAction::AlarmDelete { id } => vec!["alarm".into(), "delete".into(), format!("id:{id}")],
         LmsAction::AlarmDefaultVolume(v) => vec![
             "alarm".into(),
@@ -840,6 +856,7 @@ mod tests {
                 start: 100,
                 count: 100,
             },
+            LmsAction::AlarmTurnOff { id: "e1".into() },
         ]
     }
 
@@ -850,9 +867,9 @@ mod tests {
         for action in every_action() {
             let reply = match action {
                 LmsAction::AlarmAdd(_) => Some(json!({"id": "e9"})),
-                LmsAction::AlarmUpdate { .. } | LmsAction::AlarmTurnOn { .. } => {
-                    Some(json!({"id": "e1"}))
-                }
+                LmsAction::AlarmUpdate { .. }
+                | LmsAction::AlarmTurnOn { .. }
+                | LmsAction::AlarmTurnOff { .. } => Some(json!({"id": "e1"})),
                 LmsAction::Alarms | LmsAction::Durations { .. } => Some(json!({"count": 0})),
                 _ => None,
             };
@@ -1512,6 +1529,10 @@ mod tests {
         assert_eq!(args[16], ["alarm", "delete", "id:e1"]);
         assert_eq!(args[17], ["alarm", "defaultvolume", "volume:100"]);
         assert_eq!(args[20], ["name", "Chambre d'été"]);
+        assert_eq!(
+            args.last().unwrap()[..],
+            ["alarm", "update", "id:e1", "enabled:0"]
+        );
         let full = AlarmSpec {
             days: vec![0],
             volume: Some(120),
@@ -1665,6 +1686,17 @@ mod tests {
             let (result, sent) = replaced(None, None, false, vec![unknown, id("e2")]);
             assert!(result.is_err());
             assert_eq!(sent, [list_args()]);
+        }
+    }
+
+    #[test]
+    fn an_alarm_is_turned_off_alone_and_only_when_lms_has_it() {
+        let off = LmsAction::AlarmTurnOff { id: "e1".into() };
+        let unknown = Err(RpcError::UnknownAlarm("e1".into()));
+        for (reply, expected) in [(id("e1"), Ok(Reply::Done)), (Ok(None), unknown)] {
+            let (result, sent) = performed(&off, vec![reply]);
+            assert_eq!(result, expected);
+            assert_eq!(sent, [json!(["alarm", "update", "id:e1", "enabled:0"])]);
         }
     }
 

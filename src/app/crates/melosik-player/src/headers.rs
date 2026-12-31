@@ -15,8 +15,9 @@ const CHUNK: usize = 4096;
 const MAX_PACKET: usize = 128 * 1024;
 /// Largest block of decoded samples, all channels together. A decoder holds it twice.
 const MAX_BLOCK: usize = 64 * 1024;
-/// Largest sum of the MP4 tables, which symphonia keeps for the whole track.
-const MAX_TABLES: u64 = 256 * 1024;
+/// Largest sum of the MP4 tables, which symphonia keeps for the whole track: past the default
+/// stream buffer the track does not play either.
+const MAX_TABLES: u64 = 2 * 1024 * 1024;
 /// Largest RIFF or AIFF chunk that describes the audio.
 const MAX_CHUNK: u64 = 4096;
 

@@ -28,6 +28,7 @@ mod invariants;
 mod levels;
 mod local;
 mod missing_output;
+mod mp4;
 #[cfg(feature = "opus")]
 mod opus;
 #[cfg(feature = "opus")]

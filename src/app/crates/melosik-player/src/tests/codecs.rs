@@ -11,9 +11,9 @@ use crate::decode::{Chain, Decoder, Shared};
 use crate::session::{FORMATS, stream_format};
 use crate::{EngineConfig, stream_ring};
 
-const AAC_M4A: &[u8] = include_bytes!("../../tests/fixtures/sine-aac.m4a");
+pub(super) const AAC_M4A: &[u8] = include_bytes!("../../tests/fixtures/sine-aac.m4a");
 const AAC_ADTS: &[u8] = include_bytes!("../../tests/fixtures/sine.aac");
-const ALAC: &[u8] = include_bytes!("../../tests/fixtures/sine-alac.m4a");
+pub(super) const ALAC: &[u8] = include_bytes!("../../tests/fixtures/sine-alac.m4a");
 const VORBIS: &[u8] = include_bytes!("../../tests/fixtures/sine.ogg");
 pub(super) const OPUS: &[u8] = include_bytes!("../../tests/fixtures/sine.opus");
 const MOOV_AT_END: &[u8] = include_bytes!("../../tests/fixtures/sine-moov-end.m4a");
@@ -56,7 +56,15 @@ fn format_of(letter: u8) -> StreamFormat {
 }
 
 pub(super) fn opened(format: StreamFormat, bytes: &[u8]) -> Result<OutputFormat, String> {
-    let (mut p, c) = stream_ring(256 * 1024);
+    on_a_ring(256 * 1024, format, bytes)
+}
+
+pub(super) fn on_a_ring(
+    capacity: usize,
+    format: StreamFormat,
+    bytes: &[u8],
+) -> Result<OutputFormat, String> {
+    let (mut p, c) = stream_ring(capacity);
     p.write_all(bytes).unwrap();
     drop(p);
     Ok(Decoder::open(format, &Shared::new(c))?

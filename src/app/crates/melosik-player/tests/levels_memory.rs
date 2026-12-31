@@ -59,6 +59,9 @@ const BOUND: usize = 896 * 1024;
 const VORBIS_TABLES: usize = 1792 * 1024;
 const PICTURE: usize = 3 << 20;
 const STEPS: Duration = Duration::from_millis(5120);
+/// Same bound with the tables of an MP4 of 90 minutes, and with the largest ones let through.
+const LONG_BOUND: usize = 1536 * 1024;
+const TABLES_BOUND: usize = 3584 * 1024;
 /// Samples of `steps.m4a`.
 const SAMPLES: usize = 222;
 
@@ -159,10 +162,22 @@ fn mp4_box(name: &[u8; 4], body: &[u8]) -> Vec<u8> {
     [&be32(body.len() + 8), &name[..], body].concat()
 }
 
+/// Which tables have an entry for each sample, besides that of the sizes.
+#[derive(Clone, Copy, PartialEq)]
+enum Tables {
+    Sizes,
+    Offsets,
+    WideOffsets,
+    Chunks,
+    Times,
+}
+
 /// `steps.m4a` with a picture, its audio `times` times, and tables for a track of `samples`
 /// samples, which may be more than it has.
-fn m4a(times: usize, samples: usize) -> Vec<u8> {
-    fn rebuilt(boxes: &[u8], samples: usize, audio: usize) -> Vec<u8> {
+fn m4a(times: usize, samples: usize, tables: Tables) -> Vec<u8> {
+    fn rebuilt(boxes: &[u8], samples: usize, tables: Tables, audio: usize) -> Vec<u8> {
+        let single = matches!(tables, Tables::Sizes | Tables::Times);
+        let chunks = if single { 1 } else { samples };
         let mut out = Vec::new();
         let mut at = 0;
         while at < boxes.len() {
@@ -170,11 +185,28 @@ fn m4a(times: usize, samples: usize) -> Vec<u8> {
             let name: &[u8; 4] = boxes[at + 4..at + 8].try_into().unwrap();
             let body = &boxes[at + 8..at + len];
             let words = |w: &[usize]| w.iter().flat_map(|n| be32(*n)).collect::<Vec<u8>>();
+            let mut name = name;
             let new = match name {
-                b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" => rebuilt(body, samples, audio),
+                b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" => {
+                    rebuilt(body, samples, tables, audio)
+                }
+                b"stts" if tables == Tables::Times => {
+                    let mut times = words(&[0, samples]);
+                    times.extend(words(&[1, 1024]).repeat(samples));
+                    times
+                }
                 b"stts" => words(&[0, 1, samples, 1024]),
-                b"stsc" => words(&[0, 1, 1, samples, 1]),
-                b"stco" => words(&[0, 1, audio]),
+                b"stsc" if tables == Tables::Chunks => {
+                    let runs: Vec<usize> = (1..=samples).flat_map(|n| [n, 1, 1]).collect();
+                    words(&[&[0, samples], &runs[..]].concat())
+                }
+                b"stsc" => words(&[0, 1, 1, samples / chunks, 1]),
+                // symphonia reads on from the last sample when a chunk starts before its end.
+                b"stco" if tables == Tables::WideOffsets => {
+                    name = b"co64";
+                    words(&[&[0, chunks], &[0, audio].repeat(chunks)[..]].concat())
+                }
+                b"stco" => words(&[&[0, chunks], &vec![audio; chunks][..]].concat()),
                 b"stsz" => {
                     let mut sizes = words(&[0, 0, samples]);
                     sizes.extend(body[12..].iter().cycle().take(4 * samples));
@@ -190,8 +222,8 @@ fn m4a(times: usize, samples: usize) -> Vec<u8> {
     }
     let file = fixture("steps.m4a");
     let mdat = file.windows(4).position(|w| w == b"mdat").unwrap() - 4;
-    let head = rebuilt(&file[..mdat], samples, 0).len();
-    let mut out = rebuilt(&file[..mdat], samples, head + 8);
+    let head = rebuilt(&file[..mdat], samples, tables, 0).len();
+    let mut out = rebuilt(&file[..mdat], samples, tables, head + 8);
     out.extend(mp4_box(b"mdat", &file[mdat + 8..].repeat(times)));
     out
 }
@@ -265,11 +297,42 @@ fn wav_picture() -> (File, Duration) {
 fn levels_stay_in_their_bound_whatever_the_track() {
     let whole = |bytes: Vec<u8>| (File::new(vec![bytes]), STEPS);
     // The first of AAC pays for the tables that its decoder then keeps.
+    let tables = |samples, tables| (File::new(vec![m4a(12, samples, tables)]), STEPS * 12);
     let cases = [
         (
             "MP4, 25 min of tables",
-            (File::new(vec![m4a(12, 64_600)]), STEPS * 12),
+            tables(64_600, Tables::Sizes),
             BOUND,
+        ),
+        (
+            "MP4, 90 min of tables",
+            tables(232_558, Tables::Sizes),
+            LONG_BOUND,
+        ),
+        (
+            "MP4, largest sizes",
+            tables(523_000, Tables::Sizes),
+            TABLES_BOUND,
+        ),
+        (
+            "MP4, largest offsets",
+            tables(261_000, Tables::Offsets),
+            TABLES_BOUND,
+        ),
+        (
+            "MP4, largest wide offsets",
+            tables(174_000, Tables::WideOffsets),
+            TABLES_BOUND,
+        ),
+        (
+            "MP4, largest chunk runs",
+            tables(104_000, Tables::Chunks),
+            TABLES_BOUND,
+        ),
+        (
+            "MP4, largest times",
+            tables(174_000, Tables::Times),
+            TABLES_BOUND,
         ),
         ("FLAC picture", whole(flac_picture()), BOUND),
         ("MP3 picture", whole(id3_picture("steps.mp3")), BOUND),
@@ -282,7 +345,7 @@ fn levels_stay_in_their_bound_whatever_the_track() {
         ),
         #[cfg(feature = "opus")]
         ("Opus picture", whole(ogg_picture("steps.opus")), BOUND),
-        ("MP4 picture", whole(m4a(1, SAMPLES)), BOUND),
+        ("MP4 picture", whole(m4a(1, SAMPLES, Tables::Sizes)), BOUND),
         ("FLAC 24/192", flac_192(50), BOUND),
         ("WAV 24/192 picture", wav_picture(), BOUND),
     ];

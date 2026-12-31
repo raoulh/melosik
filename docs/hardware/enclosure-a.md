@@ -609,13 +609,14 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
 ### Inserts of the top
 
 Six inserts are set from below, under the top: four for snooze, two for standby. The floor of the body is in the way
-of an iron. Heights in the bare body, given by `hw_cad`, over a tool of Ø6:
+of an iron. Bare body: the heights are given by `hw_cad`, over a tool of Ø6; the last line is the edge of the
+body, Y 125, less the Y of the holes:
 
 | | Snooze | Standby |
 |---|---|---|
 | From the floor to the mouth of the insert hole | 127.6 to 129.3 mm | 123.7 and 126.0 mm |
 | From the floor to the screw heads, circuit in place | 114.0 mm at least | 119.1 mm at least |
-| From the rear opening to the hole | 55.5 and 90.5 mm | 21 and 35 mm |
+| From the rear opening to the hole | 55.5 and 90.5 mm | 21 and 35.1 mm |
 
 **An iron does not stand upright there**: the shortest whose size was found is 155 mm long with its tip ([Pinecil
 V2](https://pine64.org/documentation/Pinecil/Further_information/Specifications/), read 2026-12-31), without its

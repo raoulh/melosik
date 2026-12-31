@@ -748,7 +748,14 @@ impl Queue {
             (of, page.total)
         };
         if self.restamp(stamp) && known {
-            // A command still unanswered was sent after it was read.
+            // One new playlist, one command: one LMS took, else the oldest unanswered, the only one
+            // it can be working on. A page does not say the order: a shuffle is not taken for it.
+            if self.settling.is_empty()
+                && let Some(sent) = self.elsewhere.first_mut()
+                && !matches!(sent.want, Want::Shuffle(_) | Want::ShuffledLoad)
+            {
+                sent.changed = true;
+            }
             self.settling.clear();
             self.ahead = true;
             self.waits += 1;

@@ -191,10 +191,33 @@ fn a_clean_stop_does_not_wait_for_a_writer_that_is_gone() {
 
 #[test]
 fn a_clean_stop_does_not_wait_for_a_hung_alarm_file() {
-    let (last_save, _held) = mpsc::channel(1);
+    let (began, writing) = sync_mpsc::channel();
+    let save: Saver = Arc::new(move |_, _| {
+        began.send(()).unwrap();
+        Box::pin(std::future::pending())
+    });
+    let (wanted, rx) = watch::channel(None);
+    let (last_save, last_try) = mpsc::channel(1);
+    let (over, test_over) = tokio::sync::oneshot::channel::<()>();
+    // The alarm runs on another thread than the stop, as in the app.
+    let alarm = std::thread::spawn(move || {
+        crate::io_runtime(1).unwrap().block_on(async {
+            tokio::select! {
+                () = writer(rx, last_try, PathBuf::from("alarms"), save) => {}
+                _ = test_over => {}
+            }
+        });
+    });
+    wanted.send_replace(state(1));
+    writing.recv().unwrap();
     let stop = LastSave::from(last_save);
+    let start = std::time::Instant::now();
     let ((), log) = crate::tests::logged(|| before_exit(&stop));
+    let took = start.elapsed();
+    assert!((EXIT_WAIT..EXIT_WAIT * 2).contains(&took), "{took:?}");
     assert_eq!(count(&log, "may be lost"), 1, "{log}");
+    drop(over);
+    alarm.join().unwrap();
 }
 
 #[test]

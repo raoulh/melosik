@@ -3169,8 +3169,10 @@ mod load_verdict {
             &stalled_by(0, 4 * P + 500, 2_000_000),
         );
         assert_plain(&failure);
-        // Taken before the click by both, though Melosik hears its own after the reference's
-        // click.
+    }
+
+    #[test]
+    fn a_stall_both_take_before_the_click_is_load_though_melosik_hears_its_own_after_it() {
         let failure = start_failure(
             &stalled_by(BEFORE_NS, 3 * P - 1500, 50_000_000),
             &stalled_by(0, 3 * P - 1500, 2_000_000),

@@ -358,19 +358,19 @@ ALSA latency and crystal drift, which are measured on the board.
 `melosik_and_the_reference_play_together_in_one_sync_group` (in `lms_bench`) puts Melosik in
 the reference player's group on the click track and measures the corrected offset:
 
-- at the start, within 6 ms of 0; a click heard after the reference's schedule restarted since
-  the play command gets 13 ms (below), here and in the long run, whose minutes then keep 13 ms.
-  At the start, a restart of Melosik keeps 6 ms for every click. With no click before the
-  reference's restart and no restart of Melosik: `[bench-load]`. A click beyond its bound is
-  `[bench-load]` only when the host explains all of it: the reference restarted its schedule
-  since the play command, before that click; each restart of Melosik since then is within a
-  click period (0.5 s) of one of the reference; and the offset, less the restarts of each side
-  heard before its click, is within 6 ms. The failure is marked only if every click beyond its
-  bound meets them. Every other case is a plain failure. When Melosik
-  restarted too and no click was heard before the reference's restart, the failure is marked
-  only if every click measured meets those three conditions. The sizes of the restarts of the
-  two sides are not compared: a defect of Melosik alone can be marked when both restart close
-  together, which costs at most two reruns, never a direct pass;
+- at the start, within 6 ms of 0; a click heard after the reference's schedule restarted since the
+  play command gets 13 ms (below), here and in the long run, whose minutes then keep 13 ms. At the
+  start, a restart of Melosik keeps 6 ms for every click. With no click before the reference's
+  restart and no restart of Melosik: `[bench-load]`. A click beyond its bound is `[bench-load]` only
+  when the host explains all of it: the reference restarted its schedule since the play command,
+  before that click; each restart of Melosik since then is within a click period (0.5 s) of one of
+  the reference; and the offset, less the restarts of each side heard before its click, is within 6
+  ms, with a content score above 0.9. The failure is marked only if every click beyond its bound
+  meets them. Every other case is a plain failure. When Melosik restarted too and no click was heard
+  before the reference's restart, the failure is marked only if every click measured meets those
+  three conditions. The sizes of the restarts of the two sides are not compared: a defect of Melosik
+  alone can be marked when both restart close together, which costs at most two reruns, never a
+  direct pass;
 - `DELAY_CHECK_NS` (3 s) after a play delay of 50 ms is set on Melosik, and 2 s after LMS's
   last move: within 13 ms of -50 ms, Melosik ahead by the delay; set back to 0, within 13 ms
   of 0;

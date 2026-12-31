@@ -2,7 +2,8 @@
 # text `make legal-info` does not give. Read by src/system/scripts/legal.py.
 #
 # A text is `root:path`: the roots are the source trees given by post-build.sh, `data` is this
-# folder. An exception holds for one version: an update of the package is checked again.
+# folder. `without_text = true` declares that no text exists, and `reason` says why. An exception
+# holds for one version: an update of the package is checked again.
 
 [[part]]
 name = "linux"
@@ -47,6 +48,7 @@ licence = "none stated by its vendor"
 where = "rootfs.img"
 source = "{sdk_url}, commit {sdk_commit}, sysdrv/drv_ko/wifi/aic8800dc/aic8800dc_fw"
 files = ["lib/firmware/aic8800dc/*"]
+without_text = true
 reason = "Program of the AIC8800DC Wi-Fi chip, copied as its vendor publishes it. Neither its folder nor the driver states a licence for it, and it has no source."
 
 [[part]]

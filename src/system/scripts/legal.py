@@ -17,7 +17,9 @@ from pathlib import Path
 
 RULE = "=" * 78
 UNSAID = ("", "unknown", "not saved")
-PART_KEYS = {"name", "version", "licence", "where", "source", "texts", "notices", "files", "reason"}
+NO_TEXT = "no text"
+PART_KEYS = {"name", "version", "licence", "where", "source", "texts", "notices", "files", "reason",
+             "without_text"}
 EXCEPTION_KEYS = {"name", "version", "licence", "reason", "source", "text"}
 
 
@@ -92,7 +94,11 @@ def read_manifest(path):
     needed = {"PACKAGE", "VERSION", "LICENSE", "LICENSE FILES", "SOURCE ARCHIVE", "SOURCE SITE"}
     if not rows or not needed <= set(rows[0]):
         raise Error(f"{path.name}: not a legal-info manifest")
-    return {row["PACKAGE"]: row for row in rows}
+    packages = {}
+    for row in rows:
+        if packages.setdefault(row["PACKAGE"], row) is not row:
+            raise Error(f"{path.name}: {row['PACKAGE']} is there twice")
+    return packages
 
 
 def package_component(row, licences, exception, roots):
@@ -135,7 +141,12 @@ def part_component(part, values, roots, notices):
         for name in part.get("notices", []):
             if not (notices / name).is_file() or not (notices / name).stat().st_size:
                 raise Error(f"no {name}")
-        if not texts and not part.get("notices") and not part.get("reason"):
+        if part.get("without_text"):
+            if texts or part.get("notices"):
+                raise Error("has a text, remove its without_text")
+            if not part.get("reason"):
+                raise Error("without_text needs a reason")
+        elif not texts and not part.get("notices"):
             raise Error("no licence text")
         if fields["licence"].lower() in UNSAID:
             raise Error("no licence")
@@ -197,7 +208,7 @@ def render(version, components, owners):
             if f"[{number}]" not in refs:
                 refs.append(f"[{number}]")
                 shared[number - 1][1].append(who)
-        fields = [who, c["licence"], c["where"], c["source"], " ".join(refs + c["notices"])]
+        fields = [who, c["licence"], c["where"], c["source"], " ".join(refs + c["notices"]) or NO_TEXT]
         if any("|" in f or "\n" in f for f in fields):
             raise Error(f"{who}: a field holds a separator")
         rows.append(" | ".join(fields))
@@ -205,7 +216,7 @@ def render(version, components, owners):
             rows.append(f"  note: {c['note']}")
     out = [f"Licences of the Melosik board image {version}.",
            "Each line: component and version, licence, image file that holds it, source, texts",
-           "below or notices file of the same folder.", "",
+           f"below or notices file of the same folder, or '{NO_TEXT}' and the reason in its note.", "",
            "COMPONENTS", *rows, "END", "",
            "Programs, libraries, kernel modules and firmware of rootfs.img, with their component.", "",
            "FILES", *(f"/{f} | {', '.join(owners[f])}" for f in sorted(owners)), "END", ""]

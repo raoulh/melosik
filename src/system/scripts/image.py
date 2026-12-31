@@ -665,6 +665,12 @@ def check_notices(tree, p):
 
 
 LICENCES = "/usr/share/doc/melosik/LICENCES.txt.gz"
+# Most of these have no file of their own in the tree: a lost row would show nowhere else.
+LICENSED_ALWAYS = ("aic8800-driver", "aic8800-firmware", "buildroot", "linux", "melosik", "melosik-bridge",
+                   "rockchip-rkbin", "rust-std", "u-boot")
+# Packages of data only: the FILES section has no line for them.
+LICENSED_DATA = (("/etc/ssl/certs/ca-certificates.crt", "ca-certificates"),
+                 ("/usr/share/X11/xkb", "xkeyboard-config"), ("/usr/share/zoneinfo", "tzdata"))
 NUMBERED_TEXT = re.compile(r"\n={78}\n\[(\d+)\] Text of: [^\n]+\n={78}\n(.*?)(?=\n={78}\n\[\d+\] Text of: |\Z)",
                            re.S)
 
@@ -696,7 +702,9 @@ def check_legal(tree, p):
         p.error(f"licences: {LICENCES}: {e}")
         return
     version = os.path.join(tree, "etc/melosik/version")
-    if os.path.isfile(version) and f" {read_text(version).strip()}." not in text.split("\n", 1)[0]:
+    if not os.path.isfile(version):
+        p.error("licences: no /etc/melosik/version to compare the list with")
+    elif f" {read_text(version).strip()}." not in text.split("\n", 1)[0]:
         p.error(f"licences: {LICENCES} is not the one of this image")
     texts = {number for number, body in NUMBERED_TEXT.findall(text) if body.strip()}
     known = set()
@@ -710,20 +718,34 @@ def check_legal(tree, p):
         who, licence, _, source, refs = (f.strip() for f in fields)
         known.add(who.split()[0] if who else "")
         noted = components[at + 1:at + 2] and components[at + 1].startswith("  note: ")
-        if licence.lower() in ("", "unknown"):
+        if licence.lower() in ("", "unknown", "not saved"):
             p.error(f"licences: {who}: no licence")
         if not source:
             p.error(f"licences: {who}: no source")
-        if not refs and not noted:
+        if refs == "no text":
+            if not noted:
+                p.error(f"licences: {who}: no text, and no note that says why")
+            continue
+        if not refs:
             p.error(f"licences: {who}: no licence text")
         for ref in refs.split():
             if ref.startswith("["):
                 if ref.strip("[]") not in texts:
                     p.error(f"licences: {who}: text {ref} is missing or empty")
-            elif not os.path.isfile(target_path(tree, f"{os.path.dirname(LICENCES)}/{ref}.gz")):
+                continue
+            try:
+                with gzip.open(target_path(tree, f"{os.path.dirname(LICENCES)}/{ref}.gz")) as f:
+                    if not f.read().strip():
+                        p.error(f"licences: {who}: {ref}.gz is empty")
+            except FileNotFoundError:
                 p.error(f"licences: {who}: {ref}.gz is not in the image")
+            except (OSError, EOFError, zlib.error) as e:
+                p.error(f"licences: {who}: {ref}.gz: {e}")
     if not known:
         p.error(f"licences: {LICENCES} lists nothing")
+    data = [name for path, name in LICENSED_DATA if os.path.lexists(target_path(tree, path))]
+    for name in sorted({*LICENSED_ALWAYS, *data} - known):
+        p.error(f"licences: {name} is not in the list")
     owners = {}
     for row in files:
         path, _, names = row.partition(" | ")

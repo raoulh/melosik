@@ -2,7 +2,7 @@
 """legal.py on testdata/legal: the list is complete, and whatever lacks a licence, a text or an
 owner stops the build with its name.
 
-testdata/legal is cut from the `make legal-info` output of an image: seven packages of its manifest,
+testdata/legal is cut from the `make legal-info` output of an image: eight packages of its manifest,
 the first 20 lines of their long texts, and a few lines of packages-file-list.txt. The kernel,
 U-Boot, Buildroot and the notices are made up here.
 """
@@ -119,6 +119,7 @@ GOOD_LINES = [
     "u-boot 2017.09 | ",
     "melosik-bridge 0.1.0+0123456789ab | ",
     "rust-std 1.100.1 | ",
+    "sysdrv/drv_ko/wifi/aic8800dc/aic8800dc_fw | no text\n  note: Program of the AIC8800DC Wi-Fi chip",
     "/bin/busybox | busybox\n",
     "/lib/libgcc_s.so.1 | gcc-final\n",
     f"/lib/modules/{KERNEL}/extra/aic8800_fdrv.ko | aic8800-driver\n",
@@ -140,6 +141,8 @@ BROKEN = {
     "package from a folder": (lambda a: manifest(a, '"https://www.zlib.net"', '"/work/zlib"'),
                               "libzlib 1.4: no public source"),
     "empty manifest": (lambda a: put(a["legal-info"] / "manifest.csv", ""), "not a legal-info manifest"),
+    "package there twice": (lambda a: manifest(a, '"libzlib","1.4"', '"evtest","1.4"'),
+                            "manifest.csv: evtest is there twice"),
     "no legal-info": (lambda a: shutil.rmtree(a["legal-info"]), "no manifest.csv"),
     "program of no package": (lambda a: put(a["tree"] / "usr/bin/stray", ELF),
                               "/usr/bin/stray: belongs to no component"),
@@ -154,6 +157,14 @@ BROKEN = {
                               "linux: no licence text kernel:COPYING"),
     "part without its notices": (lambda a: put(a["notices"] / "NOTICES-bridge-tool.txt", ""),
                                  "melosik-bridge: no NOTICES-bridge-tool.txt"),
+    "part whose lack of text is not declared": (lambda a: sub(a["parts"], "without_text = true\n", ""),
+                                                "aic8800-firmware: no licence text"),
+    "part without a text nor a reason": (
+        lambda a: sub(a["parts"], 'without_text = true\nreason = "Program', 'without_text = true\n# "Program'),
+        "aic8800-firmware: without_text needs a reason"),
+    "part declared without its text": (
+        lambda a: sub(a["parts"], 'notices = ["NOTICES-std.txt"]', 'notices = ["NOTICES-std.txt"]\nwithout_text = true'),
+        "rust-std: has a text, remove its without_text"),
     "exception no longer needed": (exception, "libzlib 1.4: states a licence and has a text"),
     "exception of an absent package": (lambda a: exception(a, version="1.3"),
                                        "libzlib 1.3: has an exception but is not in the image"),

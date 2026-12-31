@@ -495,12 +495,31 @@ def main():
         broken("licences-package-unknown", "libzlib 1.4: no licence", licences(r"\| Zlib \|", "| unknown |"))
         broken("licences-package-without-reference", "libzlib 1.4: no licence text",
                licences(r"^(libzlib [^\n]* \|) \[\d+\]$", r"\1 "))
+        broken("licences-package-not-saved", "libzlib 1.4: no licence", licences(r"\| Zlib \|", "| not saved |"))
+        broken("licences-note-instead-of-a-text", "aic8800-driver 824b817f889c: no licence text",
+               licences(r"^(aic8800-driver [^\n]* \|) \[\d+\]$", r"\1 "))
+        broken("licences-no-text-without-a-note", "libzlib 1.4: no text, and no note",
+               licences(r"^(libzlib [^\n]* \|) \[\d+\]$", r"\1 no text"))
+        for part in image.LICENSED_ALWAYS:
+            broken(f"licences-without-{part}", f"licences: {part} is not in the list",
+                   licences(rf"^{part} [^\n]*\n(  note: [^\n]*\n)?", ""))
+        broken("licences-without-ca-certificates", "licences: ca-certificates is not in the list",
+               licences(r"^ca-certificates [^\n]*\n", ""))
+        broken("licences-without-tzdata", "licences: tzdata is not in the list",
+               lambda t: os.makedirs(os.path.join(t, "usr/share/zoneinfo")))
+        broken("licences-without-version", "licences: no /etc/melosik/version",
+               lambda t: os.remove(os.path.join(t, "etc/melosik/version")))
         broken("licences-text-missing", "libzlib 1.4: text [",
                licences(r"\n={78}\n\[\d+\] Text of: libzlib 1\.4\n={78}\n.*?(?=\n={78}\n)", ""))
         broken("licences-text-empty", "libzlib 1.4: text [",
                licences(r"(Text of: libzlib 1\.4\n={78}\n).*?(?=\n={78}\n)", r"\1"))
         broken("licences-std-missing", "rust-std 1.100.1: NOTICES-std.txt.gz is not in the image",
                lambda t: os.remove(os.path.join(t, "usr/share/doc/melosik/NOTICES-std.txt.gz")))
+        std = "usr/share/doc/melosik/NOTICES-std.txt.gz"
+        broken("licences-std-empty", "rust-std 1.100.1: NOTICES-std.txt.gz is empty",
+               lambda t: write(os.path.join(t, std), gzip.compress(b"\n"), "wb"))
+        broken("licences-std-unreadable", "rust-std 1.100.1: NOTICES-std.txt.gz: ",
+               lambda t: write(os.path.join(t, std), b"plain text", "wb"))
         broken("licences-module-not-listed", f"licences: {module} is not in the list",
                licences(rf"^{re.escape(module)} [^\n]*\n", ""))
         broken("licences-module-without-owner", f"licences: {module} belongs to no listed component",

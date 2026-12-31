@@ -1089,9 +1089,9 @@ impl Scheduler {
             self.owed.done = None;
             self.dirty = true;
         }
-        let in_file = !self.rung_too_soon();
+        let was_too_soon = self.rung_too_soon();
         self.last_far_ahead = far_ahead;
-        self.dirty |= in_file == self.rung_too_soon();
+        self.dirty |= self.rung_too_soon() != was_too_soon;
         let Some(last) = self.last_fired.filter(|_| !far_ahead) else {
             return;
         };

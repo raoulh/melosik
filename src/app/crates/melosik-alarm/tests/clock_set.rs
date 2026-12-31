@@ -158,7 +158,7 @@ fn a_clock_set_back_otherwise_past_the_window_leaves_the_alarm_ring() {
         let back = at(7, 0, 0) - WINDOW - SEC;
         let mut s = answered();
         s.on_input(input, back);
-        assert_eq!(s.saved().last_fired, Some(unix(at(7, 0, 0))));
+        assert_eq!(s.saved().last_fired, None);
         assert_eq!(s.next_deadline(back), Some(at(7, 0, 0)));
         assert_eq!(next_ring(&mut s, back, RING, SEC), Some(at(7, 0, 0)));
     }

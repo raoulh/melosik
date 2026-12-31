@@ -272,7 +272,8 @@ fn false_headers_among_the_first_units_do_not_hide_the_band() {
     let mut dirty = vec![0xff, 0xf1, 0x7c, 0, 0, 0, 0, 0, 0];
     dirty.extend(V1);
     assert_eq!(opened(StreamFormat::Aac, &dirty), Ok(AT_44_100));
-    let (first, rest) = V1.split_at(units(V1)[0].len());
+    // The probe wants two good units in a row: earlier, it would skip the false header itself.
+    let (first, rest) = V1.split_at(units(V1)[..2].concat().len());
     let between = [first, &dirty[..9], rest].concat();
     assert_eq!(opened(StreamFormat::Aac, &between), Ok(AT_44_100));
 }

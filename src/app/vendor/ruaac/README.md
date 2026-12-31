@@ -27,8 +27,7 @@ for raw access units: the payload of an MP4 sample or an ADTS frame. No C, no FF
   (in this workspace, `audio_samples_io`).
 - Untrusted input never panics. Every length, band limit, codebook number, escape, pulse position
   and filter order is checked once while parsing; the dequantiser, TNS filter and IMDCT then run
-  without checks. `unsafe` is limited to a few proven sites ([`docs/unsafe.md`](docs/unsafe.md)),
-  all exercised under Miri. Fuzz targets cover config parsing and access-unit decoding.
+  without checks. This copy has no `unsafe` and no encoder: see [our changes](../README.md#ruaac).
 - Needs Rust 1.85 or newer.
 
 ## Use

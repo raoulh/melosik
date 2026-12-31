@@ -85,6 +85,7 @@ not a read outside the memory.
   published one is for 93 channels, 744 KiB at each opening.
 - `lib.rs`, `error.rs`, `Cargo.toml`: no encoder, no `libm` feature, no development dependency, and
   `unsafe_code = "forbid"`.
+- `README.md`: one line says that this copy has no `unsafe` and no encoder.
 - The unit tests that needed the fixtures of the crate's repository are gone. The others stay but do
   not run here; the adapter's tests in `melosik-player` do.
 

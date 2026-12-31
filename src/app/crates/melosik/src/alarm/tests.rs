@@ -2279,7 +2279,12 @@ async fn saves_during_a_slow_write_keep_only_the_latest() {
             Ok(())
         })
     });
-    let task = tokio::spawn(writer(rx, mpsc::channel(1).1, PathBuf::from("unused"), save));
+    let task = tokio::spawn(writer(
+        rx,
+        mpsc::channel(1).1,
+        PathBuf::from("unused"),
+        save,
+    ));
     let state = |n| {
         Some(Saved {
             last_fired: Some(n),

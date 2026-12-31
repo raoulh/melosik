@@ -54,7 +54,12 @@ fn a_failed_save_is_tried_again_until_it_succeeds() {
     let log = log_of(async {
         let (save, tries) = failing(3, Duration::ZERO);
         let (wanted, rx) = watch::channel(None);
-        let task = tokio::spawn(writer(rx, mpsc::channel(1).1, PathBuf::from("alarms"), save));
+        let task = tokio::spawn(writer(
+            rx,
+            mpsc::channel(1).1,
+            PathBuf::from("alarms"),
+            save,
+        ));
         wanted.send_replace(state(1));
         tokio::time::sleep(Duration::from_secs(3600)).await;
         let one = Some(1);
@@ -78,7 +83,12 @@ fn a_failed_save_is_tried_again_until_it_succeeds() {
 async fn a_new_state_during_the_failed_saves_wins() {
     let (save, tries) = failing(2, Duration::ZERO);
     let (wanted, rx) = watch::channel(None);
-    let task = tokio::spawn(writer(rx, mpsc::channel(1).1, PathBuf::from("alarms"), save));
+    let task = tokio::spawn(writer(
+        rx,
+        mpsc::channel(1).1,
+        PathBuf::from("alarms"),
+        save,
+    ));
     wanted.send_replace(state(1));
     for n in 2..=4 {
         tokio::time::sleep(TICK).await;
@@ -99,7 +109,12 @@ fn the_wait_between_two_saves_never_goes_over_a_minute() {
     let log = log_of(async {
         let (save, tries) = failing(usize::MAX, SAVE_TIMEOUT + TICK);
         let (wanted, rx) = watch::channel(None);
-        let task = tokio::spawn(writer(rx, mpsc::channel(1).1, PathBuf::from("alarms"), save));
+        let task = tokio::spawn(writer(
+            rx,
+            mpsc::channel(1).1,
+            PathBuf::from("alarms"),
+            save,
+        ));
         wanted.send_replace(state(1));
         tokio::time::sleep(Duration::from_secs(3600)).await;
         let waits: Vec<u64> = {

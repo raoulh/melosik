@@ -537,28 +537,37 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
     that breaks the screen rolls back. No display is needed only when the config declares none.
 - **A version confirmed before only has to reach running.** The two criteria of the healthy
   level judge a new release; a screen or a sound card that fails later is a fault of the board,
-  and going back to another version does not repair it. The window, the hold and the counters
-  are the same. A display that failed or an audio output that never opened gives a `WARN` naming
-  them and does not prevent the confirmation.
+  and going back to another version does not repair it. The window is the same, the hold is short
+  (below). A display that failed or an audio output that never opened gives a `WARN` naming them
+  and does not prevent the confirmation.
   - The version is the one the Settings page shows, read from `system.version_file`. Once
     `healthy_command` has succeeded at the healthy level, the app writes it in
     `confirmed.toml` ([Persistent data](#persistent-data)), only if it is not there yet; the
     last four are kept. A confirmation at the running level writes nothing.
   - The version is all the record compares: two images built from one uncommitted tree carry
     the same one ([system.md](system.md#versions-and-anti-rollback)).
-  - Every doubt asks for the healthy level: no version file, a version that cannot be read, a
-    record that is absent, damaged, too long or of a newer format. A record that cannot be
-    written gives a `WARN`; the confirmation stands.
+  - Every doubt asks for the healthy level and the long hold: no version file, a version that
+    cannot be read, a record that is absent, damaged, too long or of a newer format. A record
+    that cannot be written gives a `WARN`; the confirmation stands.
   - What remains: a new version installed while the sound card is missing or the configured
     screen does not open is not confirmed. The board falls back after three tries and does not
     install it again ([system.md](system.md#confirmation-and-fallback)).
 - Stability: the criteria of the level asked for must be met within 30 s of the process start
-  (an `Instant` taken first thing in `main`), then hold until `max(60 s, 2 x system.watchdog_s)`
-  after that start: the UI and alarm counters keep advancing, and at the healthy level the audio
-  output stays open. A criterion that drops gives a `WARN` naming it and no confirmation. A
-  counter is stalled when it has not moved for `max(5 s, system.watchdog_s)`: what the watchdog
-  would kill for, so the hold never refuses a slot the watchdog accepts. The audio criterion is
-  the sticky `audio_open` milestone: a later loss of the device is not seen.
+  (an `Instant` taken first thing in `main`), then hold. A criterion that drops gives a `WARN`
+  naming it and no confirmation.
+  - **A new version** holds until `max(60 s, 2 x system.watchdog_s)` after that start: the UI and
+    alarm counters keep advancing, and the audio output stays open. A counter is stalled when it
+    has not moved for `max(5 s, system.watchdog_s)`: what the watchdog would kill for, so the hold
+    never refuses a slot the watchdog accepts. The audio criterion is the sticky `audio_open`
+    milestone: a later loss of the device is not seen.
+  - **A version confirmed before** holds for 5 s after `running`, so that short power cuts do not
+    use its boot tries ([system.md](system.md#power-cuts-during-the-start)). That is too short to
+    call a counter stalled, so each of the two must have moved since `running`; the UI counter is
+    not asked for without a working display. They beat every second, so both have moved by then
+    on a healthy start. After a longer gap on the single core, the confirmation waits for the
+    missing beat, and is refused only once the stall limit above has passed since `running`. A
+    `running` reached at the end of the 30 s keeps its whole hold, however long the record takes to
+    be read.
 - It then runs `system.healthy_command` (on the board: `rauc status mark-good`): no shell,
   stdin closed, stdout and stderr piped and logged on failure, at most 30 s per attempt, up to
   3 attempts 10 s apart (rauc or D-Bus may not be ready at boot), then a `WARN`. Without this

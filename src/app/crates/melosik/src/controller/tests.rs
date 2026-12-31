@@ -2061,7 +2061,11 @@ async fn the_alarm_is_given_what_lms_took_with_the_switch_and_nothing_when_refus
         assert_eq!(left_off(&answers[0].1), no_switch, "{action:?}");
         let heard: Vec<_> =
             std::iter::from_fn(|| news.inputs.try_recv().ok().map(|n| n.input)).collect();
-        assert_eq!(heard, Vec::from_iter(told.clone()), "{action:?}");
+        // Told of the change before LMS is asked, whatever LMS answers.
+        let changing = (!matches!(action, LmsAction::AlarmAdd(_)))
+            .then(|| AlarmInput::Changing("a".to_owned()));
+        let expected: Vec<_> = changing.into_iter().chain(told.clone()).collect();
+        assert_eq!(heard, expected, "{action:?}");
         let on = matches!(&told, Some(AlarmInput::Accepted(a)) if a.turned_on);
         let switched = lms.commands("playerpref").len();
         assert_eq!(switched, usize::from(on || no_switch), "{action:?}");
@@ -2091,7 +2095,10 @@ async fn the_alarm_has_what_lms_took_before_the_screen_is_answered() {
             cache: screen.cache,
             post: move |u| {
                 if matches!(u, UiUpdate::Answer(_)) {
-                    let told = inputs.borrow_mut().try_recv().ok().map(|n| n.input);
+                    let mut inputs = inputs.borrow_mut();
+                    let changing = inputs.try_recv().ok().map(|n| n.input);
+                    assert_eq!(changing, Some(AlarmInput::Changing("a".into())));
+                    let told = inputs.try_recv().ok().map(|n| n.input);
                     at_answer.borrow_mut().push(told);
                 }
             },
@@ -2128,6 +2135,51 @@ async fn the_alarm_has_what_lms_took_before_the_screen_is_answered() {
             "{action:?}: {heard:?}"
         );
     }
+}
+
+/// The alarm turns off by itself, over another connection, what rang without the server.
+#[tokio::test(start_paused = true)]
+async fn an_alarm_is_changed_once_the_order_of_the_alarm_itself_is_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let lms = Lms::open();
+    let rpc = Client::new(lms.clone(), MAC);
+    let (mut screen, _posted, (_turns, commands)) = commanded(dir.path(), Shown::default());
+    let alarm = screen.alarm.clone();
+    let order = alarm.changing(Vec::new()).await;
+    let (state_tx, state) = watch::channel(LmsState::default());
+    LocalSet::new()
+        .run_until(async {
+            let task = tokio::task::spawn_local(async move {
+                session(rpc, state, &mut screen).await;
+            });
+            state_tx.send_replace(connected(None));
+            settle().await;
+            let delete = LmsAction::AlarmDelete { id: "a".into() };
+            commands.send(ask(1, delete)).await.unwrap();
+            settle().await;
+            assert_eq!(lms.commands("alarm").len(), 0);
+            drop(order);
+            settle().await;
+            assert_eq!(lms.commands("alarm").len(), 1);
+            drop(state_tx);
+            task.await.unwrap();
+        })
+        .await;
+}
+
+#[test]
+fn a_replacement_changes_the_alarm_and_the_copy_left_of_it() {
+    let replace = |copy: Option<&str>| LmsAction::AlarmReplace {
+        id: "a".into(),
+        copy: copy.map(Into::into),
+        spec: AlarmSpec::default(),
+        default: Some(35),
+        keep: false,
+    };
+    assert_eq!(changed_alarms(&replace(None)), ["a"]);
+    assert_eq!(changed_alarms(&replace(Some("b"))), ["b", "a"]);
+    let add = LmsAction::AlarmAdd(AlarmSpec::default());
+    assert_eq!(changed_alarms(&add), [""; 0]);
 }
 
 #[test]

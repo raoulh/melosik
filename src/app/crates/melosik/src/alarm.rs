@@ -16,7 +16,7 @@ use std::time::{Duration, SystemTime};
 use jiff::tz::TimeZone;
 use melosik_alarm::{
     Accepted, AlarmAction, AlarmConfig, AlarmInput, Answer, FILE_VERSION, KnobOf, KnownServer,
-    LocalAlarm, Saved, Scheduler, Standing, Untold, Upcoming, station_for,
+    LocalAlarm, Saved, Scheduler, Standing, TurnOff, Untold, Upcoming, station_for,
 };
 use melosik_config::{Config, Resample, store};
 use melosik_core::{
@@ -39,6 +39,9 @@ use crate::power::PowerPress;
 use crate::server::{NAME_WAIT, http_port};
 use crate::turns::Turns;
 use crate::{Blocking, READ_TIMEOUT};
+use edits::{EditTurn, Edits};
+
+mod edits;
 
 /// Under `paths.data_dir`.
 pub const FILE: &str = "alarms.toml";
@@ -80,7 +83,7 @@ pub type Saver = Arc<dyn Fn(PathBuf, Saved) -> Pending<io::Result<()>> + Send + 
 /// Tells the server what an alarm does here.
 pub type Teller = Arc<dyn Fn(Ipv4Addr, Told) -> Pending<Result<(), String>> + Send + Sync>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Told {
     /// The alarm the server rings is snoozed.
     Snoozed,
@@ -93,6 +96,8 @@ pub enum Told {
     Pause,
     /// The volume of the player.
     Volume(u8),
+    /// This one-shot alarm rang here without the server: it is turned off there.
+    TurnedOff(String),
 }
 
 impl From<Answer> for Told {
@@ -188,6 +193,7 @@ pub struct TellAlarm {
     /// Changes the server took from this device. Held while `inputs` is given a change or a
     /// read: a read begun before a change is then given before it, or not at all.
     changes: Arc<Mutex<u64>>,
+    edits: Arc<Edits>,
     kept: watch::Receiver<Vec<String>>,
     copy: watch::Receiver<CopyOwner>,
     knob: watch::Receiver<KnobOf>,
@@ -209,6 +215,7 @@ pub fn server_news() -> (TellAlarm, ServerNews) {
         from: None,
         choices: Arc::default(),
         changes: Arc::default(),
+        edits: Arc::default(),
         kept,
         copy,
         knob,
@@ -288,6 +295,16 @@ impl TellAlarm {
     /// before it is due.
     pub fn accepted(&self, accepted: Accepted) {
         self.changed(AlarmInput::Accepted(accepted));
+    }
+
+    /// Before the server is asked by the screen to change these alarms, or to delete them. The
+    /// turn is to be held for the time of the request.
+    pub(crate) async fn changing(&self, ids: Vec<String>) -> EditTurn<'_> {
+        for id in ids {
+            self.edits.begin();
+            self.tell(AlarmInput::Changing(id));
+        }
+        self.edits.turn().await
     }
 
     /// The screen asked the server for something that may play.
@@ -443,7 +460,7 @@ fn spawn_within(
         },
         move |ip| fetch_sound_names(ip, names_port(), mac),
         list.clone(),
-        link.news.tell,
+        link.news.tell.clone(),
     ));
     let mut zone = link.zone;
     let tz = zone.borrow_and_update().clone();
@@ -490,6 +507,7 @@ fn spawn_within(
         turns: turns.clone(),
         owner: owner_tx,
         tell: Arc::new(move |ip, told| Box::pin(tell_server(ip, port(), mac, told))),
+        news: link.news.tell,
         start_timeout,
         sound_timeout: start_timeout,
         snoozed,
@@ -1052,6 +1070,10 @@ async fn tell(client: &Client<HyperTransport>, told: Told, end: Duration) -> Res
             .perform(&LmsAction::SetVolume(volume))
             .await
             .map(|_| ()),
+        Told::TurnedOff(id) => client
+            .perform(&LmsAction::AlarmTurnOff { id })
+            .await
+            .map(|_| ()),
     };
     told.map_err(|e| e.to_string())
 }
@@ -1174,6 +1196,8 @@ pub struct Setup {
     pub copy: watch::Sender<CopyOwner>,
     pub owner: watch::Sender<AlarmsOwner>,
     pub tell: Teller,
+    /// Where the alarm says that it changed one on the server itself.
+    pub news: TellAlarm,
     /// See [`START_TIMEOUT`]: for the alarm file, then for the sound.
     pub start_timeout: Duration,
     pub sound_timeout: Duration,
@@ -1211,6 +1235,9 @@ pub struct Alarm {
     turns: Arc<Turns>,
     owner: watch::Sender<AlarmsOwner>,
     tell: Teller,
+    news: TellAlarm,
+    /// Changes asked on the screen that the alarm was told of.
+    edits: u64,
     /// Apart from `telling`: a volume neither replaces an answer nor waits for one.
     telling_volume: Option<JoinHandle<()>>,
     /// The last order to the server, which holds those it waits for. A slow one must not reach
@@ -1291,6 +1318,8 @@ impl Alarm {
             telling_volume: None,
             owner: setup.owner,
             tell: setup.tell,
+            news: setup.news,
+            edits: 0,
             telling: None,
             order: 0,
             untold_tx,
@@ -1372,6 +1401,7 @@ impl Alarm {
                 points = turns.next() => self.feed(AlarmInput::Turn(points), clock()).await,
                 Some(input) = inputs.recv() => self.feed(input, clock()).await,
                 Some(News { from, input }) = news.recv() => {
+                    self.edits += u64::from(matches!(input, AlarmInput::Changing(_)));
                     if from.is_none() || from == self.last_server {
                         self.feed(input, clock()).await;
                     } else if let AlarmInput::ServerAlarm(alarm) = input {
@@ -1498,7 +1528,7 @@ impl Alarm {
     fn tell_server(&mut self, told: Told, untold: Option<Untold>) {
         let before = match told {
             Told::Snoozed | Told::SnoozeStopped => self.telling.take(),
-            Told::Stopped | Told::Pause | Told::Volume(_) => None,
+            Told::Stopped | Told::Pause | Told::Volume(_) | Told::TurnedOff(_) => None,
         };
         self.drop_telling();
         let Some(ip) = self.server else {
@@ -1519,7 +1549,7 @@ impl Alarm {
                 untold = untold.map(|u| u.over(missed));
             }
             let told = untold.map_or(told, |u| u.answer.into());
-            match tokio::time::timeout(TELL_TIMEOUT, teller(ip, told)).await {
+            match tokio::time::timeout(TELL_TIMEOUT, teller(ip, told.clone())).await {
                 Ok(Ok(())) => return None,
                 Ok(Err(e)) => tracing::warn!("alarm: server not told {told:?}: {e}"),
                 Err(_) => {
@@ -1552,6 +1582,39 @@ impl Alarm {
                 Err(_) => tracing::warn!("alarm: volume {volume} not set within {TELL_TIMEOUT:?}"),
             }
         }));
+    }
+
+    /// Neither replaces an answer nor waits for one, and always says what became of it: the
+    /// scheduler sends no other meanwhile.
+    fn turn_off(&self, id: String) {
+        let (server, seen) = (self.server, self.edits);
+        let (teller, news) = (self.tell.clone(), self.news.clone());
+        tokio::spawn(async move {
+            let outcome = match (server, news.edits.turn_after(seen).await) {
+                (Some(ip), Some(_turn)) => {
+                    let told = teller(ip, Told::TurnedOff(id.clone()));
+                    match tokio::time::timeout(TELL_TIMEOUT, told).await {
+                        Ok(Ok(())) => TurnOff::Done,
+                        Ok(Err(e)) => {
+                            tracing::info!(id, "alarm: not turned off on the server: {e}");
+                            TurnOff::Failed
+                        }
+                        Err(_) => {
+                            tracing::info!(id, "alarm: not turned off within {TELL_TIMEOUT:?}");
+                            TurnOff::Failed
+                        }
+                    }
+                }
+                _ => TurnOff::Skipped,
+            };
+            // As a change: a list read before it still has the alarm on.
+            news.changed(AlarmInput::TurnedOff { id, outcome });
+            // A server that just started may refuse for a while: the next try is left to the
+            // periodic list.
+            if outcome != TurnOff::Failed {
+                news.resync();
+            }
+        });
     }
 
     fn drop_volume(&mut self) {
@@ -1653,6 +1716,7 @@ impl Alarm {
                 tracing::info!(volume, "alarm: volume set on the server");
                 self.tell_volume(volume);
             }
+            AlarmAction::TurnOff(id) => self.turn_off(id),
             AlarmAction::StopLocal => self.send(PlayerCommand::StopLocal),
             // The engine too: without the server, or before it answers, what is buffered would
             // play again once the ring is answered.

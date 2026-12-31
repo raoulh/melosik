@@ -130,16 +130,23 @@ impl Rig {
     }
 
     /// Steps until the stream has `free` bytes of room, taking `most` bytes at a time from it.
-    /// Every step has to write.
+    /// Every step has to write, whether it waits after that or not. Gives the number of steps.
     #[track_caller]
-    fn feed(&mut self, p: &StreamProducer, free: usize, most: usize) {
-        for _ in 0..10_000 {
+    fn feed(&mut self, p: &StreamProducer, free: usize, most: usize) -> usize {
+        for n in 0..10_000 {
             let before = p.slots();
             if before >= free {
-                return;
+                return n;
             }
+            let written = self.out.with(|o| o.samples.len());
             let step = self.engine.step();
-            assert!(matches!(step, Step::Wrote(_)), "{step:?} at {before}");
+            let waits = step == Step::Idle(Duration::from_millis(1));
+            assert!(
+                waits || matches!(step, Step::Wrote(_)),
+                "{step:?} at {before}"
+            );
+            let wrote = self.out.with(|o| o.samples.len()) > written;
+            assert!(wrote, "silent at {before}");
             let taken = p.slots() - before;
             assert!(taken <= most, "{taken} bytes taken at {before}");
         }
@@ -440,15 +447,18 @@ fn a_buffered_burst_of_corrupt_packets_is_skipped_two_per_step() {
     // Without the first frame, which tells the length of the track.
     let lead = MP3[from..to].repeat(43);
     let burst = corrupt[last..to].repeat(RUN);
-    let bytes = [&lead[..], &burst, &MP3[to..]].concat();
+    let bytes = [&lead[..], &burst, &MP3[from..to].repeat(2), &MP3[to..]].concat();
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
     let p = r
         .stream(start(StreamFormat::Mp3, true), &bytes, true)
         .unwrap();
     let first = p.slots() + lead.len();
     let mut ev = r.until(&PlayerEvent::TrackStarted);
-    r.feed(&p, first + 2 * READ, usize::MAX);
-    r.feed(&p, first + burst.len() - 2 * size, 2 * size + READ);
+    r.feed(&p, first - READ, usize::MAX);
+    let mut steps = r.feed(&p, first + 2 * READ, usize::MAX);
+    steps += r.feed(&p, first + burst.len() - 2 * size, 2 * size + READ);
+    steps += r.feed(&p, first + burst.len() + READ, usize::MAX);
+    assert!(steps >= RUN / 2, "{steps} steps");
     drop(p);
     ev.extend(r.until(&PlayerEvent::PlaybackEnded));
     assert!(

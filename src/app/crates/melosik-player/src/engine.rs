@@ -359,6 +359,9 @@ pub struct Engine<O: AudioOutput> {
     skip_frames: u64,
     /// The last step dropped frames instead of writing them.
     skipped: bool,
+    /// Packets the last step decoded for no sound. At `EMPTY_PACKETS`, it stopped before the
+    /// stream ran dry.
+    empty: usize,
     scratch: Vec<i32>,
     /// Output of the rate conversion, swapped with `scratch`: both keep their allocation.
     converted: Vec<i32>,
@@ -446,6 +449,7 @@ impl<O: AudioOutput> Engine<O> {
             delay_warned: false,
             skip_frames: 0,
             skipped: false,
+            empty: 0,
             scratch: Vec::new(),
             converted: Vec::new(),
             tail: None,
@@ -722,8 +726,10 @@ impl<O: AudioOutput> Engine<O> {
         let closes_in = self.close_when_idle();
         if wrote > 0 {
             // Only a write blocks: not a skip, nor the frames a group is late by without a device.
+            // Packets without sound can take the time of the frames written: the output has room
+            // for the next ones at once.
             let late = self.fmt.is_none() && self.left_until(self.heard_until).is_none();
-            return if std::mem::take(&mut self.skipped) || late {
+            return if std::mem::take(&mut self.skipped) || late || self.empty > 0 {
                 Step::Idle(BUSY)
             } else {
                 Step::Wrote(wrote)
@@ -908,6 +914,7 @@ impl<O: AudioOutput> Engine<O> {
     }
 
     fn decode_some(&mut self) -> Act {
+        self.empty = 0;
         let cap = self.cap_samples();
         let Some(t) = self.track.as_mut() else {
             return Act::Idle;
@@ -1023,14 +1030,13 @@ impl<O: AudioOutput> Engine<O> {
         };
         // Bounded so that one step never decodes much more than it writes.
         let mut budget = 4 * self.cfg.chunk_frames * ch;
-        let mut empty = 0;
         let mut act = Act::Idle;
         // Samples mixed into a crossfade take no room in the queue.
         let queued =
             |q: &VecDeque<i32>, m: &Option<Mix>| q.len() - m.as_ref().map_or(0, Mix::pending);
         let room = t.stage.as_ref().map_or(PACKET, |s| s.bound(PACKET));
         while budget > 0
-            && empty < EMPTY_PACKETS
+            && self.empty < EMPTY_PACKETS
             && queued(&self.queue, &self.mix) + self.scratch.len().max(room) <= cap
         {
             let bound = match dec.packet_bound() {
@@ -1060,7 +1066,7 @@ impl<O: AudioOutput> Engine<O> {
                     if decoded > 0 {
                         act = Act::Busy;
                     } else {
-                        empty += 1;
+                        self.empty += 1;
                         act = act.max(Act::Waiting);
                     }
                 }
@@ -1359,7 +1365,9 @@ impl<O: AudioOutput> Engine<O> {
         if playable == 0 {
             self.heard_until = None;
             if self.track.is_some() {
-                if self.played && !self.starved && !self.switching() {
+                // Past the bound of packets, the stream is there and the next step goes on.
+                let dry = self.empty < EMPTY_PACKETS;
+                if self.played && !self.starved && !self.switching() && dry {
                     self.starved = true;
                     self.status.starvations.fetch_add(1, Relaxed);
                     tracing::warn!(
@@ -1424,7 +1432,8 @@ impl<O: AudioOutput> Engine<O> {
             .front()
             .map_or(playable, |b| b.at.min(playable));
         n -= n % ch;
-        // By all the queue holds: the output runs dry while it waits between two steps.
+        // All at once: a wait follows each skip, and the output would run dry over a skip made of
+        // many small ones.
         if self.skip_frames > 0 {
             let left = usize::try_from(self.skip_frames).unwrap_or(usize::MAX);
             let n = n.min(left.saturating_mul(ch));

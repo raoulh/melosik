@@ -616,7 +616,9 @@ fn a_buffered_burst_of_damaged_units_does_not_stop_the_music() {
         .unwrap();
     let end = p.slots() + lead.len() + burst.len();
     let mut ev = r.until(&PlayerEvent::TrackStarted);
-    r.feed(&p, end, 3 * NOISE + READ);
+    r.feed(&p, end - burst.len() - READ, usize::MAX);
+    let steps = r.feed(&p, end + READ, 3 * NOISE + READ);
+    assert!(steps >= RUN, "{steps} steps for two runs");
     drop(p);
     ev.extend(r.until(&PlayerEvent::PlaybackEnded));
     assert!(
@@ -638,13 +640,41 @@ fn a_buffered_burst_of_damaged_units_does_not_stop_the_alarm_sound() {
         .stream(start(StreamFormat::Aac, true), &bytes, true)
         .unwrap();
     let end = p.slots() + V1.len() + burst.len();
-    r.feed(&p, end, 3 * NOISE + READ);
+    let steps = r.feed(&p, end, 3 * NOISE + READ);
+    assert!(steps >= RUN, "{steps} steps for two runs");
     let alarm = r.out.samples();
     assert!(alarm.iter().all(|&v| v == LEVEL / 2));
     r.cmd(PlayerCommand::StopLocal);
     drop(p);
     r.until(&PlayerEvent::PlaybackEnded);
     assert_eq!(r.out.samples()[alarm.len()..], decoded(&bytes).1);
+}
+
+#[test]
+fn the_thread_waits_between_the_steps_that_play_over_damaged_units() {
+    let good = units(V1);
+    let burst: Vec<u8> = (0..60)
+        .flat_map(|i| [good[i % good.len()], &noise(), &noise()].concat())
+        .collect();
+    let bytes = [&burst, V1].concat();
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let p = r
+        .stream(start(StreamFormat::Aac, true), &bytes, true)
+        .unwrap();
+    let end = p.slots() + burst.len();
+    let mut steps = 0;
+    while p.slots() < end {
+        let written = r.out.samples().len();
+        let step = r.engine.step();
+        assert_eq!(step, Step::Idle(Duration::from_millis(1)), "step {steps}");
+        assert!(r.out.samples().len() > written, "step {steps}");
+        steps += 1;
+    }
+    assert!((59..=61).contains(&steps), "{steps} steps");
+    drop(p);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.status.starvations.load(Relaxed), 0);
+    assert_eq!(r.out.samples(), decoded(&bytes).1);
 }
 
 #[test]
@@ -659,15 +689,18 @@ fn a_track_damaged_to_its_end_stops_with_an_error() {
     for _ in 0..2000 {
         let before = p.slots();
         let known = errors.len();
+        let written = r.out.samples().len();
         let step = r.engine.step();
         errors.extend(
             r.events
                 .try_iter()
                 .filter(|e| matches!(e, PlayerEvent::DecodeError(_))),
         );
-        // Only the step that ends the track asks for the next one as soon.
+        // Of the steps that write nothing, only the one that ends the track asks for the next
+        // one as soon.
         let at_once = step == Step::Idle(Duration::from_millis(1));
-        assert!(!at_once || errors.len() > known, "at {before}");
+        let wrote = r.out.samples().len() > written;
+        assert!(!at_once || wrote || errors.len() > known, "at {before}");
     }
     let want = "limit reached: damaged he-aac units in a row";
     assert_eq!(errors, [PlayerEvent::DecodeError(want.into())]);

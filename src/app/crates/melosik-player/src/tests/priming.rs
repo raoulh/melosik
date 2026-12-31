@@ -1,7 +1,7 @@
 //! What an AAC encoder adds around the music, left out from what an MP4 says of it. The
 //! fixture holds whole periods of its sines: played twice, it is one sine cut in two files.
 
-use super::boundaries::started_at;
+use super::boundaries::{pcm_at, started_at};
 use super::codecs::{AAC_M4A, ALAC};
 use super::gapless::{started, with_gain};
 use super::mp4::M4a;
@@ -314,4 +314,70 @@ fn a_track_follows_the_end_of_a_sought_one_without_a_gap() {
         // The first packet lacks the half of the one before.
         assert_is_the_sine(what, &out[2 * AAC_FRAME..], from + AAC_FRAME);
     }
+}
+
+/// The music of the fixture behind what the encoder of another service puts before its own: two
+/// packets that are heard by nobody, and a part of the third.
+fn long_priming() -> M4a<'static> {
+    M4a {
+        edit: Some(2112),
+        ..M4a::of(AAC_M4A)
+    }
+}
+
+#[test]
+fn packets_left_out_after_a_format_change_do_not_starve_the_output() {
+    let bytes = long_priming().whole();
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.stream(start(pcm_at(48_000, 2), true), &long(1), false);
+    let mut ev = r.until(&PlayerEvent::DecodeComplete);
+    r.stream(start(StreamFormat::Aac, true), &bytes, false);
+    ev.extend(r.until(&PlayerEvent::PlaybackEnded));
+    let asked: Vec<_> = r.out.with(|o| o.asked.iter().map(|f| f.rate).collect());
+    assert_eq!(asked, [48_000, 44_100]);
+    assert!(!ev.contains(&PlayerEvent::StreamStarved), "{ev:?}");
+    assert_eq!(r.status.starvations.load(Relaxed), 0);
+    let music = play_whole(StreamFormat::Aac, &bytes).0;
+    assert_eq!(music.len(), 2 * (DECODED - 2112));
+    assert_eq!(r.out.samples(), [pcm::s16le(RAW), music].concat());
+}
+
+#[test]
+fn a_stream_dry_among_the_packets_left_out_starves_the_output_once() {
+    let mut file = long_priming();
+    file.edit = Some(4 * AAC_FRAME);
+    // The engine decodes a packet of an MP4 with 64 KiB of the stream behind it. The bytes
+    // before the audio put the end of a block it reads after the third packet or the fourth.
+    file.samples = file.samples.repeat(20);
+    file.before = 1000;
+    let bytes = file.whole();
+    let head = file.head(0).len();
+    let two = file.samples[..2].concat().len();
+    let cut = head + file.before + file.samples[..201].concat().len();
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.stream(start(pcm_at(48_000, 2), true), &long(1), false);
+    r.until(&PlayerEvent::DecodeComplete);
+    let mut p = r
+        .stream(start(StreamFormat::Aac, true), &bytes[..cut], true)
+        .unwrap();
+    let from = p.slots();
+    let mut ev = r.until(&PlayerEvent::StreamStarved);
+    let taken = p.slots() - from;
+    assert!(
+        taken > head + file.before + two + READ,
+        "one step in {taken} bytes"
+    );
+    for _ in 0..50 {
+        r.engine.step();
+    }
+    ev.extend(r.events.try_iter());
+    let starved = ev.iter().filter(|e| **e == PlayerEvent::StreamStarved);
+    assert_eq!(starved.count(), 1, "{ev:?}");
+    assert_eq!(r.status.starvations.load(Relaxed), 1);
+    assert_eq!(r.out.samples(), pcm::s16le(RAW));
+    p.write_all(&bytes[cut..]).unwrap();
+    drop(p);
+    r.until(&PlayerEvent::PlaybackEnded);
+    let music = play_whole(StreamFormat::Aac, &bytes).0;
+    assert_eq!(r.out.samples(), [pcm::s16le(RAW), music].concat());
 }

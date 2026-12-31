@@ -609,12 +609,12 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
 ### Inserts of the top
 
 Six inserts are set from below, under the top: four for snooze, two for standby. The floor of the body is in the way
-of an iron. Heights in the bare body, on the exported mesh of the printed one, over a tool of Ø6:
+of an iron. Heights in the bare body, given by `hw_cad`, over a tool of Ø6:
 
 | | Snooze | Standby |
 |---|---|---|
-| From the floor to the mouth of the insert hole | 127.5 to 129.3 mm | 123.6 and 126.0 mm |
-| From the floor to the screw heads, circuit in place | 113.9 mm at least | 119.0 mm at least |
+| From the floor to the mouth of the insert hole | 127.6 to 129.3 mm | 123.7 and 126.0 mm |
+| From the floor to the screw heads, circuit in place | 114.0 mm at least | 119.1 mm at least |
 | From the rear opening to the hole | 55.5 and 90.5 mm | 21 and 35 mm |
 
 **An iron does not stand upright there**: the shortest whose size was found is 155 mm long with its tip ([Pinecil
@@ -914,7 +914,7 @@ clamp.
     [notch](#notch-of-the-printed-rear-cap) first.
 
 The screen and the face come out only once the top controls are out. The tool room was checked with an
-**assumed** 80 mm driver; the compartment leaves 113.9 mm at least ([key](#inserts-of-the-top)).
+**assumed** 80 mm driver; the compartment leaves 114.0 mm at least ([key](#inserts-of-the-top)).
 
 ## Printing and dry fit
 

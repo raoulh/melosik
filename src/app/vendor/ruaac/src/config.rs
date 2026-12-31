@@ -638,7 +638,11 @@ impl AudioSpecificConfig {
     ) -> Result<Self, ConfigError> {
         // Parametric stereo needs a mono core; the layout may still be unknown.
         let mut decoder = AacDecoder::new(&with(false))?;
-        let mut out = vec![0.0; MAX_CHANNELS * 2 * FRAME_LENGTH];
+        let channels = match self.channels() {
+            0 => MAX_CHANNELS,
+            n => n.max(2),
+        };
+        let mut out = vec![0.0; channels * 2 * FRAME_LENGTH];
         for unit in access_units {
             if decoder.decode(unit, &mut out).is_err() {
                 continue;

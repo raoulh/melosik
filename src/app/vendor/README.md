@@ -81,6 +81,8 @@ not a read outside the memory.
   `unsafe`, and the board never ran them.
 - `decode/sbr/bands.rs`: six patches at most instead of five. FFmpeg accepts a sixth, and real
   streams have it; the published crate drops their treble.
+- `config.rs`: the search for SBR takes a buffer for the channels of the stream, 16 KiB in stereo. The
+  published one is for 93 channels, 744 KiB at each opening.
 - `lib.rs`, `error.rs`, `Cargo.toml`: no encoder, no `libm` feature, no development dependency, and
   `unsafe_code = "forbid"`.
 - The unit tests that needed the fixtures of the crate's repository are gone. The others stay but do

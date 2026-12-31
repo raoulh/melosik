@@ -255,6 +255,47 @@ fn server_lost_while_ringing_starts_the_local_sound() {
 }
 
 #[test]
+fn without_the_server_the_local_sound_goes_on_over_a_stream_that_comes_and_goes() {
+    let due = at(2026, 6, 1, 7, 0);
+    let second = Duration::from_secs(1);
+    let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
+    s.on_input(Server { connected: false }, due - MIN);
+    let mut out = s.on_input(Tick, due);
+    let mut t = due;
+    for playing in [true, false, true, false, true] {
+        t += second;
+        out.extend(s.on_input(Player { playing }, t));
+        out.extend(run(&mut s, t, t + 2 * second, second));
+        t += 2 * second;
+        assert_eq!(s.knob(), KnobOf::Ring, "the local sound is the one heard");
+    }
+    let sounds = |out: &[AlarmAction]| {
+        let sound = |a: &&AlarmAction| matches!(a, PlayLocal { .. } | StopLocal);
+        out.iter().filter(sound).cloned().collect::<Vec<_>>()
+    };
+    assert_eq!(sounds(&out), [PlayLocal { volume: 70 }]);
+
+    let out = s.on_input(Server { connected: true }, t + second);
+    assert_eq!(sounds(&out), [StopLocal]);
+    assert_eq!(s.knob(), KnobOf::ServerRing);
+}
+
+#[test]
+fn a_stream_still_heard_without_the_server_is_not_covered_until_it_runs_dry() {
+    let due = at(2026, 6, 1, 7, 0);
+    let second = Duration::from_secs(1);
+    let mut s = booted(vec![alarm("a", 7, 0)], due - MIN);
+    s.on_input(Player { playing: true }, due - MIN);
+    s.on_input(Server { connected: false }, due - second);
+    let out = run(&mut s, due - second, due + MIN, second);
+    assert_eq!(rings(&out), 1);
+    assert!(!plays(&out), "{out:?}");
+    assert_eq!(s.knob(), KnobOf::ServerRing);
+    let out = s.on_input(Player { playing: false }, due + MIN);
+    assert_eq!(out, [PlayLocal { volume: 70 }]);
+}
+
+#[test]
 fn disabled_alarm_never_rings() {
     let mut a = alarm("a", 7, 0);
     a.enabled = false;

@@ -46,6 +46,9 @@ const COMMON_FORMATS: [OutputFormat; 2] = [
 const MAX_BOUNDARIES: usize = 8;
 /// Room kept in the queue for one more decoded packet.
 const PACKET: usize = 8192;
+/// Packets a step may decode for no sound. They leave the budget of samples whole, and a damaged
+/// HE-AAC one costs a decoder: a buffered run of them would hold the thread until it is killed.
+const EMPTY_PACKETS: usize = 2;
 pub(crate) const UNITY: i64 = 0x1_0000;
 /// Bound of the 16.16 product of two gains, as in squeezelite: the result stays below 2^31.
 pub(crate) const GAIN_MAX: i64 = 0x7fff_ffff_ffff;
@@ -901,8 +904,15 @@ impl<O: AudioOutput> Engine<O> {
             if t.ring.available() < t.wait_for && !t.ring.ended() {
                 return Act::Waiting;
             }
+            let from = self.clock.monotonic();
             match Decoder::open(t.start.format, &t.src) {
                 Ok(Some(d)) => {
+                    let ms = self
+                        .clock
+                        .monotonic()
+                        .saturating_duration_since(from)
+                        .as_millis();
+                    tracing::debug!(ms, "decoder opened");
                     let f = d.format();
                     let to = target_rate(&self.cfg, f.rate);
                     let ch = usize::from(f.channels);
@@ -1001,12 +1011,16 @@ impl<O: AudioOutput> Engine<O> {
         };
         // Bounded so that one step never decodes much more than it writes.
         let mut budget = 4 * self.cfg.chunk_frames * ch;
+        let mut empty = 0;
         let mut act = Act::Idle;
         // Samples mixed into a crossfade take no room in the queue.
         let queued =
             |q: &VecDeque<i32>, m: &Option<Mix>| q.len() - m.as_ref().map_or(0, Mix::pending);
         let room = t.stage.as_ref().map_or(PACKET, |s| s.bound(PACKET));
-        while budget > 0 && queued(&self.queue, &self.mix) + self.scratch.len().max(room) <= cap {
+        while budget > 0
+            && empty < EMPTY_PACKETS
+            && queued(&self.queue, &self.mix) + self.scratch.len().max(room) <= cap
+        {
             let bound = match dec.packet_bound() {
                 Ok(b) => b.min(t.ring.capacity() / 2),
                 Err(e) => {
@@ -1031,7 +1045,12 @@ impl<O: AudioOutput> Engine<O> {
                     budget = budget.saturating_sub(decoded);
                     rise(&mut self.scratch, ch, &mut t.faded, t.fade_in);
                     feed(&mut self.queue, &mut self.mix, &mut self.scratch);
-                    act = Act::Busy;
+                    if decoded > 0 {
+                        act = Act::Busy;
+                    } else {
+                        empty += 1;
+                        act = act.max(Act::Waiting);
+                    }
                 }
                 Ok(Progress::Wait) => return act.max(Act::Waiting),
                 Ok(Progress::End) => {

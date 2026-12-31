@@ -27,6 +27,8 @@ pub(crate) const CHANNELS: usize = 2;
 /// decoder that took a damaged unit can stay far above for good.
 const PEAK: f32 = 2.0;
 const DAMAGED: &str = "damaged he-aac unit";
+/// Units refused in a row that end the track, about nine seconds of it: each costs a decoder.
+const REFUSED_MAX: usize = 200;
 /// Object type of a header that tells the parametric stereo.
 const AOT_PS: u8 = 29;
 
@@ -67,7 +69,7 @@ pub(crate) fn he(config: &AudioSpecificConfig) -> Option<AudioSpecificConfig> {
     if !matches!(config.sbr(), SbrSignal::Present { .. }) {
         return None;
     }
-    if config.channels() == CHANNELS || config.object_type() == AOT_PS {
+    if config.channels() == CHANNELS {
         return Some(config.clone());
     }
     // The parametric stereo of a mono core may come later than its first units, and the
@@ -86,9 +88,18 @@ pub(crate) fn describe(params: &mut AudioCodecParameters, config: &AudioSpecific
         .with_extra_data(config.to_bytes().into_boxed_slice());
 }
 
+fn open(config: &AudioSpecificConfig) -> Result<AacDecoder> {
+    AacDecoder::new(config).map_err(|_| Error::Unsupported("he-aac header"))
+}
+
 pub(crate) struct HeAac {
     config: AudioSpecificConfig,
     dec: AacDecoder,
+    /// The decoder is replaced before the next unit, not at once: a track that ends or a
+    /// reader that waits then costs none.
+    wrong: bool,
+    /// Units refused in a row.
+    refused: usize,
     params: AudioCodecParameters,
     /// One channel after the other, as the decoder writes them.
     planar: Vec<f32>,
@@ -97,13 +108,14 @@ pub(crate) struct HeAac {
 
 impl HeAac {
     fn new(config: AudioSpecificConfig) -> Result<Self> {
-        let refused = |_| Error::Unsupported("he-aac header");
         let mut params = AudioCodecParameters::new();
         params.for_codec(CODEC_ID_AAC);
         describe(&mut params, &config);
         let spec = AudioSpec::new(config.output_sample_rate(), CHANNEL_LAYOUT_STEREO);
         Ok(Self {
-            dec: AacDecoder::new(&config).map_err(refused)?,
+            dec: open(&config)?,
+            wrong: false,
+            refused: 0,
             params,
             planar: vec![0.0; CHANNELS * config.frame_length()],
             buf: AudioBuffer::new(spec, config.frame_length()),
@@ -113,12 +125,10 @@ impl HeAac {
 }
 
 impl AudioDecoder for HeAac {
-    // The decoder's own reset keeps the levels a damaged unit left wrong.
     fn reset(&mut self) {
         self.buf.clear();
-        if let Ok(dec) = AacDecoder::new(&self.config) {
-            self.dec = dec;
-        }
+        self.wrong = true;
+        self.refused = 0;
     }
 
     fn codec_info(&self) -> &CodecInfo {
@@ -131,6 +141,11 @@ impl AudioDecoder for HeAac {
 
     fn decode_ref(&mut self, packet: &PacketRef<'_>) -> Result<GenericAudioBufferRef<'_>> {
         self.buf.clear();
+        if self.wrong {
+            // The decoder's own reset keeps the levels a damaged unit left wrong.
+            self.dec = open(&self.config)?;
+            self.wrong = false;
+        }
         let frames = self.config.frame_length();
         let whole = self
             .dec
@@ -138,9 +153,14 @@ impl AudioDecoder for HeAac {
             .is_ok_and(|info| info.samples == frames && info.channels == CHANNELS);
         // The comparison is false for what is not a number.
         if !whole || !self.planar.iter().all(|s| s.abs() <= PEAK) {
-            self.reset();
+            self.wrong = true;
+            self.refused += 1;
+            if self.refused >= REFUSED_MAX {
+                return Err(Error::LimitError("damaged he-aac units in a row"));
+            }
             return Err(Error::DecodeError(DAMAGED));
         }
+        self.refused = 0;
         self.buf.render_uninit(Some(frames));
         let planes = self.buf.iter_planes_mut();
         for (plane, decoded) in planes.zip(self.planar.chunks_exact(frames)) {

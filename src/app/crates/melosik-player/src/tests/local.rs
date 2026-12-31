@@ -16,7 +16,7 @@ const HALF: Gain = Gain {
     right: 0x8000,
 };
 const MUTE: Gain = Gain { left: 0, right: 0 };
-const LEVEL: i32 = 0x4000 << 16;
+pub(super) const LEVEL: i32 = 0x4000 << 16;
 
 fn sound(rate: u32, channels: u16, samples: Vec<i32>, gain: Gain, ramp: Duration) -> LocalSound {
     LocalSound {
@@ -28,7 +28,7 @@ fn sound(rate: u32, channels: u16, samples: Vec<i32>, gain: Gain, ramp: Duration
     }
 }
 
-fn dc(frames: usize) -> LocalSound {
+pub(super) fn dc(frames: usize) -> LocalSound {
     sound(22_050, 1, vec![LEVEL; frames], HALF, Duration::ZERO)
 }
 

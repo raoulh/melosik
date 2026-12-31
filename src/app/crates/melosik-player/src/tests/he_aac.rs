@@ -6,6 +6,7 @@ use std::f64::consts::PI;
 
 use melosik_hal::OutputFormat;
 use ruaac::AudioSpecificConfig;
+use symphonia::core::audio::layouts::CHANNEL_LAYOUT_5P1;
 use symphonia::core::codecs::audio::well_known::CODEC_ID_AAC;
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
 use symphonia::core::codecs::registry::RegisterableAudioDecoder;
@@ -13,9 +14,10 @@ use symphonia::core::errors::Error;
 use symphonia::core::packet::PacketRef;
 use symphonia::core::units::{Duration as Ticks, Timestamp};
 
-use super::boundaries::started_at;
+use super::boundaries::{about, logged, started_at};
 use super::codecs::{AAC_ADTS, assert_sine, opened};
 use super::gapless::{started, with_gain};
+use super::local::{LEVEL, dc};
 use super::mp4::M4a;
 use super::priming::{played, queued};
 use super::resampling::at_rates;
@@ -342,6 +344,14 @@ fn aac_without_the_band_is_left_to_symphonia() {
 }
 
 #[test]
+fn a_track_of_six_channels_is_left_to_symphonia() {
+    let mut params = told(V1);
+    assert!(aac::header(&params).is_some());
+    params.with_channels(CHANNEL_LAYOUT_5P1);
+    assert!(aac::header(&params).is_none());
+}
+
+#[test]
 fn the_decoder_tells_what_it_gives() {
     let opts = AudioDecoderOptions::default();
     let mut dec = CODECS.make_audio_decoder(&told(V1), &opts).unwrap();
@@ -548,4 +558,129 @@ fn a_damaged_radio_goes_on() {
         &out[out.len() - end..],
         &whole[whole.len() - end..],
     );
+}
+
+/// Bytes of a unit `noise` gives, as large as a unit can be at this rate.
+const NOISE: usize = 1536;
+/// One less than the run that ends a track.
+const RUN: usize = 199;
+
+/// A unit that starts with a low-frequency channel, which stereo does not have, under the header
+/// of a unit of `V1`.
+fn noise() -> Vec<u8> {
+    let mut unit = vec![0x60; NOISE];
+    unit[..7].copy_from_slice(&V1[..7]);
+    unit[3] = unit[3] & !3 | (NOISE >> 11) as u8;
+    unit[4] = (NOISE >> 3) as u8;
+    unit[5] = unit[5] & 0x1f | (NOISE << 5) as u8;
+    unit
+}
+
+/// Two runs of damaged units with one good unit after each.
+fn runs() -> Vec<u8> {
+    [&noise().repeat(RUN), units(V1)[0]].concat().repeat(2)
+}
+
+#[test]
+fn only_a_long_run_of_damaged_units_ends_the_track() {
+    let opts = AudioDecoderOptions::default();
+    let mut dec = CODECS.make_audio_decoder(&told(V1), &opts).unwrap();
+    let (good, bad) = (&units(V1)[0][7..], &noise()[7..]);
+    let run = |dec: &mut dyn AudioDecoder| {
+        for i in 0..RUN {
+            let refused = decode(dec, bad);
+            assert!(
+                matches!(refused, Err(Error::DecodeError(_))),
+                "unit {i}: {refused:?}"
+            );
+        }
+    };
+    run(dec.as_mut());
+    assert!(decode(dec.as_mut(), good).is_ok());
+    run(dec.as_mut());
+    dec.reset();
+    run(dec.as_mut());
+    let last = decode(dec.as_mut(), bad);
+    assert!(matches!(last, Err(Error::LimitError(_))), "{last:?}");
+}
+
+#[test]
+fn a_buffered_burst_of_damaged_units_does_not_stop_the_music() {
+    // Enough music before the burst to play during it.
+    let lead = V1.repeat(29);
+    let burst = runs();
+    let bytes = [&lead, &burst, &V1.repeat(3)[..]].concat();
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let p = r
+        .stream(start(StreamFormat::Aac, true), &bytes, true)
+        .unwrap();
+    let end = p.slots() + lead.len() + burst.len();
+    let mut ev = r.until(&PlayerEvent::TrackStarted);
+    r.feed(&p, end, 3 * NOISE + READ);
+    drop(p);
+    ev.extend(r.until(&PlayerEvent::PlaybackEnded));
+    assert!(
+        !ev.iter().any(|e| matches!(e, PlayerEvent::DecodeError(_))),
+        "{ev:?}"
+    );
+    assert_eq!(r.status.underruns.load(Relaxed), 0);
+    assert_eq!(r.status.starvations.load(Relaxed), 0);
+    assert_eq!(r.out.samples(), decoded(&bytes).1);
+}
+
+#[test]
+fn a_buffered_burst_of_damaged_units_does_not_stop_the_alarm_sound() {
+    let burst = runs();
+    let bytes = [V1, &burst, V1].concat();
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.cmd(PlayerCommand::PlayLocal(dc(1000)));
+    let p = r
+        .stream(start(StreamFormat::Aac, true), &bytes, true)
+        .unwrap();
+    let end = p.slots() + V1.len() + burst.len();
+    r.feed(&p, end, 3 * NOISE + READ);
+    let alarm = r.out.samples();
+    assert!(alarm.iter().all(|&v| v == LEVEL / 2));
+    r.cmd(PlayerCommand::StopLocal);
+    drop(p);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.out.samples()[alarm.len()..], decoded(&bytes).1);
+}
+
+#[test]
+fn a_track_damaged_to_its_end_stops_with_an_error() {
+    let bytes = [V1, &noise().repeat(1000)].concat();
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let p = r
+        .stream(start(StreamFormat::Aac, true), &bytes, true)
+        .unwrap();
+    let from = p.slots() + V1.len();
+    let mut errors = Vec::new();
+    for _ in 0..2000 {
+        let before = p.slots();
+        let known = errors.len();
+        let step = r.engine.step();
+        errors.extend(
+            r.events
+                .try_iter()
+                .filter(|e| matches!(e, PlayerEvent::DecodeError(_))),
+        );
+        // Only the step that ends the track asks for the next one at once.
+        let at_once = step == Step::Idle(Duration::ZERO);
+        assert!(!at_once || errors.len() > known, "at {before}");
+    }
+    let want = "limit reached: damaged he-aac units in a row";
+    assert_eq!(errors, [PlayerEvent::DecodeError(want.into())]);
+    let taken = p.slots() - from;
+    let units = (RUN + 1) * NOISE;
+    assert!((units..=units + READ).contains(&taken), "{taken} bytes");
+    assert_eq!(r.out.samples(), decoded(V1).1);
+}
+
+#[test]
+fn the_time_a_decoder_takes_to_open_is_logged() {
+    let (_, lines) = logged(|| play_whole(StreamFormat::Aac, V1));
+    let opened = about(&lines, "decoder opened");
+    let ms = opened.iter().map(|l| l.field("ms").unwrap().parse::<u64>());
+    assert_eq!(ms.filter(Result::is_ok).count(), 1);
 }

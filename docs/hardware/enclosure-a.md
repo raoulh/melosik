@@ -470,7 +470,7 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
 
 | Use | Number | Screw | Into |
 |---|---|---|---|
-| Speaker | 6 | M3 × 10 button head ISO 7380-1, **steel**, 0.5 mm washer | insert |
+| Speaker | 6 | M3 × 10 button head ISO 7380-1, **steel**, [no washer](#screws-of-the-speaker) | insert |
 | Radiator on the chamber back | 4 | M3 × 10 ISO 4762, no washer | insert |
 | Chamber back | 6 | M3 × 8 countersunk ISO 10642 | insert |
 | Drawer plate | 4 | M3 × 8 countersunk ISO 10642 | insert |
@@ -537,15 +537,64 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
     turn. If it does not go down to the board, do this hole the other way: nut glued under tray 2, M2.5 × 10 from
     above, whose head (2.25 mm from the axis) passes. The two rear holes have at least 3.37 mm.
 
-- The speaker screws are in steel because the magnets of the ring stick to their heads. A2 or A4
-  stainless does not work.
-- An insert hole takes 2.5 to 6.5 mm of screw. The gasket sets that length on the speaker: 5.0 mm with
-  the 1.5 mm assumed for a tightened gasket, 6.5 mm without gasket, 3.5 mm if it stays at 3 mm. On the
-  radiator, 5.5 mm at 1.5; its holes are 7.5 mm deep.
+- The speaker screws are in steel and go in without a washer: [Screws of the speaker](#screws-of-the-speaker).
+- Radiator: 5.5 mm of screw in the hole with the 1.5 mm assumed for a tightened gasket, 4.0 mm if it
+  stays at 3 mm, 7.0 mm without gasket (7.29 mm for the longest screw); its holes are 7.5 mm deep.
 - Gaskets are cut from a 10 × 3 mm EVA strip. The flange of the radiator is 104 mm square over a
   Ø98 mm opening: only 3 mm of it is flat in the middle of each side, cut the strip there.
 - The clamp taps the face only: a thread in the wall and in the face at once can hold a gap open
   between them.
+
+### Screws of the speaker
+
+Six M3 × 10 button head screws ISO 7380-1, in steel, **without a washer**. The pocket of the ring is
+1.95 mm deep over the flange and the head takes 1.65 mm of it: a 0.5 mm washer lifts the ring off the
+flange, and a Ø7 one does not fit in the Ø7 pocket, 0.4 mm off the axis of the screw. The model draws
+all that stands on the flange under the ring, and `hw_cad` asks for 0.2 mm around it, not the usual
+1 mm: the largest head leaves 0.25 mm on the side of its pocket and 0.30 mm above.
+
+**How deep they go.** The hole is 6.7 mm deep, with 1.3 mm of plastic behind it. A screw that touches
+its bottom no longer presses the flange, and can push that plastic out. An M3 × 10 screw is 9.71 to
+10.29 mm long, and at least 2.5 mm of it (five threads) must be in the hole: a choice of the
+project, no source gives a minimum.
+
+| Tightened gasket | Screw in the hole | With the length tolerance |
+|---|---|---|
+| 3.0 mm, not pressed | 4.0 mm | 3.71 mm at least |
+| 1.5 mm, assumed | 5.5 mm | 5.21 to 5.79 mm |
+| 1.0 mm, flange flush with the wall around it | 6.0 mm | 6.29 mm at most, 0.41 mm from the bottom |
+| 0.3 mm | 6.7 mm: **at the bottom** | the longest screw is there from 0.59 mm |
+
+The check covers 1.0 to 3.0 mm. Nothing in the parts stops the gasket at 1.0 mm: **stop there by hand**.
+Before the face is on, look at the front of the flange and the wall of the body around it. With the
+gasket at 1.5 mm the flange stands 0.5 mm in front; it must never go below. Flush, 6.0 mm of screw is
+in the hole, whatever the thickness of the flange and of the gasket. Any lower, the ring rests on the
+wall instead of the flange.
+
+Before the speaker goes in, turn each screw by hand, alone, into the insert where it will be
+mounted: it must go down until at most 3.7 mm is left under its head. If it stops earlier, plastic
+pushed by the insert fills the hole: clear it, do not force. Keep each screw with its hole: a short
+one does not prove the hole deep enough for a longer one.
+
+**What the head bears on.** The hole of the flange is Ø4.3 ([datasheet](audio.md)) and the smallest
+head Ø5.4: 0.55 mm of width all around when the screw is centred, 8.4 mm² at most. Off centre, one side
+bears on less, down to nothing if the screw touches the edge of its hole: turn the six screws in
+loosely, centre the speaker, then tighten in a star, a little at a time. That this width holds the
+speaker in the long run is not proven.
+
+**Steel or stainless.** The heads hold the ring by its magnets. Try each screw on one of them before
+mounting it, and compare with a screw known to be steel (8.8 or 10.9 marked on its head or its bag):
+
+- plain, black or zinc-plated steel pulls as hard as the known screw: good. Hanging from the magnet
+  is not enough, so light a screw may hang in stainless too;
+- stainless (A2, A4) barely sticks or not at all: it will not hold the ring. A light pull does not
+  make it steel, stainless takes a little magnetism when it is shaped cold.
+
+The colour proves nothing: there is black stainless, and zinc-plated steel is as bright as stainless.
+A2-70 or A4-70 on the bag means stainless; 8.8 or 10.9 means steel.
+
+Heads (Ø5.4 to 5.7, 1.65 mm at most) and lengths: table of a fastener vendor, read 2026-12-31, in
+[hw/vendor/README.md](../../hw/vendor/README.md).
 
 ## Plate of the cells
 
@@ -621,7 +670,8 @@ clamp.
 2. **Radiator** on the chamber back, with its gasket and 4 screws; then the back into the body, with
    sealant and 6 screws.
 3. **Speaker** from the front: wadding through its opening, gasket, wires through their hole, then
-   sealed, 6 screws.
+   sealed, 6 screws, no washer: tried on a magnet first, tightened no further than the flange flush with
+   the wall around it ([Screws of the speaker](#screws-of-the-speaker)).
 4. **Screen**, on the bench: into the face from the front, the tail passed by hand.
 5. **Face** on the body, speaker ring on its magnets. The clamp from the rear opening: two upper
    screws straight, two lower ones with a ball-ended key, 9° off.
@@ -924,7 +974,12 @@ edges of the plinth (1.04 mm each), the UPS module beside the fuse holder (1.05 
   holes; rest position of the cone. The surround fits within Ø79, which the ring needs; its exact diameter and its
   height in front of the flange (about 75.4 and 2.9 mm) are only read on the drawing of the datasheet.
 - **Radiator**: real depth, height of its surround at rest.
-- **Gasket** once tightened, on the speaker and on the radiator (1.5 mm assumed).
+- **Gasket** once tightened, on the speaker and on the radiator (1.5 mm assumed). On the speaker, without
+  taking it out: the flange stands in front of the wall around it by the gasket less 1.0 mm.
+- **Holes of the speaker inserts**: depth left once the insert is in (6.7 mm drawn), each with its
+  own screw alone.
+- **Heads of the speaker screws**: Ø5.7 × 1.65 mm at most, the size of ISO 7380-1, which the page
+  of the vendor does not state. A flanged head (ISO 7380-2) is wider and does not fit in the pocket.
 - **Plug of the buttons and of the encoder**: its housing (14.2 mm long and 5 mm thick taken, TE 926475-6; the
   one in hand may be thicker), the height of its header (2.54 + 6.1 mm taken), the insulation of the wires
   (Ø1.5 mm taken), the room for a finger under the bridge board.

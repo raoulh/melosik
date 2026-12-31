@@ -28,7 +28,8 @@ State as of 2026-12-30.
   image writes the firmware of the bridge over USB, at the first try and in half a second. The
   turns and the press of the knob reach the app; the image has the volume heard at once (SQ-198),
   the search of a better access point (SQ-199) and the battery corrections (SQ-164), to be judged
-  by the human. The light sensor does not answer yet, its wires are to be checked.
+  by the human. The light sensor answers since 2026-12-31, once the ADDR pin of its board was tied
+  to GND: left free, it gives no valid address.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -349,6 +350,8 @@ State as of 2026-12-30.
   An alarm set "Once" rung early by a wrong clock rings again at its real time, one ring turns off
   every such alarm it covers, and a failed write of the alarm file is tried again (SQ-221):
   [software/alarm.md](software/alarm.md#time-and-rtc).
+  The speaker is held by six steel screws M3 × 10 without a washer, each tried alone in its hole
+  first (SQ-225): [hardware/enclosure-a.md](hardware/enclosure-a.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).

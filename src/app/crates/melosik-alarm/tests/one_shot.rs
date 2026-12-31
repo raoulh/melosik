@@ -517,12 +517,43 @@ fn a_server_that_refuses_is_told_again_a_few_times_then_followed() {
         assert!(is_off(&s, now));
         assert_eq!(WARNINGS.get(), 0);
         became(&mut s, Outcome::Failed, now + SEC);
-        now += 2 * SEC;
+        now += MIN;
     }
     assert_eq!(orders(&list(&mut s, vec![one_shot()], now)), [""; 0]);
     assert_eq!(WARNINGS.get(), 1);
     assert_eq!(s.alarms(), [one_shot()]);
     assert_eq!(s.saved().rung, []);
+}
+
+/// A volume or a title that changes there has the list read again, every 2 s at most.
+#[test]
+fn lists_read_in_a_row_do_not_use_up_the_tries() {
+    let (mut s, now) = returned();
+    assert_eq!(orders(&list(&mut s, vec![one_shot()], now)), ["once"]);
+    became(&mut s, Outcome::Failed, now + SEC);
+    for after in [2, 4, 6, 8, 10, 59] {
+        let now = now + after * SEC;
+        let out = list(&mut s, vec![one_shot()], now);
+        assert_eq!(orders(&out), [""; 0], "{after} s");
+        assert!(is_off(&s, now), "{after} s");
+    }
+    assert_eq!(s.saved().rung[0].tries, 1);
+    let again = list(&mut s, vec![one_shot()], now + MIN);
+    assert_eq!(orders(&again), ["once"]);
+}
+
+#[test]
+fn a_clock_set_after_a_failed_try_does_not_change_when_the_next_one_leaves() {
+    for (what, now) in [("ahead", due() + 2 * HOUR), ("behind", due() + 5 * MIN)] {
+        let (mut s, before) = returned();
+        list(&mut s, vec![one_shot()], before);
+        became(&mut s, Outcome::Failed, before);
+        s.jump(ClockSet { by_hand: false }, now);
+        let out = list(&mut s, vec![one_shot()], now + SEC);
+        assert_eq!(orders(&out), [""; 0], "{what}");
+        let out = list(&mut s, vec![one_shot()], now + MIN);
+        assert_eq!(orders(&out), ["once"], "{what}");
+    }
 }
 
 #[test]
@@ -541,7 +572,7 @@ fn the_failures_count_across_a_restart() {
     for _ in 1..MAX_TRIES {
         list(&mut s, vec![one_shot()], now);
         became(&mut s, Outcome::Failed, now);
-        now += SEC;
+        now += MIN;
     }
     let mut s = restarted(&s, now);
     come_back(&mut s, now);

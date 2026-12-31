@@ -161,6 +161,25 @@ async fn a_server_that_does_not_take_it_is_told_a_few_times_then_followed() {
     }
 }
 
+/// Each state of the player has the list read again: the volume turned, a title of a radio.
+#[tokio::test(start_paused = true)]
+async fn a_busy_player_does_not_use_up_the_tries() {
+    let r = rig_rung(Takes::Refuses).await;
+    let lists = read_server(&r, Arc::new(AtomicBool::new(true)));
+    come_back(&r);
+    r.until("told", |r| !r.tells().is_empty()).await;
+    let begun = tokio::time::Instant::now();
+    while begun.elapsed() < SYNC_PERIOD - SYNC_GAP * 2 {
+        say_idle(&r);
+        tokio::time::sleep(SYNC_GAP).await;
+        assert_eq!(r.tells().len(), 1, "{:?}", begun.elapsed());
+        assert!(!is_on(&r));
+    }
+    r.until("told again", |r| r.tells().len() == 2).await;
+    lists.abort();
+    r.task.abort();
+}
+
 #[tokio::test(start_paused = true)]
 async fn without_a_server_to_tell_the_end_of_the_one_shot_stays_owed() {
     let r = rig_rung(Takes::Yes).await;

@@ -26,7 +26,7 @@ mod usual;
 pub use clock_step::stepped;
 use mixer::Mixer;
 use one_shot::OneShots;
-pub use one_shot::{SavedHeld, SavedRung, TURN_OFF_WINDOW, TurnOff};
+pub use one_shot::{SavedHeld, SavedRung, TURN_OFF_RETRY, TURN_OFF_WINDOW, TurnOff};
 use owed::Owed;
 pub use owed::{Answer, MAX_TRIES, RETURN_WINDOW, SavedAnswer, Untold};
 pub use usual::{KnownServer, Standing};

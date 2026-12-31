@@ -573,9 +573,9 @@ the server is told to do the same (D-64).
 - **The screen comes first**: a change asked there for that alarm drops what is owed, even when the
   server then refuses the change, and waits for an order already on its way, 3 s at most. An order
   is not sent while a change is on its way.
-- An order that failed is sent again with the next periodic list, a minute later: a server that just
-  started may refuse for a while. Only a new state of the server or a change of an alarm has the list
-  read sooner. After 5 failures, a restart in between included, a WARN says so and the alarm follows
+- An order that failed is sent again with the first list read a minute or more after it: a server that
+  just started may refuse for a while. A volume or a title that changes there has the list read sooner,
+  which sends nothing more and leaves the alarm off here. After 5 failures, a restart in between included, a WARN says so and the alarm follows
   the server again: it may ring once more.
 - 12 h after the time of the ring, nothing is told any more and the alarm follows the server.
   Someone who sees it still on there that late may count on it.
@@ -591,7 +591,9 @@ When in doubt the alarm stays on (D-55), so these cases may ring once too often:
 
 - an alarm whose entry could not be read in the list counts as no longer owed;
 - of two one-shot alarms due at the same minute without the server, one rings and is turned off, the
-  other stays on.
+  other stays on;
+- a server lost again before its first state, and still away at that time the day after, or one whose
+  state is not understood, is told nothing and the alarm stays on.
 
 Two cases turn off an alarm that may be wanted:
 

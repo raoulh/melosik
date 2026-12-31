@@ -11,6 +11,9 @@ use super::{AlarmAction, LocalAlarm, MAX_TRIES, MAX_URL, SAME_ALARM, Scheduler, 
 
 /// Past this, the alarm on at the server is taken for one wanted again.
 pub const TURN_OFF_WINDOW: Duration = Duration::from_secs(12 * 3600);
+/// Least time between two orders for the same alarm, however often the list is read: a server
+/// that just started may refuse for a while.
+pub const TURN_OFF_RETRY: Duration = Duration::from_secs(60);
 
 /// What became of [`AlarmAction::TurnOff`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +50,9 @@ pub(super) struct Rung {
     tries: u8,
     /// The order left, and what became of it is not known yet.
     sent: bool,
+    /// When the last order left, on the clock of `uptime`. Counted from its failure, up to 3 s
+    /// later, the list read a minute after would come too soon.
+    tried: Option<Duration>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -69,6 +75,7 @@ impl OneShots {
                 id: r.id,
                 tries: r.tries.min(MAX_TRIES),
                 sent: false,
+                tried: None,
             })
         });
         let held = held.into_iter().filter_map(|h| {
@@ -148,6 +155,7 @@ impl Scheduler {
             due,
             tries: 0,
             sent: false,
+            tried: None,
         });
     }
 
@@ -235,8 +243,12 @@ impl Scheduler {
             for a in alarms.iter_mut().filter(|a| a.id == r.id) {
                 a.enabled = false;
             }
-            if !r.sent && now >= r.due + SAME_ALARM {
+            let too_soon = r
+                .tried
+                .is_some_and(|t| self.uptime.saturating_sub(t) < TURN_OFF_RETRY);
+            if !r.sent && !too_soon && now >= r.due + SAME_ALARM {
                 r.sent = true;
+                r.tried = Some(self.uptime);
                 out.push(AlarmAction::TurnOff(r.id.clone()));
             }
         }
@@ -248,7 +260,7 @@ impl Scheduler {
         };
         r.sent = false;
         match outcome {
-            TurnOff::Skipped => {}
+            TurnOff::Skipped => r.tried = None,
             TurnOff::Failed if r.tries + 1 < MAX_TRIES => {
                 r.tries += 1;
                 self.dirty = true;

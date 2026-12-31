@@ -32,8 +32,11 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   by URL and only when missing: a favorite renamed in LMS keeps its old name here, and rings the
   same. A file without `station` reads as unnamed. The file also holds the player's switch for all
   its alarms ([below](#the-players-switch)), the server's snooze duration, its default alarm volume,
-  the last occurrence that rang, so that a restart never rings it twice, and the ring or the snooze
-  in progress, which a restart [takes up again](#after-a-restart).
+  the last occurrence that rang, so that a restart never rings it twice, the ring or the snooze
+  in progress, which a restart [takes up again](#after-a-restart), and what is still to be told to
+  the server: the [last answer](#answer-given-while-the-server-is-away) and the
+  [one-shot alarms rung without it](#one-shot-alarm-rung-without-the-server). These two are written
+  only while they are owed: an answer or a ring that reaches the server at once costs no write.
 - An alarm rings at its own volume, or at the server's default for an alarm without one. LMS
   gives one volume per alarm, its own or the default, and does not say which: the copy keeps
   that value, and the default serves an alarm that comes without a volume. The default is read
@@ -58,7 +61,9 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
 - The local copy is replaced as a whole by the server's list: an alarm the server deleted or
   disabled never rings locally, and stops ringing if it was. The exception is a one-shot alarm,
   which LMS disables itself when it starts it: read as disabled, it still rings if it is due within
-  30 s, and goes on if it already rings (see [Time and RTC](#time-and-rtc)). An alarm deleted from
+  30 s, for that time only, and goes on if it already rings (see [Time and RTC](#time-and-rtc)). The
+  other way round, one that [rang here without the server](#one-shot-alarm-rung-without-the-server)
+  stays off here while the server still lists it as on. An alarm deleted from
   the screen leaves the copy before that list ([below](#a-deleted-alarm)). Editing alarms without
   a server is not offered (SQ-16 decides the screens); there is no merge.
 - The copy belongs to one server, [the usual one](#the-usual-server) (D-48). Another server found
@@ -363,6 +368,7 @@ given, not from one the server still tells from before.
   choice afterwards, even when LMS had told nothing since: music at 40, one notch up to 42, a ring at
   70 before LMS tells 42, the music ends at 42. LMS may have noted 40 before its alarm and puts it
   back: the app then sends 42. A volume told by LMS between the choice and the ring takes its place.
+  A cut with the same server in between changes nothing to it; another server drops it.
 - **An order sent for a ring is checked, for this ring only**: it may be lost, or an older one for
   the music may land after it. 2.5 s after it, if the volume told by LMS is another one, the level
   is sent again, and so on for 30 s at most. Once that check finds the right volume, the app sends
@@ -501,8 +507,12 @@ at most, and told at the next state the server gives of its alarm:
 - An order that failed is told again at the next state of the server. `jivealarm stop:1` may have
   passed and `stop` failed: after a failed Arrêter, the music of a server without an alarm is
   stopped even outside the 10 s, unless something was asked from the screen since. Music started
-  meanwhile from another controller is then stopped too. After 5 failures the answer is given up
-  with a WARN; a new answer starts from zero.
+  meanwhile from another controller is then stopped too. After 5 failures, a restart in between
+  included, the answer is given up with a WARN; a new answer starts from zero.
+- **A restart keeps the answer**, with its time and the alarm that the server had announced: it is
+  told under the same conditions as without the restart. When its age cannot be known, because the
+  clock is behind the time of the answer, it is dropped with a WARN: told by mistake, it would stop
+  another alarm or music asked since.
 - An order may be done by LMS and still be taken for failed (reply lost or late). It is dropped, not
   told again, when a state told since it was sent, with the player connected, had neither alarm nor
   music: music heard after that is not the one of the alarm.
@@ -515,7 +525,8 @@ at most, and told at the next state the server gives of its alarm:
 - A new ring drops the answer still to be told, and so does `alarm.ring_max_min` elapsed since
   it was given.
 - Limits:
-  - the answer is not saved: a restart of the app before the return of the server loses it;
+  - an answer whose order is on its way when the app stops is lost: it is owed, thus saved, only
+    once the order has failed, 3 s later at most;
   - an alarm on the built-in sound has no state on the server, so only the music started again is
     stopped;
   - a built-in ring that started with the server away did not pause what the server played: LMS
@@ -534,6 +545,45 @@ at most, and told at the next state the server gives of its alarm:
   client during the cut looks the same, and rings on here too. So does one stopped there up to
   about 2.5 s after the return: LMS itself sends stop orders to a player that comes back, and
   believing them would cut a ring nobody stopped.
+
+### One-shot alarm rung without the server
+
+LMS turns a one-shot alarm off only when it starts it itself (`sound`, `Slim/Utils/Alarm.pm`,
+9.1.2). When its time passes while LMS is stopped, or has forgotten the player, it stays on there
+and LMS plans it for the next of its days. An alarm that rang here is therefore turned off here, and
+the server is told to do the same (D-64).
+
+- **Told** with `alarm update id:<id> enabled:0`, which leaves the rest of the alarm as it is, once
+  the list of the server was read, and only if the alarm in it is the one that rang: same id, on,
+  one-shot, same time, days, source, volume and shuffle. Changed, deleted, or already off there, it
+  is not owed any more and follows the server.
+- The order leaves with a list read at least 30 s after the time of the alarm: a server whose clock
+  is a little behind may still ring it by itself. Until then the alarm shows as off here, whatever
+  that list says, and the next one, a minute later at most, sends the order.
+- **Nothing is owed** for an alarm that the server rings, even when the built-in sound took its
+  place here, nor to another server than [the usual one](#the-usual-server). Choosing another server
+  by hand drops what was owed to the one left.
+- **The screen comes first**: a change asked there for that alarm drops what is owed, even when the
+  server then refuses the change, and waits for an order already on its way, 3 s at most. An order
+  is not sent while a change is on its way.
+- An order that failed is sent again with the next list, 2 s later. After 5 failures, a restart in
+  between included, a WARN says so and the alarm follows the server again: it may ring once more.
+- 12 h after the time of the ring, nothing is told any more and the alarm follows the server.
+  Someone who sees it still on there that late may count on it.
+- A restart keeps what is owed, with its time. When the clock is behind that time, the age of the
+  ring is unknown: nothing is told, and the alarm follows the server.
+- An older app reads the file and ignores what is owed: a one-shot alarm rung here then follows the
+  server, as it always did there.
+
+When in doubt the alarm stays on (D-55), so these cases may ring once too often:
+
+- an alarm whose entry could not be read in the list counts as no longer owed;
+- of two one-shot alarms due at the same minute without the server, one rings and is turned off, the
+  other stays on.
+
+One case turns off an alarm that may be wanted: within these 12 h, someone who looks at the server
+from another controller, finds the alarm still on and leaves it as it is for the next day. Nothing
+tells it from an alarm nobody looked at.
 
 ### The usual server
 
@@ -659,6 +709,9 @@ app starts:
   after the start of the ring is an alarm missed, caught up as
   [below](#time-and-rtc).
 - An older app ignores the ring in progress, and stays silent after a restart.
+- What the server is still to be told survives the restart too, and waits for its return: the
+  [last answer](#answer-given-while-the-server-is-away) and the
+  [one-shot alarms rung without it](#one-shot-alarm-rung-without-the-server).
 
 ## The player's switch
 
@@ -717,8 +770,7 @@ rings only when both are on.
   is another one. When it is not known, the answer may still count.
 - When the app starts or the clock jumps forward, an alarm missed by less than
   `alarm.catch_up_max_min` (10 min) still rings, once. One that a jump of the clock left further
-  behind does not ring, and a WARN says so. A one-shot alarm caught up locally stays enabled on the
-  server.
+  behind does not ring, and a WARN says so.
 - **What the screen announces rings**: that is the aim, and an alarm may ring once too many rather
   than be missed. One known case still misses one, without a warning: the clock goes back by more
   than `alarm.catch_up_max_min`, other than from the screen, and the app restarts while the clock
@@ -750,8 +802,9 @@ rings only when both are on.
   forward, then set back, lasts its whole length from the time of the alarm. The ring saved in the
   file follows the clock, so that a restart goes on with what was left.
 - The server disables a one-shot alarm when it starts to ring it. A list that disables a
-  one-shot up to 30 s before its local time does not silence the local alarm: it rings, and the
-  next read disables it. So a one-shot disabled by hand in those 30 s still rings once. One
+  one-shot up to 30 s before its local time does not silence the local alarm: it rings at that time,
+  and is off from then on, rung or not, without waiting for a read that a lost server would not
+  give. So a one-shot disabled by hand in those 30 s still rings once. One
   disabled by hand while it rings looks the same: only the end of the ring on the server, or
   Arrêter, ends it.
 - With a server clock more than 30 s ahead, the local backup of a one-shot alarm is lost if the
@@ -796,11 +849,12 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
 - In CI: alarm logic with a simulated clock (time change, daylight saving, alarm missed at
   reboot, ring and snooze taken up after a restart, server list changes, each state the server
   tells, answers told at its return, another server joined during a ring, the usual server lost,
-  back, moved to a new address or replaced by hand, the volume of a ring at its bounds, across its
-  snoozes, its sounds and a restart), the app's alarm task
-  on a paused clock with a fake engine and a fake RTC, the alarm sound mixed by the engine at its
-  own volume with the playback volume at zero, and turned while it plays without a step larger than
-  the one of the music.
+  back, moved to a new address or replaced by hand, a one-shot alarm rung without the server and
+  what became of it there since, the file of the alarms read by an older app, the volume of a ring
+  at its bounds, across its snoozes, its sounds and a restart), the app's alarm task on a paused
+  clock with a fake engine and a fake RTC, the alarm sound mixed by the engine at its own volume
+  with the playback volume at zero, and turned while it plays without a step larger than the one of
+  the music.
 - On the [LMS bench](tests.md#lms-bench): another client adds an alarm of a real LMS,
   switches all the player's alarms off, turns this one on, snoozes and stops it, and the local
   alarm follows
@@ -813,6 +867,9 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
   With the connections of the player and of the controller cut during the alarm, Arrêter silences
   the device and the server stops once they are back
   (`an_alarm_stopped_with_the_server_away_stops_there_at_its_return`).
+  A one-shot alarm that comes due while LMS has lost the player rings here, is still on there at the
+  return, then is turned off there and has no next ring
+  (`a_one_shot_alarm_rung_with_the_server_away_is_turned_off_there_at_its_return`, up to 4 min).
 - On the board: protocol below, run by the human.
 
 ## On-board validation
@@ -846,5 +903,7 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
     from before the alarm.
 18. Alarm on a radio, Répéter, music started and the knob turned down to 0 during the snooze: the
     second ring is heard at once, at the level of the first.
+19. One-shot alarm with the server stopped, then the server started again within the hour: it is off
+    on the LMS web page at most two minutes after the Clock shows the server back.
 
 The full protocol, with the daylight saving, power cut and memory checks, goes with the task.

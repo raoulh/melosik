@@ -8,7 +8,7 @@ mod common;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::TryRecvError;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
@@ -908,16 +908,20 @@ impl Lines {
     }
 
     fn here() -> (Self, tracing::subscriber::DefaultGuard) {
-        // With a single subscriber registered, tracing lets the first thread to reach a log line
-        // decide for all, and one without a subscriber would silence it here. Two unused ones,
-        // registered before any capture, prevent that.
-        static UNUSED: OnceLock<[tracing::Dispatch; 2]> = OnceLock::new();
-        let unused = |_| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
-        UNUSED.get_or_init(|| std::array::from_fn(unused));
+        let_each_thread_listen();
         let lines = Self::default();
         let guard = tracing::subscriber::set_default(lines.clone());
         (lines, guard)
     }
+}
+
+#[test]
+fn a_log_line_first_reached_by_a_thread_that_does_not_listen_is_not_missed() {
+    let line = || tracing::warn!("reached by all");
+    let (log, _here) = Lines::here();
+    std::thread::spawn(line).join().unwrap();
+    line();
+    assert_eq!(log.about("reached by all").len(), 1);
 }
 
 #[tokio::test]

@@ -174,13 +174,15 @@ is converted the decoded and the converted samples are both held, at most 7.7 MB
 Nothing on disk delays the sound: the state is written after the sound and the screen are asked for,
 by a background writer that keeps only the latest state; a write that takes more than 5 s is logged
 at WARN and still awaited; past 50 s it is logged at ERROR, since no alarm change is saved behind
-it. A write that failed is tried again by itself, with the state wanted by then, after 5 s, then
-twice as long at each failure, a minute at most: one WARN at the first failure, one INFO once the
-file is saved again. A change made meanwhile waits for the next try, a minute at most, so that a
-broken disk is not written at the pace of the changes; a power cut before it leaves the file as it
-was, whole. At start the reads of `alarms.toml` and of the sound are bounded to 5 s each, and the
-alarm task's heartbeat keeps moving while they run: past that, the app runs with the built-in sound,
-or without saved alarms and without saving them until the next start.
+it. A stuck write is told once, until the file is saved again. A write that failed is tried again by
+itself, with the state wanted by then, after 5 s, then twice as long at each failure, a minute at
+most: one WARN at the first failure, one INFO once the file is saved again. A change made meanwhile
+waits for the next try, a minute at most, so that a broken disk is not written at the pace of the
+changes; a power cut before it leaves the file as it was, whole. A clean stop of the app does not
+wait for the next try: the pending state is written at once, for 2 s at most, past which an ERROR
+says that the last change may be lost. At start the reads of `alarms.toml` and of the sound are
+bounded to 5 s each, and the alarm task's heartbeat keeps moving while they run: past that, the app
+runs with the built-in sound, or without saved alarms and without saving them until the next start.
 
 ### A deleted alarm
 
@@ -605,6 +607,9 @@ When in doubt the alarm stays on (D-55), so these cases may ring once too often:
   an alarm already answered cannot tell it from a wrong clock: the alarm rings once more;
 - an alarm rung without any server, whose end stays owed, is on again after a start with a clock
   that lost the time, however old that ring is;
+- the clock loses the time while the app runs, after a ring at the right time, and the app starts
+  again before the clock is right: the file no longer holds that ring, and an alarm already answered
+  rings once more if the clock comes back within `alarm.catch_up_max_min` after its time;
 - a server lost again before its first state, and still away at that time the day after, or one
   whose state is not understood, is told nothing and the alarm stays on.
 
@@ -618,8 +623,15 @@ These cases turn off an alarm that may be wanted:
   was early;
 - the clock is set back so late that the real time of the alarm is already `alarm.catch_up_max_min`
   behind: the early ring counts as its ring;
-- the app restarts between the early ring and the correction, with a clock still wrong and already
-  past the alarm: once restarted, it only knows of a ring still to come;
+- the clock is set back, wholly or in part, while the app is stopped after an early ring, and shows a
+  time already past the alarm when the app starts again. The app does not know of that part of the
+  correction. Rung at a false 07:00 by a clock 12 min ahead, set right while the app is stopped, the
+  alarm is off when the app starts at 07:03. What the clock goes back after the start is seen: by
+  more than `alarm.catch_up_max_min`, the alarm is on again;
+- the alarm is edited from here after its early ring, the server does not take the edit, and the
+  clock is set back only then: the alarm stays off here until its list is read;
+- the device sleeps between the early ring and the correction, or another alarm rings between two
+  corrections: see [Time and RTC](#time-and-rtc);
 - the clock that lost the time rings the alarm on its way, then is set forward: the alarm is off;
 - the server was left for another by hand between the early ring and the correction: the alarms of
   the one left are not turned on again.
@@ -812,9 +824,17 @@ rings only when both are on.
   behind does not ring, and a WARN says so. A one-shot alarm kept on for the last 30 s before its
   time (below) goes off with a WARN of its own, since its server already turned it off.
 - **What the screen announces rings**: that is the aim, and an alarm may ring once too many rather
-  than be missed. One known case still misses one, without a warning: the app stops after a ring,
-  the clock goes back, and the app starts again only once the clock is past that ring. An alarm due
-  while it was stopped, up to the time of that ring, is not caught up.
+  than be missed. Three known cases still miss one that repeats, without a warning; a one-shot alarm
+  has [a few more](#one-shot-alarm-rung-without-the-server):
+  - the app stops after a ring, the clock goes back while it is stopped, and the app starts again
+    only once the clock is past that ring. An alarm due while it was stopped, up to the time of that
+    ring, is not caught up. A clock that goes back by more than `alarm.catch_up_max_min` before the
+    app stops is no such case: the file no longer holds the early ring;
+  - the device sleeps between an early ring and the correction, since the time asleep is not counted
+    in how far the clock was set back. The board never sleeps, a desktop may;
+  - two alarms ring early with a correction after each, neither of more than
+    `alarm.catch_up_max_min`: the first does not ring again, even when both corrections together are
+    more than that.
 
   When the clock goes back before the last ring:
   - set by hand from the app, the last ring is forgotten, by whatever gap, and the file says so: an
@@ -832,10 +852,11 @@ rings only when both are on.
     clock was set back since the ring, not how far ahead of it the ring is. Up to
     `alarm.catch_up_max_min`, the last ring still counts: a small correction does not ring twice an
     alarm just answered, and the next alarm shown is the one after it. Further, the last ring no
-    longer counts, and the alarms from there on ring at their time. After a restart that distance is
-    not known, and only a last ring still to come is judged.
+    longer counts, and the alarms from there on ring at their time. After a restart the
+    distance is counted from the restart when the last ring is already past. One still to come no
+    longer counts, unless it is within `alarm.catch_up_max_min` and still sounds or is snoozed.
 
-  In each of these cases a one-shot alarm that rang is [on
+  Each time the last ring no longer counts, a one-shot alarm that rang is [on
   again](#one-shot-alarm-rung-without-the-server) with the others. The ring that is sounding does
   not start again.
 - The end of a snooze is a time of the clock: a clock set forward past it rings at once. A clock set

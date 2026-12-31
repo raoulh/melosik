@@ -11,6 +11,7 @@ use std::io::{self, Read};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::aac::CORE_FRAME;
 use crate::headers::{be32, fill};
 
 /// Bytes of a box looked at, at most. Those read here are far shorter.
@@ -24,11 +25,9 @@ const EMPTY: &[u8; 8] = b"\0\0\0\x08free";
 pub(crate) const TAGS: &[u8; 4] = b"tags";
 /// Empty boxes given back, at most: a longer gap has another cause.
 const MAX_LOST: u64 = 16;
-/// Samples of an AAC packet.
-const FRAME: u64 = 1024;
-/// Samples an encoder adds at each end, at most. They take two packets or so: more is not a
-/// priming but a mistake, or the cut of an editor.
-const MAX_ADDED: u64 = 4 * FRAME;
+/// Packets an encoder adds at each end, at most. It takes two or so: more is not a priming but
+/// a mistake, or the cut of an editor.
+const MAX_ADDED: u64 = 4;
 
 /// What the header says of the audio track, for the decoder.
 #[derive(Clone, Copy, Debug, Default)]
@@ -56,25 +55,34 @@ impl Track {
         if cut < self.delta.max(1) { 0 } else { cut }
     }
 
-    /// The music of an AAC track, in the time of this stream; `None` to play all of it.
-    pub fn music(&self) -> Option<Range<u64>> {
+    /// The music of an AAC track in this stream, in frames of the decoder; `None` to play all
+    /// of it. A packet gives `frame` of them, and the unit of the times here lasts `scale`.
+    pub fn music(&self, frame: u64, scale: u64) -> Option<Range<u64>> {
         // A last sample shorter than its packet tells the padding. Any other length means that
         // these times are not the samples of the decoder.
-        let decoded = self.samples.checked_mul(FRAME)?;
-        let short = decoded.checked_sub(self.length)?;
-        if self.last.checked_add(short) != Some(FRAME) || self.samples > 1 && self.delta != FRAME {
+        let length = self.length.checked_mul(scale)?;
+        let decoded = self.samples.checked_mul(frame)?;
+        let short = decoded.checked_sub(length)?;
+        let full = |t: u64, less: u64| {
+            t.checked_mul(scale).and_then(|t| t.checked_add(less)) == Some(frame)
+        };
+        if !full(self.last, short) || self.samples > 1 && !full(self.delta, 0) {
             return None;
         }
-        let cut = self.cut();
+        let cut = self.cut().checked_mul(scale)?;
         let file = decoded.checked_add(cut)?;
-        let fits = |[start, end, count]: &[u64; 3]| {
-            let sum = start.checked_add(*end).and_then(|s| s.checked_add(*count));
-            *start <= MAX_ADDED && *end <= MAX_ADDED && *count > 0 && sum.is_some_and(|s| s <= file)
-        };
-        let (start, end) = match self.gapless.filter(fits) {
-            Some([start, end, _]) => (start, end),
-            None => (self.edit.filter(|e| *e <= MAX_ADDED).unwrap_or(0), short),
-        };
+        let most = MAX_ADDED * frame;
+        // The tag counts at the rate of the core or at the rate heard, whatever the times do.
+        // Counts at the rate heard do not fit in the file once doubled.
+        let gapless = [frame / CORE_FRAME, 1].into_iter().find_map(|by| {
+            let [start, end, count] = self.gapless?.map(|n| n.saturating_mul(by));
+            let sum = start.saturating_add(end).saturating_add(count);
+            (start <= most && end <= most && count > 0 && sum <= file).then_some((start, end))
+        });
+        let (start, end) = gapless.unwrap_or_else(|| {
+            let edit = self.edit.map_or(0, |e| e.saturating_mul(scale));
+            (if edit <= most { edit } else { 0 }, short)
+        });
         let music = start.saturating_sub(cut)..decoded.saturating_sub(end);
         (!music.is_empty()).then_some(music)
     }

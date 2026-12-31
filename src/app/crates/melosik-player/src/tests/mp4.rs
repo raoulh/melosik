@@ -3,6 +3,7 @@
 use std::io::Read;
 
 use super::codecs::AAC_M4A;
+use crate::aac::CORE_FRAME;
 use crate::mp4::{Header, Track, taken};
 
 pub(super) fn boxed(name: &[u8; 4], body: &[u8]) -> Vec<u8> {
@@ -416,7 +417,8 @@ fn the_start_of_the_edit_list_is_the_first_one_that_plays() {
         let file = told(1, [0, 10_216], &TEN, &edits, &[]);
         let (out, track) = read_through(&file);
         assert_eq!(out, file, "{what}");
-        assert_eq!(track.unwrap().music(), Some(start..10_216), "{what}");
+        let music = track.unwrap().music(CORE_FRAME, 1);
+        assert_eq!(music, Some(start..10_216), "{what}");
     }
 }
 
@@ -445,7 +447,7 @@ fn only_times_in_samples_of_the_decoder_tell_the_music() {
         ),
     ] {
         let (_, track) = read_through(&told(1, [0, 0], times, &edits, &[]));
-        assert_eq!(track.unwrap().music(), music, "{what}");
+        assert_eq!(track.unwrap().music(CORE_FRAME, 1), music, "{what}");
     }
 }
 
@@ -455,7 +457,8 @@ fn a_file_said_a_packet_longer_than_its_times_passes_for_a_sought_one() {
     for (more, start) in [(0, 2112), (1023, 2112), (1024, 1088), (2048, 64)] {
         let file = told(1, [0, 10_216 + more], &TEN, &edits, &[]);
         let (_, track) = read_through(&file);
-        assert_eq!(track.unwrap().music(), Some(start..10_216), "{more}");
+        let music = track.unwrap().music(CORE_FRAME, 1);
+        assert_eq!(music, Some(start..10_216), "{more}");
     }
 }
 
@@ -516,7 +519,7 @@ fn the_tag_of_itunes_is_found_among_the_others() {
                 let file = told(1, [0, 10_216], &TEN, &[0, 0], &udta);
                 let (out, track) = read_through(&file);
                 assert_eq!(out, file, "{what}");
-                assert_eq!(track.unwrap().music(), music, "{what}");
+                assert_eq!(track.unwrap().music(CORE_FRAME, 1), music, "{what}");
             }
         }
     }

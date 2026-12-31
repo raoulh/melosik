@@ -1910,8 +1910,8 @@ async fn grouped(bench: &LmsBench, last: u8) -> Group {
 async fn melosik_and_the_reference_play_together_in_one_sync_group() {
     let bench = bench();
     let g = grouped(&bench, 18).await;
-    let (start, restart_ns, own_restart_ns) = start_offsets(&g).await;
-    start_in_sync(&start, restart_ns, own_restart_ns);
+    let (start, reference_restarts, own_restarts) = start_offsets(&g).await;
+    start_in_sync(&start, &reference_restarts, &own_restarts);
     let ahead = timed_unpauses(&g.own.log());
     assert!(
         ahead.iter().any(|&ms| ms > 0),
@@ -1961,13 +1961,13 @@ async fn melosik_and_the_reference_play_together_in_one_sync_group() {
 async fn melosik_holds_its_group_offset_over_minutes() {
     let bench = bench();
     let mut g = grouped(&bench, 25).await;
-    let (start, restart_ns, own_restart_ns) = start_offsets(&g).await;
-    start_in_sync(&start, restart_ns, own_restart_ns);
+    let (start, reference_restarts, own_restarts) = start_offsets(&g).await;
+    start_in_sync(&start, &reference_restarts, &own_restarts);
     // Per side, the last click counted: the next minute starts right after it.
     let mut since = [now_ns(); 2];
     // Not moved by a minute left out: the offset it could not judge may still be there.
     let mut kept_at = since[0];
-    let mut disturbed = restart_ns.is_some();
+    let mut disturbed = !reference_restarts.is_empty();
     let mut slide = [0; 2];
     let mut own_moves = 0;
     let (mut kept, mut loaded) = (0, [0; 3]);
@@ -2443,17 +2443,16 @@ fn measure(own: &Side, reference: &Side, after_ns: i64) -> (Vec<(i64, StampedOff
     (offsets, late)
 }
 
-/// Polls both captures until `MEASURED` clicks are measured. Returns them, and when the
-/// schedule of the reference, then of Melosik, first restarted since the group was told to
-/// play.
-async fn start_offsets(g: &Group) -> (Vec<(i64, StampedOffset)>, Option<i64>, Option<i64>) {
+/// Polls both captures until `MEASURED` clicks are measured. Returns them, and the schedule
+/// restarts of the reference, then of Melosik, since the group was told to play.
+async fn start_offsets(g: &Group) -> (Vec<(i64, StampedOffset)>, Vec<Restart>, Vec<Restart>) {
     let deadline = Instant::now() + MEASURE_TIMEOUT;
     loop {
         let (own, reference) = g.sides(Tail::Whole);
         let (mut offsets, late) = measure(&own, &reference, 0);
         if offsets.len() >= MEASURED {
             offsets.truncate(MEASURED);
-            let restarted = |side| first_restart(side, g.played_ns);
+            let restarted = |side| restarts_since(side, g.played_ns);
             return (offsets, restarted(&reference), restarted(&own));
         }
         assert!(
@@ -2467,8 +2466,8 @@ async fn start_offsets(g: &Group) -> (Vec<(i64, StampedOffset)>, Option<i64>, Op
     }
 }
 
-fn first_restart(side: &Side, since_ns: i64) -> Option<i64> {
-    side.restarts().map(|r| r.heard_ns).find(|&t| t > since_ns)
+fn restarts_since(side: &Side, since_ns: i64) -> Vec<Restart> {
+    side.restarts().filter(|r| r.heard_ns > since_ns).collect()
 }
 
 /// The bound of each start offset, from when its click was heard. A restart of the reference's
@@ -2489,29 +2488,79 @@ fn start_bounds(heard_ns: &[i64], restart_ns: Option<i64>) -> Option<Vec<i64>> {
         .then(|| heard_ns.iter().map(|&t| bound(t)).collect())
 }
 
-/// A restart of Melosik may be the very defect looked for: it takes no wider bound and is
-/// never blamed on the load.
-fn start_in_sync(
-    measured: &[(i64, StampedOffset)],
-    restart_ns: Option<i64>,
-    own_restart_ns: Option<i64>,
-) {
-    let (heard, offsets): (Vec<i64>, Vec<StampedOffset>) = measured.iter().copied().unzip();
-    let Some(bounds) = start_bounds(&heard, restart_ns) else {
-        let lost = "the reference restarted its schedule before every click measured";
-        match own_restart_ns {
-            Some(t) => panic!("start: {lost}, and melosik restarted its own at {t} ns"),
-            None => panic!("{LOAD_VERDICT} start: {lost}"),
-        }
+/// A restart of Melosik may be the very defect looked for: it takes no wider bound, and is
+/// blamed on the load only along with the reference, when the restarts of both sides explain
+/// the whole offset. See `docs/software/tests.md`, "Group offset".
+fn start_in_sync(measured: &[(i64, StampedOffset)], reference: &[Restart], own: &[Restart]) {
+    let heard: Vec<i64> = measured.iter().map(|&(t, _)| t).collect();
+    let heard_at = |side: &[Restart]| side.iter().map(|r| r.heard_ns).collect::<Vec<_>>();
+    let along = restarted_along(&heard_at(own), &heard_at(reference));
+    let explained = |tr: i64, o: &StampedOffset| {
+        // Each side's restarts count up to the moment its own click was heard.
+        let moved = |side: &[Restart], until_ns: i64| -> i64 {
+            let before = side.iter().filter(|r| r.heard_ns <= until_ns);
+            before.map(|r| r.off_ns).sum()
+        };
+        let without = o.corrected_ns - moved(own, tr + o.corrected_ns) + moved(reference, tr);
+        along
+            && reference.first().is_some_and(|r| r.heard_ns <= tr)
+            && without.abs() <= SYNC_THRESHOLD_NS
+            && o.content.score > 0.9
     };
-    for (o, bound_ns) in offsets.chunks(1).zip(bounds) {
-        match own_restart_ns {
-            Some(t) => {
-                let what = format!("start, melosik restarted its schedule at {t} ns");
-                in_sync(&what, o, 0, SYNC_THRESHOLD_NS);
-            }
-            None => in_sync("start", o, 0, bound_ns),
+    let listed = |side: &[Restart]| {
+        let each = side
+            .iter()
+            .map(|r| format!("{} ns at {} ns", r.off_ns, r.heard_ns));
+        each.collect::<Vec<_>>().join(", ")
+    };
+    let restarts = format!(
+        "melosik restarted its schedule by [{}], the reference by [{}]",
+        listed(own),
+        listed(reference)
+    );
+    let Some(bounds) = start_bounds(&heard, reference.first().map(|r| r.heard_ns)) else {
+        let lost = "the reference restarted its schedule before every click measured";
+        if own.is_empty() {
+            panic!("{LOAD_VERDICT} start: {lost}; {restarts}");
         }
+        let mark = if measured.iter().all(|(t, o)| explained(*t, o)) {
+            format!("{LOAD_VERDICT} ")
+        } else {
+            String::new()
+        };
+        panic!("{mark}start: {lost}, and melosik restarted its own too; {restarts}");
+    };
+    let what = if own.is_empty() && reference.is_empty() {
+        "start".to_string()
+    } else {
+        format!("start, {restarts}")
+    };
+    let mut clicks: Vec<_> = measured
+        .iter()
+        .zip(bounds)
+        .map(|(&(tr, o), bound_ns)| {
+            let bound_ns = if own.is_empty() {
+                bound_ns
+            } else {
+                SYNC_THRESHOLD_NS
+            };
+            let rank = if o.content.score > 0.9 && o.corrected_ns.abs() <= bound_ns {
+                2
+            } else {
+                u8::from(explained(tr, &o))
+            };
+            (rank, o, bound_ns)
+        })
+        .collect();
+    // The first failure ends the test: one the load does not explain must be that one.
+    clicks.sort_by_key(|c| c.0);
+    for (rank, o, bound_ns) in clicks {
+        let mark = if rank == 1 {
+            format!("{LOAD_VERDICT} ")
+        } else {
+            String::new()
+        };
+        in_sync(&format!("{mark}{what}"), &[o], 0, bound_ns);
     }
 }
 
@@ -2575,6 +2624,13 @@ fn load_mark(measured: usize, late: usize) -> String {
     }
 }
 
+/// Each restart of Melosik was heard within a click period of one of the reference.
+fn restarted_along(own_ns: &[i64], reference_ns: &[i64]) -> bool {
+    own_ns
+        .iter()
+        .all(|&t| reference_ns.iter().any(|&r| (t - r).abs() <= PERIOD_NS))
+}
+
 /// Whether the reference restarted its schedule too often since `mark` for LMS to settle the
 /// group, and melosik only along with it: a restart of its own may be the defect looked for,
 /// and so may a capture that stopped while the other went on.
@@ -2600,9 +2656,7 @@ fn kept_moving_by_reference(own: &Side, reference: &Side, mark: i64) -> bool {
     // Without a restart, a capture that stopped right after `mark` would pass.
     !steps.is_empty()
         && ends.windows(2).all(|w| w[1] - w[0] <= UNSETTLED_NS)
-        && after(own)
-            .iter()
-            .all(|&t| steps.iter().any(|&r| (t - r).abs() <= PERIOD_NS))
+        && restarted_along(&after(own), &steps)
 }
 
 /// The load marker of a group that did not settle after `mark`.
@@ -2998,7 +3052,8 @@ mod load_verdict {
     fn start(own: &Side, reference: &Side) -> Vec<i64> {
         let (mut offsets, _) = measure(own, reference, 0);
         offsets.truncate(MEASURED);
-        start_in_sync(&offsets, first_restart(reference, 0), first_restart(own, 0));
+        let restarts = |side| restarts_since(side, 0);
+        start_in_sync(&offsets, &restarts(reference), &restarts(own));
         offsets.iter().map(|(_, o)| o.corrected_ns).collect()
     }
 
@@ -3017,8 +3072,8 @@ mod load_verdict {
     #[test]
     fn a_restart_from_before_the_group_played_is_not_counted() {
         let reference = stalled(P - 5000);
-        let restart = first_restart(&reference, 0).unwrap();
-        assert_eq!(first_restart(&reference, restart), None);
+        let restart = restarts_since(&reference, 0)[0].heard_ns;
+        assert!(restarts_since(&reference, restart).is_empty());
     }
 
     #[test]
@@ -3027,28 +3082,111 @@ mod load_verdict {
         start(&stalled(3 * P + 5000), &shifted(0));
     }
 
-    /// A reference whose schedule restarts 2 ms later at `frame`.
-    fn nudged(frame: usize) -> Side {
-        side(6 * P, &CLICKED, 0, (frame, 2_000_000))
+    fn start_failure(own: &Side, reference: &Side) -> String {
+        let panic = std::panic::catch_unwind(|| start(own, reference)).unwrap_err();
+        panic.downcast_ref::<String>().unwrap().clone()
+    }
+
+    const BEFORE_NS: i64 = -1_539_000;
+    const OWN_STALL_NS: i64 = 9_682_000;
+    const REFERENCE_STALL_NS: i64 = 54_488_000;
+
+    /// A side stamped `shift_ns` later, whose schedule restarts `stall_ns` later at `frame`.
+    fn stalled_by(shift_ns: i64, frame: usize, stall_ns: i64) -> Side {
+        let mut s = side(6 * P, &CLICKED, 0, (frame, stall_ns));
+        for b in &mut s.blocks {
+            b.at_ns += shift_ns;
+        }
+        s
+    }
+
+    fn assert_load(failure: &str) {
+        let marker = format!("{LOAD_VERDICT} start");
+        assert!(failure.starts_with(&marker), "{failure}");
+    }
+
+    fn assert_plain(failure: &str) {
+        assert!(failure.starts_with("start"), "{failure}");
     }
 
     #[test]
-    #[should_panic(expected = "within 6000000 ns")]
-    fn a_restart_of_both_sides_keeps_the_narrow_bound() {
-        start(&stalled(2 * P + 8000), &nudged(2 * P + 5000));
+    fn both_sides_stalling_together_is_load() {
+        let failure = start_failure(
+            &stalled_by(BEFORE_NS, 2 * P + 5000, OWN_STALL_NS),
+            &stalled_by(0, 2 * P + 5000, REFERENCE_STALL_NS),
+        );
+        assert_load(&failure);
+        for said in ["by [968", "the reference by [544"] {
+            assert!(failure.contains(said), "{failure}");
+        }
     }
 
     #[test]
-    #[should_panic(expected = "melosik restarted its own at")]
-    fn a_restart_of_both_sides_before_the_first_click_is_not_load() {
-        start(&stalled(P - 8000), &nudged(P - 5000));
+    fn a_stall_of_melosik_alone_is_not_load() {
+        let own = stalled_by(BEFORE_NS, 2 * P + 5000, OWN_STALL_NS);
+        assert_plain(&start_failure(&own, &shifted(0)));
     }
 
     #[test]
-    #[should_panic(expected = "within 13000000 ns")]
-    fn a_click_after_a_restart_of_the_reference_is_still_bounded() {
-        let reference = side(6 * P, &CLICKED, 0, (3 * P + 5000, 14_000_000));
-        start(&shifted(0), &reference);
+    fn an_offset_the_stalls_of_both_sides_do_not_explain_is_not_load() {
+        let mut own = stalled_by(BEFORE_NS, 2 * P + 5000, OWN_STALL_NS);
+        // 10 ms late in the audio itself, which no restart accounts for.
+        own.mono[3 * P] = 0;
+        own.mono[3 * P + 441] = CLICK_PEAK;
+        own.clicks[2] = 3 * P + 441;
+        let reference = stalled_by(0, 2 * P + 5000, REFERENCE_STALL_NS);
+        assert_plain(&start_failure(&own, &reference));
+    }
+
+    #[test]
+    fn a_stall_of_melosik_the_reference_takes_after_the_click_is_not_load() {
+        let failure = start_failure(
+            &stalled_by(BEFORE_NS, 3 * P - 1500, 50_000_000),
+            &stalled_by(0, 4 * P + 500, 2_000_000),
+        );
+        assert_plain(&failure);
+    }
+
+    #[test]
+    fn another_stall_of_melosik_a_second_later_is_not_load() {
+        let mut own = stalled_by(BEFORE_NS, 2 * P + 5000, OWN_STALL_NS);
+        for b in own.blocks.iter_mut().filter(|b| b.first >= 4 * P + 5000) {
+            b.at_ns += 2_000_000;
+        }
+        let reference = stalled_by(0, 2 * P + 5000, REFERENCE_STALL_NS);
+        assert_plain(&start_failure(&own, &reference));
+    }
+
+    #[test]
+    fn both_sides_stalling_before_the_first_click_is_load() {
+        let failure = start_failure(
+            &stalled_by(BEFORE_NS, P - 5000, OWN_STALL_NS),
+            &stalled_by(0, P - 5000, REFERENCE_STALL_NS),
+        );
+        assert_load(&failure);
+        assert!(failure.contains("melosik restarted its own"), "{failure}");
+    }
+
+    #[test]
+    fn an_unexplained_offset_after_stalls_before_the_first_click_is_not_load() {
+        let failure = start_failure(
+            &stalled_by(-8_000_000, P - 5000, OWN_STALL_NS),
+            &stalled_by(0, P - 5000, REFERENCE_STALL_NS),
+        );
+        assert_plain(&failure);
+    }
+
+    #[test]
+    fn a_reference_stall_beyond_the_wider_bound_is_load() {
+        let reference = stalled_by(0, 3 * P + 5000, 14_000_000);
+        assert_load(&start_failure(&shifted(0), &reference));
+    }
+
+    #[test]
+    fn an_offset_beyond_the_wider_bound_a_reference_stall_does_not_explain_is_red() {
+        let reference = stalled_by(0, 3 * P + 5000, 4_000_000);
+        let failure = start_failure(&shifted(-10_000_000), &reference);
+        assert_plain(&failure);
     }
 
     #[test]

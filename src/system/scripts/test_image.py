@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM = os.path.dirname(HERE)
@@ -47,6 +48,8 @@ LABEL="net_name_slot_end"
 sys.path.insert(0, HERE)
 import image  # noqa: E402
 import test_battery_curve  # noqa: E402
+import test_legal  # noqa: E402
+import test_sources  # noqa: E402
 
 LIBS = ["libasound.so.2", "libinput.so.10", "libxkbcommon.so.0", "libudev.so.1", "libgcc_s.so.1",
         "libm.so.6", "libc.so.6", "ld-linux-armhf.so.3"]
@@ -145,8 +148,13 @@ def make_tree(root):
     os.makedirs(os.path.join(kout, "kmod/lib/modules/5.10.160/extra"))
     write(os.path.join(kout, "kmod/lib/modules/5.10.160/extra/aic8800_fdrv.ko"),
           "\0parm=he_on:Enable HE (Default: 1)\0parmtype=he_on:bool\0")
+    os.makedirs(os.path.join(kout, "kmod/lib/modules/5.10.160/kernel/drivers"))
+    write(os.path.join(kout, "kmod/lib/modules/5.10.160/kernel/drivers/goodix.ko"), "")
     os.makedirs(fw)
     open(os.path.join(fw, "fmacfw_8800dc.bin"), "w").close()
+    buildroot = os.path.join(root, "buildroot-src")
+    test_legal.add_sources(Path(kout), Path(buildroot))
+    write(os.path.join(root, "NOTICES-std.txt"), test_legal.STD)
     keyring = os.path.join(root, "keyring.pem")
     write(keyring, "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n")
     # Buildroot's own, in a tree that a previous build has already been through.
@@ -160,8 +168,13 @@ def make_tree(root):
     write(notices, "Melosik (armv7-unknown-linux-gnueabihf).\n\nCRATES\na 1 | MIT | [1]\nEND\n[1] Text of: a 1\n")
     env = dict(os.environ, MELOSIK_NOTICES=notices, MELOSIK_KERNEL_OUT=kout, MELOSIK_WIFI_FW=fw,
                MELOSIK_KEYRING=keyring, MELOSIK_BRIDGE=make_bridge(root),
-               MELOSIK_VERSION="0.12.0+g0123abcd.dirty")
-    subprocess.run(["sh", os.path.join(BOARD, "post-build.sh"), tree], env=env, check=True)
+               MELOSIK_VERSION="0.12.0+g0123abcd.dirty", MELOSIK_BUILDROOT=buildroot)
+    # Set by Buildroot only: the host tests run with the Python that runs this file.
+    env.pop("HOST_DIR", None)
+    run = subprocess.run(["sh", os.path.join(BOARD, "post-build.sh"), tree], env=env, text=True,
+                         stdout=subprocess.PIPE)
+    if run.returncode != 0:
+        raise SystemExit(f"FAILED: post-build.sh on the fixture\n{run.stdout}")
     return tree
 
 
@@ -366,7 +379,7 @@ def markers_of(path):
 
 
 def main():
-    failures = test_battery_curve.main()
+    failures = test_battery_curve.main() + test_legal.main() + test_sources.main()
     # A property of the encoder fitted, which nothing else on the host can tell.
     if knob_of(CONFIG) != (2, True):
         print(f"FAILED: [inputs.knob] of {CONFIG} needs steps_per_notch = 2 and reversed = true")
@@ -460,6 +473,64 @@ def main():
         broken("busybox-no-version", "busybox: no version in /bin/busybox",
                lambda t: write(os.path.join(t, "bin/busybox"), b"\x7fELF", "wb"))
         gz = "usr/share/doc/melosik/NOTICES.txt.gz"
+        def licences(old, new):
+            """The list of the image with one change."""
+            def f(tree):
+                path = os.path.join(tree, image.LICENCES.lstrip("/"))
+                with gzip.open(path, "rt") as fh:
+                    text = fh.read()
+                assert re.search(old, text, re.M | re.S), old
+                with gzip.open(path, "wt") as fh:
+                    fh.write(re.sub(old, new, text, count=1, flags=re.M | re.S))
+            return f
+
+        listed = image.LICENCES.lstrip("/")
+        module = "/lib/modules/5.10.160/kernel/drivers/goodix.ko"
+        broken("licences-missing", f"licences: {image.LICENCES}: ", lambda t: os.remove(os.path.join(t, listed)))
+        broken("licences-empty", "licences: ", lambda t: write(os.path.join(t, listed), b"", "wb"))
+        broken("licences-truncated", "no FILES section", licences(r"\nFILES\n.*", "\n"))
+        broken("licences-of-nothing", "lists nothing", licences(r"^COMPONENTS\n.*?^END$", "COMPONENTS\nEND"))
+        broken("licences-of-another-image", "is not the one of this image",
+               licences(r"0\.12\.0\+g0123abcd\.dirty", "0.11.0"))
+        broken("licences-package-without-licence", "libzlib 1.4: no licence", licences(r"\| Zlib \|", "|  |"))
+        broken("licences-package-unknown", "libzlib 1.4: no licence", licences(r"\| Zlib \|", "| unknown |"))
+        broken("licences-package-without-reference", "libzlib 1.4: no licence text",
+               licences(r"^(libzlib [^\n]* \|) \[\d+\]$", r"\1 "))
+        broken("licences-package-not-saved", "libzlib 1.4: no licence", licences(r"\| Zlib \|", "| not saved |"))
+        broken("licences-note-instead-of-a-text", "aic8800-driver 824b817f889c: no licence text",
+               licences(r"^(aic8800-driver [^\n]* \|) \[\d+\]$", r"\1 "))
+        broken("licences-no-text-without-a-note", "libzlib 1.4: no text, and no note",
+               licences(r"^(libzlib [^\n]* \|) \[\d+\]$", r"\1 no text"))
+        for part in image.LICENSED_ALWAYS:
+            broken(f"licences-without-{part}", f"licences: {part} is not in the list",
+                   licences(rf"^{part} [^\n]*\n(  note: [^\n]*\n)?", ""))
+        broken("licences-without-ca-certificates", "licences: ca-certificates is not in the list",
+               licences(r"^ca-certificates [^\n]*\n", ""))
+        broken("licences-without-tzdata", "licences: tzdata is not in the list",
+               lambda t: os.makedirs(os.path.join(t, "usr/share/zoneinfo")))
+        broken("licences-without-xkeyboard-config", "licences: xkeyboard-config is not in the list",
+               lambda t: os.makedirs(os.path.join(t, "usr/share/X11/xkb")))
+        broken("licences-without-version", "licences: no /etc/melosik/version",
+               lambda t: os.remove(os.path.join(t, "etc/melosik/version")))
+        broken("licences-text-missing", "libzlib 1.4: text [",
+               licences(r"\n={78}\n\[\d+\] Text of: libzlib 1\.4\n={78}\n.*?(?=\n={78}\n)", ""))
+        broken("licences-text-empty", "libzlib 1.4: text [",
+               licences(r"(Text of: libzlib 1\.4\n={78}\n).*?(?=\n={78}\n)", r"\1"))
+        broken("licences-std-missing", "rust-std 1.100.1: NOTICES-std.txt.gz is not in the image",
+               lambda t: os.remove(os.path.join(t, "usr/share/doc/melosik/NOTICES-std.txt.gz")))
+        std = "usr/share/doc/melosik/NOTICES-std.txt.gz"
+        broken("licences-std-empty", "rust-std 1.100.1: NOTICES-std.txt.gz is empty",
+               lambda t: write(os.path.join(t, std), gzip.compress(b"\n"), "wb"))
+        broken("licences-std-unreadable", "rust-std 1.100.1: NOTICES-std.txt.gz: ",
+               lambda t: write(os.path.join(t, std), b"plain text", "wb"))
+        broken("licences-module-not-listed", f"licences: {module} is not in the list",
+               licences(rf"^{re.escape(module)} [^\n]*\n", ""))
+        broken("licences-module-without-owner", f"licences: {module} belongs to no listed component",
+               licences(rf"^({re.escape(module)} \|) linux$", r"\1 "))
+        broken("licences-program-not-listed", "licences: /usr/bin/stray is not in the list",
+               lambda t: write(os.path.join(t, "usr/bin/stray"), fake_elf([LIBS[-1]]), "wb"))
+        broken("licences-firmware-not-listed", "licences: /lib/firmware/other.bin is not in the list",
+               lambda t: write(os.path.join(t, "lib/firmware/other.bin"), "x"))
         broken("notices-missing", "notices:", lambda t: os.remove(os.path.join(t, gz)))
         broken("notices-empty", "notices:", lambda t: write(os.path.join(t, gz), b"", "wb"))
         broken("notices-not-notices", "holds no licence text",

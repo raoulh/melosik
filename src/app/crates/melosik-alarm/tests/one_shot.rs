@@ -3,8 +3,8 @@
 // Clippy's in-tests exemption does not reach the helpers of an integration test.
 #![allow(clippy::unwrap_used)]
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cell::Cell;
+use std::sync::Once;
 use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
@@ -56,6 +56,10 @@ fn off() -> LocalAlarm {
 }
 
 fn started(saved: Saved, now: SystemTime) -> Scheduler {
+    // One subscriber for all the tests, before the first of them logs: a scoped one misses a
+    // line that another thread was the first to reach.
+    static LOG: Once = Once::new();
+    LOG.call_once(|| tracing::subscriber::set_global_default(Log).unwrap());
     let cfg = AlarmConfig {
         fallback_delay: 30 * SEC,
         catch_up_max: 10 * MIN,
@@ -386,18 +390,16 @@ fn an_alarm_changed_from_the_screen_is_not_turned_off_behind_it() {
 #[test]
 fn a_server_that_refuses_is_told_again_a_few_times_then_followed() {
     let (mut s, mut now) = returned();
-    let log = Log::default();
-    tracing::subscriber::with_default(log.clone(), || {
-        for _ in 0..MAX_TRIES {
-            assert_eq!(orders(&list(&mut s, vec![one_shot()], now)), ["once"]);
-            assert!(is_off(&s, now));
-            assert_eq!(log.warnings(), 0);
-            became(&mut s, Outcome::Failed, now + SEC);
-            now += 2 * SEC;
-        }
-        assert_eq!(orders(&list(&mut s, vec![one_shot()], now)), [""; 0]);
-    });
-    assert_eq!(log.warnings(), 1);
+    WARNINGS.set(0);
+    for _ in 0..MAX_TRIES {
+        assert_eq!(orders(&list(&mut s, vec![one_shot()], now)), ["once"]);
+        assert!(is_off(&s, now));
+        assert_eq!(WARNINGS.get(), 0);
+        became(&mut s, Outcome::Failed, now + SEC);
+        now += 2 * SEC;
+    }
+    assert_eq!(orders(&list(&mut s, vec![one_shot()], now)), [""; 0]);
+    assert_eq!(WARNINGS.get(), 1);
     assert_eq!(s.alarms(), [one_shot()]);
     assert_eq!(s.saved().rung, []);
 }
@@ -640,15 +642,12 @@ fn the_file_is_written_no_more_often_than_the_ring_needs() {
     assert_eq!(writes(&out), 1);
 }
 
-/// Counts the warnings.
-#[derive(Clone, Default)]
-struct Log(Arc<AtomicUsize>);
-
-impl Log {
-    fn warnings(&self) -> usize {
-        self.0.load(Ordering::Relaxed)
-    }
+thread_local! {
+    static WARNINGS: Cell<usize> = const { Cell::new(0) };
 }
+
+/// Counts the warnings of each test.
+struct Log;
 
 impl Subscriber for Log {
     fn enabled(&self, meta: &Metadata<'_>) -> bool {
@@ -664,7 +663,7 @@ impl Subscriber for Log {
     fn record_follows_from(&self, _: &Id, _: &Id) {}
 
     fn event(&self, _: &Event<'_>) {
-        self.0.fetch_add(1, Ordering::Relaxed);
+        WARNINGS.set(WARNINGS.get() + 1);
     }
 
     fn enter(&self, _: &Id) {}

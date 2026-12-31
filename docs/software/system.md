@@ -115,7 +115,9 @@ The first publication of an image must join:
 - the content of `sources/`, at the same place as the image and for as long as the image is there;
 - the commit of the image, on the public repository.
 
-The Wi-Fi firmware is published although no licence is stated for it (D-35).
+The Wi-Fi firmware is published in the image although no licence is stated for it (D-35). To be
+confirmed before publishing: the archives of the driver and of U-Boot also hold this firmware and
+the Rockchip programs, as the SDK ships them.
 
 ## Board config
 

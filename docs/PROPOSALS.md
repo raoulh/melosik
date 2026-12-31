@@ -3,6 +3,16 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-19 — A HE-AAC file in the library of the LMS bench    state: proposed
+- Repository: melosik (`bin/lib/lms_bench.sh`, one line)
+- Revealed by: SQ-223, implementer, 2026-12-31
+- Gap: the bench copies a fixed list of audio fixtures into the library of its test server. The new
+  HE-AAC file is not in it, so its case, already written, would not find the file.
+- Proposal: add `sine-he.m4a` to that list. Nothing else changes in the bench.
+- Impact: without it, a HE-AAC file served by a real LMS is not checked before each merge; SQ-223
+  would then be merged without this case. No cost: a quarter of a second of sound.
+- Decision of the human:
+
 ## P-18 — Guards of a gathered branch, and what a red run says    state: proposed
 - Repository: melosik (`bin/verify`, `bin/lib/mut_json.py`, `.github/workflows/verify.yml`)
 - Revealed by: SQ-202 to SQ-211 and SQ-215, orchestrator, 2026-12-30

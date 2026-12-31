@@ -15,6 +15,13 @@ of FFmpeg without its notices, and the decoders that need 60 to 90 % of the core
 Prices accepted: the crate is young and has one author, so we maintain the copy; its parametric
 stereo is the baseline one, so the stereo image is approximate on a stream with 34 bands or phases.
 
+## D-65 — A known version gives its tries back as soon as it runs (2026-12-31): decided
+A version confirmed once on a device is confirmed again a few seconds after the app runs, instead of
+one minute after its start (D-37, D-59). Reason: each start uses a try of its slot, and three power
+cuts within a minute sent a good version back to the older one, which was found on the board. A new
+version still has to hold its minute. In return, a known version that starts to crash in a loop
+after those seconds is no longer left by itself: the way back is by hand, as in D-59.
+
 ## D-64 — A one-shot alarm rung here is turned off on the server (2026-12-31): decided
 When the server is away at the due time, the device rings a one-shot alarm by itself; at the return
 of the server it turns that alarm off there, as LMS does when it rings one. Reason: without it the

@@ -18,11 +18,18 @@ use crate::process::{self, Failure};
 /// The criteria must be met within this after the start of the process.
 pub const WINDOW: Duration = Duration::from_secs(30);
 
-/// Window and hold under the fault that keeps a test short.
+/// Window and hold under the fault that keeps a test short. The hold of a known version is
+/// short enough to be the real one there too.
 pub const SHORT_CONFIRM: (Duration, Duration) = (Duration::from_secs(20), Duration::from_secs(2));
 
-/// How long after the start the criteria must keep holding, at least.
+/// How long after the start the criteria must keep holding, at least, for a version the record
+/// does not know.
 pub const HOLD_MIN: Duration = Duration::from_secs(60);
+
+/// How long a version the record knows must keep running, counted from `running`. A power cut
+/// before its end costs a boot try, and three in a row bring the other slot back. Several
+/// periods of the counters: on a healthy start each has moved by its end.
+pub const KNOWN_HOLD: Duration = Duration::from_secs(5);
 
 /// The criteria are flags and counters, not events: they are looked at on a timer.
 pub const POLL: Duration = Duration::from_secs(1);
@@ -151,10 +158,12 @@ impl Track {
 
 pub struct Plan {
     pub command: Option<Vec<String>>,
-    /// Taken first thing in `main`: both deadlines count from it, not from this task.
+    /// Taken first thing in `main`: the window and `hold` count from it, not from this task.
     pub start: Instant,
     pub window: Duration,
     pub hold: Duration,
+    /// Instead of `hold` for a version the record knows, and from the moment it runs.
+    pub known_hold: Duration,
     pub poll: Duration,
     pub stall: Duration,
     pub run_limit: Duration,
@@ -179,6 +188,7 @@ impl Plan {
             start,
             window: WINDOW,
             hold: HOLD_MIN.max(Duration::from_secs(u64::from(watchdog_s) * 2)),
+            known_hold: KNOWN_HOLD,
             poll: POLL,
             stall: STALL_MIN.max(Duration::from_secs(u64::from(watchdog_s))),
             run_limit: RUN_LIMIT,
@@ -210,15 +220,15 @@ async fn nap(poll: Duration, deadline: Instant) {
 
 /// Calls `running` once the app runs, however late, then, with a command, waits for the criteria
 /// within the window, watches them until the hold ends and runs the command. The criteria are the
-/// healthy ones, or only the running ones for a version the record knows. A start slower than the
-/// window is never confirmed. The io runtime answering is shown by this task running at all.
+/// healthy ones, or only the running ones and a short hold for a version the record knows, longer
+/// when a counter has not moved since `running`. A start slower than the window is never confirmed.
+/// The io runtime answering is shown by this task running at all.
 pub async fn confirm(
     plan: &Plan,
     mut probe: impl FnMut() -> Snapshot,
     running: impl FnOnce(),
 ) -> Outcome {
     let by = plan.start + plan.window;
-    let until = plan.start + plan.hold;
     let not_alive = |mut lacking: Vec<&str>| {
         if lacking.is_empty() {
             lacking.push("a start within the window");
@@ -231,22 +241,23 @@ pub async fn confirm(
         Outcome::NotAlive
     };
     let mut late = None;
-    loop {
-        let lacking = missing_running(&probe());
+    let (ran, at_running) = loop {
+        let snap = probe();
+        let lacking = missing_running(&snap);
         // Before looking at success, here and below: what comes past the deadline is late too.
         if late.is_none() && Instant::now() >= by {
             late = Some(not_alive(lacking.clone()));
         }
         if lacking.is_empty() {
             running();
-            break;
+            break (Instant::now(), snap);
         }
         if late.is_some() {
             sleep(plan.poll).await;
         } else {
             nap(plan.poll, by).await;
         }
-    }
+    };
     if let Some(outcome) = late {
         return outcome;
     }
@@ -257,21 +268,38 @@ pub async fn confirm(
     let standing = tokio::task::spawn_blocking(move || record.standing())
         .await
         .unwrap_or(Standing::Unknown);
-    let missing = if standing == Standing::Confirmed {
+    let known = standing == Standing::Confirmed;
+    let (missing, until): (fn(&Snapshot) -> Vec<&'static str>, _) = if known {
         tracing::info!("this version was confirmed before: running is enough");
-        missing_running
+        (missing_running, ran + plan.known_hold)
     } else {
-        missing_healthy
+        (missing_healthy, plan.start + plan.hold)
     };
-    loop {
-        let lacking = missing(&probe());
-        if Instant::now() >= by {
-            return not_alive(lacking);
+    let (hold, from) = if known {
+        (plan.known_hold, "running")
+    } else {
+        (plan.hold, "the start")
+    };
+    let lost = |lacking: Vec<&str>, within: Duration| {
+        tracing::warn!(
+            missing = lacking.join(", "),
+            "lost within {within:?} of {from}; the system is not confirmed"
+        );
+        Outcome::Lost
+    };
+    // A known version has already met its criteria within the window: a slow read of the record
+    // must not take its hold away.
+    if !known {
+        loop {
+            let lacking = missing(&probe());
+            if Instant::now() >= by {
+                return not_alive(lacking);
+            }
+            if lacking.is_empty() {
+                break;
+            }
+            nap(plan.poll, by).await;
         }
-        if lacking.is_empty() {
-            break;
-        }
-        nap(plan.poll, by).await;
     }
     let now = Instant::now();
     let first = probe();
@@ -290,16 +318,35 @@ pub async fn confirm(
             lacking.push(ALARM_STALLED);
         }
         if !lacking.is_empty() {
-            tracing::warn!(
-                missing = lacking.join(", "),
-                "lost within {:?} of the start; the system is not confirmed",
-                plan.hold
-            );
-            return Outcome::Lost;
+            return lost(lacking, hold);
         }
     }
-    if standing == Standing::Confirmed {
-        let absent = missing_healthy(&probe());
+    if known {
+        // The short hold ends before the stall limit, which can then say nothing: a counter that
+        // has not moved yet has until that limit, as the watchdog gives it.
+        let limit = ran + plan.stall;
+        let snap = loop {
+            let snap = probe();
+            let lacking = missing(&snap);
+            if !lacking.is_empty() {
+                return lost(lacking, plan.stall);
+            }
+            let mut still = Vec::new();
+            if snap.screen && !snap.ui_gone && snap.ui_beats == at_running.ui_beats {
+                still.push(UI_STALLED);
+            }
+            if snap.alarm_beats == at_running.alarm_beats {
+                still.push(ALARM_STALLED);
+            }
+            if still.is_empty() {
+                break snap;
+            }
+            if Instant::now() >= limit {
+                return lost(still, plan.stall);
+            }
+            nap(plan.poll, limit).await;
+        };
+        let absent = missing_healthy(&snap);
         if !absent.is_empty() {
             tracing::warn!(
                 missing = absent.join(", "),
@@ -368,6 +415,7 @@ mod tests {
             start: Instant::now(),
             window: NEVER,
             hold: 3 * MS,
+            known_hold: 3 * MS,
             poll: MS,
             stall: NEVER,
             run_limit: NEVER,
@@ -787,11 +835,190 @@ mod tests {
         }
     }
 
+    /// `bare`, with an alarm task that beats at each look.
+    fn bare_beating() -> impl FnMut() -> Snapshot {
+        let mut alarm_beats = 0;
+        move || {
+            alarm_beats += 1;
+            Snapshot {
+                alarm_beats,
+                ..bare()
+            }
+        }
+    }
+
+    /// A start with the limits of the binary, on a paused clock. The command cannot start, so it
+    /// costs no time: `Failed` says that it was asked for, and the time is when.
+    fn asked(record: Record, state: impl Fn(Duration) -> Snapshot) -> (Outcome, Duration, String) {
+        asked_after(Duration::ZERO, Duration::ZERO, record, state)
+    }
+
+    /// `asked`, first looked at `age` after the start, with a record that takes `read` to be read.
+    fn asked_after(
+        age: Duration,
+        read: Duration,
+        record: Record,
+        state: impl Fn(Duration) -> Snapshot,
+    ) -> (Outcome, Duration, String) {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        let ((out, at), log) = logged(|| {
+            rt.block_on(async {
+                let start = Instant::now() - age;
+                let command = Some(vec!["/nonexistent/melosik-mark-good".into()]);
+                let mut plan = Plan::new(command, start, WATCHDOG_S, RealtimeCpu::current());
+                plan.record = record;
+                // The only blocking thread is busy, so the record is not read before the clock has
+                // moved, however fast the disk.
+                let (free, busy) = std::sync::mpsc::channel::<()>();
+                tokio::task::spawn_blocking(move || busy.recv());
+                let (out, ()) = tokio::join!(
+                    biased;
+                    confirm(&plan, || state(start.elapsed()), || {}),
+                    async move {
+                        if !read.is_zero() {
+                            tokio::time::advance(read).await;
+                        }
+                        drop(free);
+                    }
+                );
+                (out, start.elapsed())
+            })
+        });
+        (out, at, log)
+    }
+
+    /// What an app shows that starts to run at `ran`, its counters beating each second.
+    fn runs_from(ran: Duration, at: Duration) -> Snapshot {
+        let beats = (at + POLL).saturating_sub(ran).as_secs();
+        Snapshot {
+            ui_beats: beats,
+            alarm_beats: beats,
+            ..good()
+        }
+    }
+
+    const RAN: Duration = Duration::from_secs(2);
+    const WATCHDOG_S: u32 = 10;
+    const STALL: Duration = Duration::from_secs(WATCHDOG_S as u64);
+
+    /// `runs_from(RAN)`, with one counter that does not move from `running` to `beats_at`.
+    fn still_to(ui: bool, beats_at: Duration, at: Duration) -> Snapshot {
+        let mut snap = runs_from(RAN, at);
+        if at < beats_at {
+            let still = if ui {
+                &mut snap.ui_beats
+            } else {
+                &mut snap.alarm_beats
+            };
+            *still = (*still).min(1);
+        }
+        snap
+    }
+
+    #[test]
+    fn a_known_version_is_asked_for_soon_after_it_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = known(dir.path(), dir.path());
+        let (out, at, log) = asked(p.record, |at| runs_from(RAN, at));
+        assert_eq!((out, at), (Outcome::Failed, RAN + KNOWN_HOLD), "{log}");
+    }
+
+    #[test]
+    fn a_version_the_record_does_not_hold_keeps_the_long_hold() {
+        for (version, content) in [("1.1", None), ("", None), ("1.0", Some("broken ["))] {
+            let dir = tempfile::tempdir().unwrap();
+            known(dir.path(), dir.path());
+            if let Some(content) = content {
+                std::fs::write(dir.path().join(crate::confirmed::FILE), content).unwrap();
+            }
+            let record = record(dir.path(), version);
+            let (out, at, log) = asked(record, |at| runs_from(RAN, at));
+            assert_eq!((out, at), (Outcome::Failed, HOLD_MIN), "{version:?}: {log}");
+        }
+    }
+
+    #[test]
+    fn a_known_version_that_runs_late_in_the_window_keeps_its_whole_hold() {
+        let dir = tempfile::tempdir().unwrap();
+        let record = || known(dir.path(), dir.path()).record;
+        let ran = WINDOW - POLL;
+        let (out, at, log) = asked(record(), |at| runs_from(ran, at));
+        assert_eq!((out, at), (Outcome::Failed, ran + KNOWN_HOLD), "{log}");
+        let (out, _, log) = asked(record(), |at| runs_from(WINDOW, at));
+        assert_eq!(out, Outcome::NotAlive, "{log}");
+    }
+
+    #[test]
+    fn a_slow_read_of_the_record_takes_nothing_from_the_hold_of_a_known_version() {
+        let ran = WINDOW - Duration::from_millis(100);
+        let read = Duration::from_millis(200);
+        let dir = tempfile::tempdir().unwrap();
+        let known = || known(dir.path(), dir.path()).record;
+        let (out, at, log) = asked_after(ran, read, known(), |at| runs_from(ran, at));
+        assert_eq!((out, at), (Outcome::Failed, ran + KNOWN_HOLD), "{log}");
+        let (out, at, log) = asked_after(ran, read, known(), |at| Snapshot {
+            alarm_beats: u64::from(at == ran),
+            ..runs_from(ran, at)
+        });
+        assert_eq!((out, at), (Outcome::Lost, ran + read + POLL), "{log}");
+        let new = record(dir.path(), "1.1");
+        let (out, _, log) = asked_after(ran, read, new, |at| runs_from(ran, at));
+        assert_eq!(out, Outcome::NotAlive, "{log}");
+    }
+
+    #[test]
+    fn a_known_version_with_a_counter_still_since_running_is_not_confirmed() {
+        for (ui, lacking, moving) in [
+            (true, UI_STALLED, ALARM_STALLED),
+            (false, ALARM_STALLED, UI_STALLED),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let p = known(dir.path(), dir.path());
+            let (out, at, log) = asked(p.record, |at| still_to(ui, Duration::MAX, at));
+            assert_eq!((out, at), (Outcome::Lost, RAN + STALL), "{log}");
+            assert!(log.contains("lost within 10s of running"), "{log}");
+            assert!(log.contains(lacking) && !log.contains(moving), "{log}");
+        }
+    }
+
+    #[test]
+    fn a_known_version_whose_counter_beats_late_is_asked_for_at_that_beat() {
+        for ui in [true, false] {
+            for beats_at in [RAN + KNOWN_HOLD + POLL, RAN + STALL] {
+                let dir = tempfile::tempdir().unwrap();
+                let p = known(dir.path(), dir.path());
+                let (out, at, log) = asked(p.record, |at| still_to(ui, beats_at, at));
+                assert_eq!((out, at), (Outcome::Failed, beats_at), "ui {ui}: {log}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_known_version_that_stops_running_while_a_beat_is_awaited_is_not_confirmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = known(dir.path(), dir.path());
+        let stops = RAN + KNOWN_HOLD + POLL;
+        let (out, at, log) = asked(p.record, |at| {
+            let mut snap = still_to(false, Duration::MAX, at);
+            if at >= stops {
+                snap.ui_beats = 0;
+            }
+            snap
+        });
+        assert_eq!((out, at), (Outcome::Lost, stops), "{log}");
+        assert!(log.contains(FIRST_FRAME), "{log}");
+    }
+
     #[test]
     fn a_version_confirmed_before_needs_neither_audio_nor_display() {
         let dir = tempfile::tempdir().unwrap();
         let mark = dir.path().join("good");
-        let (out, log, _) = go(&known(dir.path(), &mark), bare);
+        let (out, log, _) = go(&known(dir.path(), &mark), bare_beating());
         assert_eq!(out, Outcome::Confirmed);
         assert!(mark.exists());
         assert!(log.contains("WARN"), "{log}");
@@ -803,17 +1030,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mark = dir.path().join("good");
         let mut p = known(dir.path(), &mark);
-        p.hold = 300 * MS;
+        p.known_hold = 300 * MS;
         p.stall = 5 * MS;
-        let beats = Cell::new(0);
-        let probe = || {
-            beats.set(beats.get() + 1);
-            Snapshot {
-                alarm_beats: beats.get(),
-                ..bare()
-            }
-        };
-        let (out, log, _) = go(&p, probe);
+        let (out, log, _) = go(&p, bare_beating());
         assert_eq!(out, Outcome::Confirmed, "{log}");
         assert!(mark.exists());
         assert!(log.contains("WARN") && log.contains(DISPLAY), "{log}");
@@ -836,7 +1055,7 @@ mod tests {
         assert_eq!(p.record.standing(), Standing::Confirmed);
         std::fs::remove_file(&mark).unwrap();
         p.start = Instant::now();
-        assert_eq!(go(&p, bare).0, Outcome::Confirmed);
+        assert_eq!(go(&p, bare_beating()).0, Outcome::Confirmed);
         assert!(mark.exists());
     }
 
@@ -890,7 +1109,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let mark = dir.path().join("good");
             let mut p = known(dir.path(), &mark);
-            p.hold = 300 * MS;
+            p.known_hold = 300 * MS;
             p.stall = 5 * MS;
             let beats = Cell::new(0);
             let probe = || {

@@ -108,6 +108,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-223](tasks/SQ-223.md) | HE-AAC radios and files play at their full bandwidth | in progress | — | implementer | reviewer, embedded-reviewer | 🔨 | decoder chosen (D-66): the copy, the adapter, the fixtures |
+| [SQ-230](tasks/SQ-230.md) | Short power cuts do not bring an older version back | merged (PR #186) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board check in `scratch/SQ-230/notes.md` (power cuts, serial console) |
 | [SQ-228](tasks/SQ-228.md) | A slow menu page no longer holds the keys | merged (PR #183) | — | implementer | reviewer | ⏸ | human: on-board check in `scratch/SQ-228/notes.md` (4 min), with a slow menu |
 | [SQ-221](tasks/SQ-221.md) | a one-shot alarm rung by a wrong clock rings at its real time | merged (PR #179) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-221/notes.md` (13 min, by day), with the test LMS |
 | [SQ-220](tasks/SQ-220.md) | M4A files: long ones play, a seek plays, no gap between tracks | merged (PR #177) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-220/notes.md` |
@@ -1301,6 +1302,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - the build covers the whole workspace, the notices only `-p melosik`: a feature enabled by a
     tool of the workspace could link a crate the file does not name, and `--check` would not see
     it, since it compares the script with itself.
+- Confirmation of a known version, left out of SQ-230 (reviews in `scratch/SQ-230/review/`):
+  - a counter that moves once after `running`, then stops within the 5 s, is confirmed all the
+    same; the watchdog stops the app afterwards;
+  - the read of `confirmed.toml` has no time limit: with a `/data` that no longer answers nothing
+    is confirmed, and the guard restarts the board after 5 min.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

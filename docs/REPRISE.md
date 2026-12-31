@@ -24,15 +24,15 @@ State as of 2026-12-31.
   USB-C takes the only USB controller from the bridge.
   It runs `0.2767.0` (main after SQ-224) on slot B since 2026-12-31, confirmed; slot A keeps
   `0.2514.0` as a way back. On the same day it had gone back to slot A by itself, probably after
-  power cuts shorter than the minute a start needs to be confirmed; SQ-230 is to shorten it. The
-  human validated on `0.2085.0` the menu of six tiles, the brightness, the night, the search with
-  TuneIn, the off view and the sound. The first start of an image writes the firmware of the
-  bridge over USB, at the first try and in half a second. The turns and the press of the knob
-  reach the app, and so do the Standby and Snooze buttons since 2026-12-31; Snooze is still to be
-  tried on an alarm that rings. The volume heard at once (SQ-198), the search of a better access
-  point (SQ-199) and the battery corrections (SQ-164) are to be judged by the human. The light
-  sensor answers since 2026-12-31, once the ADDR pin of its board was tied to GND: left free, it
-  gives no valid address.
+  power cuts shorter than the minute a start needs to be confirmed; the next image shortens it
+  (SQ-230). The human validated on `0.2085.0` the menu of six tiles, the brightness, the night,
+  the search with TuneIn, the off view and the sound. The first start of an image writes the
+  firmware of the bridge over USB, at the first try and in half a second. The turns and the press
+  of the knob reach the app, and so do the Standby and Snooze buttons since 2026-12-31; Snooze is
+  still to be tried on an alarm that rings. The volume heard at once (SQ-198), the search of a
+  better access point (SQ-199) and the battery corrections (SQ-164) are to be judged by the human.
+  The light sensor answers since 2026-12-31, once the ADDR pin of its board was tied to GND: left
+  free, it gives no valid address.
 - Software requirements set on 2026-12-15 (D-14 to D-18):
   - app in Rust, portable to any Linux, hardware described by the config;
   - UI adaptable to the screen size;
@@ -367,6 +367,9 @@ State as of 2026-12-31.
   [hardware/controls.md](hardware/controls.md).
   Every image carries the licences of all it holds, and one command gathers the sources to
   publish with it (SQ-229): [software/system.md](software/system.md).
+  A version that was confirmed once is confirmed again a few seconds after it runs, instead of a
+  minute after the start: three power cuts in that minute no longer bring an older version back
+  (SQ-230, D-65). Not yet tried on the board.
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -453,10 +456,11 @@ State as of 2026-12-31.
   bridge since (SQ-157), the INA219 gauge and the BH1750 light sensor on I2C, the RTC set from NTP,
   and a U-Boot patch so a held knob click no longer stops the boot in download mode. Built
   and checked on the host only: [hardware/controls.md](hardware/controls.md).
-  The app confirms its slot (SQ-53): once it is running and healthy (io, alarm, first frame
-  or headless, audio opened, the configured screen drawing) and holds so for a minute,
-  `system.healthy_command` runs, three tries at most, with no shell; `supervise` takes the
-  app as ready on its `running` milestone, so the local alarm never waits for audio or LMS:
+  The app confirms its slot (SQ-53): once it is running and healthy (io, alarm, first frame or
+  headless, audio opened, the configured screen drawing) and holds so for a minute, or for 5 s at
+  least when that version was confirmed before (SQ-230), `system.healthy_command` runs, three
+  tries at most, with no shell; `supervise` takes the app as ready on its `running` milestone, so
+  the local alarm never waits for audio or LMS:
   [software/architecture.md](software/architecture.md).
   A/B updates are merged (SQ-9, D-37): RAUC 1.15 with the try counter in a redundant U-Boot
   environment, signed bundles built by `bin/build` with a development key kept in the
@@ -608,6 +612,7 @@ State as of 2026-12-31.
 - SQ-218: the trial of `scratch/SQ-218/notes.md`, with an image that contains it and the test LMS.
 - SQ-221: the trial of `scratch/SQ-221/notes.md`, with an image that contains it and the test LMS.
 - SQ-228: the trial of `scratch/SQ-228/notes.md` (4 min), with an image that contains it.
+- SQ-230: the trial of `scratch/SQ-230/notes.md`, with an image that contains it.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -758,12 +763,12 @@ State as of 2026-12-31.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, next: a known version confirmed as soon as it runs (SQ-230), then the radios in HE-AAC
-  (SQ-223). The image `0.2767.0` is to be measured on the board (start, memory, frame rate)
-  against `0.2514.0`. The guards of a gathered branch wait for the answer to P-18. The light
-  sensor works on the bench and its hand test is to come (SQ-172). The cells of the battery module
-  are held by the acrylic plate delivered with it, as the human asked, and the 12.6 V jack by a
-  slide (SQ-178): to be assembled.
+- Code, next: the radios in HE-AAC (SQ-223), whose decoder is to be measured on the board first.
+  The image `0.2767.0` is to be measured on the board (start, memory, frame rate) against
+  `0.2514.0`. The guards of a gathered branch wait for the answer to P-18. The light sensor works
+  on the bench and its hand test is to come (SQ-172). The cells of the battery module are held by
+  the acrylic plate delivered with it, as the human asked, and the 12.6 V jack by a slide
+  (SQ-178): to be assembled.
 - Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) and of the 1280×400 strip of
   [SPEC-strip.md](design/ui/SPEC-strip.md) is done. The wide Clock (SQ-151) was validated by the
   human on the PC on 2026-12-28; the other pages are to be seen there, the strip included.

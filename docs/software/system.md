@@ -1147,16 +1147,55 @@ by the guard. An app that does not run is still not confirmed. The record is
 `/data/melosik/confirmed.toml`: without `/data`, or before the first confirmation by a version
 that writes it, the app asks for both.
 
+The two are not confirmed at the same time either: a version confirmed before is 5 s after
+`running`, or a few seconds later when the UI or the alarm task is late to beat; a new one 60 s
+after the start of the app at the earliest, or twice `system.watchdog_s` when that is longer.
+
 A new version is different: installed while the sound card is missing or the configured screen
 does not open (by the automatic update too, which can now run in that case), it is not
 confirmed, falls back after three tries, and is not installed again (`update.installed`,
 [below](#download-and-install)).
 
 The price is that a version confirmed before which has gone bad but still runs stays confirmed,
-and nothing falls back from it. Once the other slot is known to hold a complete image, it is
-booted by hand with the last commands of
-[Writing an image on the other slot](#writing-an-image-on-the-other-slot), with the names of
-that slot. Deleting `/data/melosik/confirmed.toml` makes the app ask for both again.
+and nothing falls back from it. It is the same for one that crashes in a loop, or resets the
+board, more than 5 s after `running`: its first run confirms the slot, and the guard has nothing
+left to do. `supervise` starts the app again after each crash, about 40 s later at most, and an
+alarm in progress [sounds again](alarm.md#after-a-restart) at each start, in pieces. One that
+crashes earlier than that at each start still falls back.
+
+The slot being confirmed, an update may also replace the other slot, and with it the version to go
+back to.
+
+Once the other slot is known to hold a complete image, it is booted by hand with the last
+commands of [Writing an image on the other slot](#writing-an-image-on-the-other-slot), with the
+names of that slot. Deleting `/data/melosik/confirmed.toml` makes the app ask for both again.
+
+#### Power cuts during the start
+
+U-Boot takes a try at each boot and only the confirmation gives them back: three starts in a row
+cut before it, by a bad contact for instance, bring the other slot back, whatever the version.
+
+Measured on the board on 2026-12-31, on the first start of a new version (`0.2767.0`), in seconds
+after the start of the kernel:
+
+| Moment | Time |
+|---|---|
+| the app starts | 5.3 |
+| `config_loaded` | 5.47 |
+| `audio_open` | 5.67 |
+| `first_frame` | 6.62 |
+| `running` | 7.27 |
+| confirmed, as a new version | about 65.5 |
+
+A version confirmed before is confirmed at least 5 s after `running`: **about 12.5 s after the start
+of the kernel** at the earliest, computed from this start and not yet measured on the board. The
+time U-Boot takes before the kernel comes on top of every figure here, and is not measured.
+
+What remains:
+
+- a start cut before that moment still uses a try: three in a row, and the other slot starts;
+- a new version cut three times before its confirmation, in about its first minute, falls back as
+  one that does not work.
 
 ### Hardware watchdog
 

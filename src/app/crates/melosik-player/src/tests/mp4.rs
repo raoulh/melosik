@@ -1,4 +1,9 @@
-//! MP4 files built around the audio of a fixture.
+//! MP4 files built around the audio of a fixture, and what LMS sends of them after a seek.
+
+use std::io::Read;
+
+use super::codecs::AAC_M4A;
+use crate::mp4::{Header, Track, taken};
 
 pub(super) fn boxed(name: &[u8; 4], body: &[u8]) -> Vec<u8> {
     let len = u32::try_from(body.len() + 8).unwrap();
@@ -75,6 +80,18 @@ impl<'a> M4a<'a> {
 
     pub(super) fn whole(&self) -> Vec<u8> {
         [self.head(0), self.audio(0)].concat()
+    }
+
+    /// The stream sent from sample `from`: tables cut and nothing else rewritten, boxes without
+    /// a content left out while the offsets and the sizes of their parents count them.
+    pub(super) fn sought(&self, from: usize) -> Vec<u8> {
+        let mut head = self.head(from);
+        for empty in [b"\0\0\0\x08free", b"\0\0\0\x08ilst"] {
+            while let Some(at) = head.windows(8).position(|w| w == empty) {
+                head.drain(at..at + 8);
+            }
+        }
+        [head, self.audio(from)].concat()
     }
 
     fn audio(&self, from: usize) -> Vec<u8> {
@@ -199,4 +216,158 @@ impl<'a> M4a<'a> {
         .concat();
         boxed(b"trak", &[tkhd, boxed(b"mdia", &mdia)].concat())
     }
+}
+
+/// What symphonia is given of `bytes`, and what is told of the track.
+fn read_through(bytes: &[u8]) -> (Vec<u8>, Option<Track>) {
+    let (mut header, found) = Header::new(bytes);
+    let mut out = Vec::new();
+    let mut buf = [0; 7];
+    loop {
+        match header.read(&mut buf).unwrap() {
+            0 => return (out, taken(&found)),
+            n => out.extend_from_slice(&buf[..n]),
+        }
+    }
+}
+
+/// A file of one track, its boxes with their dates on 64 bits.
+fn wide(id: usize, length: [usize; 2], times: &[usize]) -> Vec<u8> {
+    let v1 = 0x0100_0000;
+    let stts = boxed(b"stts", &words(&[&[0, times.len() / 2], times].concat()));
+    let mdia = [
+        boxed(
+            b"mdhd",
+            &words(&[v1, 0, 0, 0, 0, 44_100, length[0], length[1], 0]),
+        ),
+        boxed(b"hdlr", b"\0\0\0\0\0\0\0\0soun\0\0\0\0\0\0\0\0\0\0\0\0\0"),
+        boxed(b"minf", &boxed(b"stbl", &stts)),
+    ]
+    .concat();
+    let tkhd = boxed(b"tkhd", &words(&[v1, 0, 0, 0, 0, id, 0]));
+    let trak = boxed(b"trak", &[tkhd, boxed(b"mdia", &mdia)].concat());
+    [
+        boxed(b"ftyp", b"M4A "),
+        boxed(b"moov", &trak),
+        boxed(b"mdat", b"audio"),
+    ]
+    .concat()
+}
+
+#[test]
+fn the_long_forms_of_the_boxes_are_read() {
+    let times = [3, 1024, 1, 500];
+    let file = wide(7, [1, 0], &times);
+    let (out, track) = read_through(&file);
+    assert_eq!(out, file);
+    let track = track.unwrap();
+    assert_eq!((track.id, track.length), (7, 3 * 1024 + 500));
+    assert_eq!(track.cut(), (1 << 32) - 3572);
+
+    let (_, track) = read_through(&wide(7, [0xffff_ffff, 0xffff_ffff], &times));
+    assert_eq!(track.unwrap().cut(), 0, "unknown length");
+    let (_, track) = read_through(&wide(7, [0, 3572 + 1023], &times));
+    assert_eq!(track.unwrap().cut(), 0, "less than a sample");
+    let (_, track) = read_through(&wide(7, [0, 3572 + 1024], &times));
+    assert_eq!(track.unwrap().cut(), 1024);
+}
+
+#[test]
+fn a_table_of_times_longer_than_a_read_is_added_up() {
+    let times: Vec<usize> = (0..3000).flat_map(|i| [2, 1000 + i % 2]).collect();
+    let (_, track) = read_through(&wide(1, [0, 0], &times));
+    assert_eq!(track.unwrap().length, 3000 * 2001);
+}
+
+#[test]
+fn an_mdat_with_its_size_on_64_bits_is_given_its_lost_boxes_too() {
+    let file = M4a {
+        empty_ilst: true,
+        // The room of the longer header, replaced below.
+        before: 8,
+        ..M4a::of(AAC_M4A)
+    };
+    let widen = |mut stream: Vec<u8>| {
+        let at = stream.windows(4).position(|w| w == b"mdat").unwrap() - 4;
+        let size = be32(&stream[at..]);
+        stream[at..at + 4].copy_from_slice(&1u32.to_be_bytes());
+        stream[at + 8..at + 16].copy_from_slice(&(size as u64).to_be_bytes());
+        (stream, at)
+    };
+    let (sought, at) = widen(file.sought(4));
+    let (out, track) = read_through(&sought);
+    assert!(track.is_some());
+    assert_eq!(out[..at], sought[..at]);
+    assert_eq!(&out[at..at + 8], b"\0\0\0\x08free");
+    assert_eq!(out[at + 8..], sought[at..]);
+    let (whole, _) = widen(file.whole());
+    assert_eq!(read_through(&whole).0, whole);
+}
+
+#[test]
+fn what_is_no_such_header_goes_through_untouched() {
+    let file = M4a {
+        tag: Some(" 00000000 00000400 00000000 0000000000002C00".into()),
+        edit: Some(1024),
+        empty_ilst: true,
+        empty: 1,
+        ..M4a::of(AAC_M4A)
+    }
+    .sought(4);
+    let head = file.windows(4).position(|w| w == b"mdat").unwrap() - 4;
+    for cut in 0..head + 8 {
+        let (out, track) = read_through(&file[..cut]);
+        assert_eq!(out, file[..cut], "cut at {cut}");
+        assert!(track.is_none(), "cut at {cut}");
+    }
+
+    let ftyp = boxed(b"ftyp", b"M4A ");
+    let deep = (0..20).fold(boxed(b"mdat", &[]), |inner, _| boxed(b"moov", &inner));
+    let brand = |name: &[u8; 4]| [&ftyp[..], &boxed(name, &file[ftyp.len()..])].concat();
+    for (what, stream) in [
+        ("no brand", file[ftyp.len()..].to_vec()),
+        ("too deep", [&ftyp[..], &deep].concat()),
+        ("fragments", brand(b"moof")),
+        (
+            "shorter than its header",
+            [&ftyp[..], b"\0\0\0\x07free", &file].concat(),
+        ),
+        (
+            "longer than any file",
+            [&ftyp[..], b"\0\0\0\x01free", &[0xff; 8], &file].concat(),
+        ),
+    ] {
+        let (out, track) = read_through(&stream);
+        assert_eq!(out, stream, "{what}");
+        assert!(track.is_none(), "{what}");
+    }
+}
+
+#[test]
+fn a_header_whose_parents_lie_is_not_shifted() {
+    let file = M4a {
+        empty: 1,
+        ..M4a::of(AAC_M4A)
+    };
+    let sought = file.sought(4);
+    assert_ne!(read_through(&sought).0, sought);
+    let moov = sought.windows(4).position(|w| w == b"moov").unwrap() - 4;
+    let size = be32(&sought[moov..]);
+    for more in [4, 16] {
+        let mut stream = sought.clone();
+        let size = u32::try_from(size + more).unwrap();
+        stream[moov..moov + 4].copy_from_slice(&size.to_be_bytes());
+        assert_eq!(read_through(&stream).0, stream, "{more} more");
+    }
+}
+
+#[test]
+fn a_quicktime_meta_is_passed_over() {
+    let ftyp = boxed(b"ftyp", b"M4A ");
+    let meta = boxed(b"meta", &boxed(b"hdlr", &[0; 24]));
+    let audio = wide(2, [0, 0], &[1, 1024])[ftyp.len()..].to_vec();
+    let stream = [ftyp, boxed(b"moov", &meta), audio].concat();
+    let (out, track) = read_through(&stream);
+    assert_eq!(out, stream);
+    assert_eq!(track.unwrap().id, 2);
 }

@@ -20,6 +20,7 @@ use symphonia::core::meta::MetadataOptions;
 use crate::adts::Frames;
 use crate::contained::{Contained, contain};
 use crate::flac::{self, Scan};
+use crate::mp4;
 use crate::ogg::Pages;
 use crate::source::StreamConsumer;
 
@@ -208,6 +209,10 @@ pub(crate) enum Chain {
         /// Frames still to drop at the start of an Opus chain; `None` for a decoder that trims
         /// its own output.
         pre_skip: Option<u64>,
+        /// Where the last sample of an MP4 track ends, in its own time.
+        end: Option<u64>,
+        /// That sample was read.
+        over: bool,
     },
     Raw {
         src: Shared,
@@ -327,12 +332,13 @@ impl Chain {
         }
         .map(|w| Arc::new(Mutex::new(w)));
         src.with(StreamConsumer::settle);
+        let (source, found) = mp4::Header::new(Prefixed {
+            head,
+            at: 0,
+            rest: Capped(src.clone(), walk.clone()),
+        });
         let mss = MediaSourceStream::new(
-            Box::new(ReadOnlySource::new(Prefixed {
-                head,
-                at: 0,
-                rest: Capped(src.clone(), walk.clone()),
-            })),
+            Box::new(ReadOnlySource::new(source)),
             MediaSourceStreamOptions::default(),
         );
         // Every container is told by its first bytes: an extension hint changes nothing.
@@ -358,6 +364,7 @@ impl Chain {
         let frames = track.num_frames;
         let pre_skip = pre_skip(track, params);
         let adts = reader.format_info().format == FORMAT_ID_ADTS;
+        let end = mp4::taken(&found).filter(|t| t.id == id).map(|t| t.length);
         let dec = new_decoder(params)?;
         // Tells a stream sent as is from one transcoded by the server.
         tracing::info!(
@@ -378,6 +385,8 @@ impl Chain {
             skipped: 0,
             frames,
             pre_skip,
+            end,
+            over: false,
         })
     }
 
@@ -457,8 +466,13 @@ impl Chain {
                 walk,
                 adts,
                 pre_skip,
+                end,
+                over,
                 ..
             } => loop {
+                if *over {
+                    return drain(src);
+                }
                 let next = reader.next_packet();
                 // The engine waits for a packet bound of bytes before decoding; a reader that
                 // still runs dry is left mid-packet and cannot resume.
@@ -489,6 +503,8 @@ impl Chain {
                 if let Some(walk) = walk {
                     lock(walk).took();
                 }
+                let at = u64::try_from(packet.pts.get()).unwrap_or(0);
+                *over = end.is_some_and(|end| at.saturating_add(packet.dur.get()) >= end);
                 // One corrupt packet costs its few milliseconds, not the track. An Opus
                 // track ends on it, as squeezelite does.
                 let fatal = dec.codec_params().codec == CODEC_ID_OPUS;
@@ -540,6 +556,19 @@ impl Chain {
                 carry.drain(..whole);
                 Ok(Progress::Samples)
             }
+        }
+    }
+}
+
+// symphonia looks for the end of the audio, which is not where the header says after a seek.
+fn drain(src: &mut Shared) -> Result<Progress, String> {
+    let mut rest = [0; READ_CAP];
+    loop {
+        match src.read(&mut rest) {
+            Ok(0) => return Ok(Progress::End),
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(Progress::Wait),
+            Err(e) => return Err(e.to_string()),
         }
     }
 }

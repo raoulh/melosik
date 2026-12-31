@@ -67,7 +67,7 @@ fn refuse(why: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, why.into())
 }
 
-fn be32(b: &[u8]) -> u32 {
+pub(crate) fn be32(b: &[u8]) -> u32 {
     b.iter().take(4).fold(0, |n, b| n << 8 | u32::from(*b))
 }
 
@@ -414,7 +414,7 @@ fn check_packet(size: u32) -> io::Result<()> {
 }
 
 /// Reads until `buf` holds `len` bytes or the file ends.
-fn fill(src: &mut impl Read, buf: &mut Vec<u8>, len: usize) -> io::Result<()> {
+pub(crate) fn fill(src: &mut impl Read, buf: &mut Vec<u8>, len: usize) -> io::Result<()> {
     let missing = len.saturating_sub(buf.len());
     src.take(missing as u64).read_to_end(buf).map(|_| ())
 }

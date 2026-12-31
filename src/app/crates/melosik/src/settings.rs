@@ -48,7 +48,7 @@ const SAVE_DELAY: Duration = Duration::from_secs(2);
 pub(crate) const RETRY_DELAY: Duration = Duration::from_secs(60);
 
 /// A disk that hangs must not hold the process past what a supervisor grants a stop.
-const EXIT_WAIT: Duration = Duration::from_secs(2);
+pub(crate) const EXIT_WAIT: Duration = Duration::from_secs(2);
 
 /// Filled once the settings are read; a stop asked before has nothing to write.
 pub type Opened = OnceLock<Arc<Store>>;

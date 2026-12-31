@@ -54,7 +54,7 @@ fn a_failed_save_is_tried_again_until_it_succeeds() {
     let log = log_of(async {
         let (save, tries) = failing(3, Duration::ZERO);
         let (wanted, rx) = watch::channel(None);
-        let task = tokio::spawn(writer(rx, PathBuf::from("alarms"), save));
+        let task = tokio::spawn(writer(rx, mpsc::channel(1).1, PathBuf::from("alarms"), save));
         wanted.send_replace(state(1));
         tokio::time::sleep(Duration::from_secs(3600)).await;
         let one = Some(1);
@@ -78,7 +78,7 @@ fn a_failed_save_is_tried_again_until_it_succeeds() {
 async fn a_new_state_during_the_failed_saves_wins() {
     let (save, tries) = failing(2, Duration::ZERO);
     let (wanted, rx) = watch::channel(None);
-    let task = tokio::spawn(writer(rx, PathBuf::from("alarms"), save));
+    let task = tokio::spawn(writer(rx, mpsc::channel(1).1, PathBuf::from("alarms"), save));
     wanted.send_replace(state(1));
     for n in 2..=4 {
         tokio::time::sleep(TICK).await;
@@ -99,7 +99,7 @@ fn the_wait_between_two_saves_never_goes_over_a_minute() {
     let log = log_of(async {
         let (save, tries) = failing(usize::MAX, SAVE_TIMEOUT + TICK);
         let (wanted, rx) = watch::channel(None);
-        let task = tokio::spawn(writer(rx, PathBuf::from("alarms"), save));
+        let task = tokio::spawn(writer(rx, mpsc::channel(1).1, PathBuf::from("alarms"), save));
         wanted.send_replace(state(1));
         tokio::time::sleep(Duration::from_secs(3600)).await;
         let waits: Vec<u64> = {
@@ -118,6 +118,116 @@ fn the_wait_between_two_saves_never_goes_over_a_minute() {
     assert_eq!(count(&log, "takes over"), 1, "{log}");
     assert_eq!(count(&log, "cannot save"), 1, "{log}");
     assert_eq!(count(&log, "alarm:"), 2, "{log}");
+}
+
+/// The task of [`writer`], and what a stop of the app asks it.
+fn stoppable(
+    rx: watch::Receiver<Option<Saved>>,
+    save: Saver,
+) -> (JoinHandle<()>, mpsc::Sender<LastTry>) {
+    let (last_save, last_try) = mpsc::channel(1);
+    let task = tokio::spawn(writer(rx, last_try, PathBuf::from("alarms"), save));
+    (task, last_save)
+}
+
+/// Asks the last try as [`before_exit`] does, and waits on the paused clock until it is over.
+async fn ask_last_try(last_save: &mpsc::Sender<LastTry>) {
+    let (asked, over) = sync_mpsc::channel();
+    last_save.try_send(asked).unwrap();
+    while over.try_recv() == Err(sync_mpsc::TryRecvError::Empty) {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_state_a_failed_save_left_is_tried_once_more_when_the_alarm_ends() {
+    for failures in [1, usize::MAX] {
+        let (save, tries) = failing(failures, Duration::ZERO);
+        let (wanted, rx) = watch::channel(None);
+        let (task, _last_save) = stoppable(rx, save);
+        wanted.send_replace(state(1));
+        tokio::time::sleep(TICK).await;
+        wanted.send_replace(state(2));
+        tokio::time::sleep(TICK).await;
+        drop(wanted);
+        tokio::time::timeout(TICK, task)
+            .await
+            .expect("the writer ends with the alarm")
+            .unwrap();
+        assert_eq!(*tries.lock().unwrap(), [(0, Some(1)), (2, Some(2))]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stop_of_the_app_does_not_wait_for_the_next_try() {
+    let (save, tries) = failing(1, Duration::ZERO);
+    let (wanted, rx) = watch::channel(None);
+    let (task, last_save) = stoppable(rx, save);
+    ask_last_try(&last_save).await;
+    assert!(tries.lock().unwrap().is_empty(), "nothing to write");
+    wanted.send_replace(state(1));
+    tokio::time::sleep(TICK).await;
+    ask_last_try(&last_save).await;
+    let saved = [(0, Some(1)), (1, Some(1))];
+    assert_eq!(*tries.lock().unwrap(), saved);
+    ask_last_try(&last_save).await;
+    assert_eq!(*tries.lock().unwrap(), saved, "written already");
+    // Seen by nobody yet, the change and the stop come together.
+    wanted.send_replace(state(2));
+    ask_last_try(&last_save).await;
+    assert_eq!(tries.lock().unwrap().last(), Some(&(1, Some(2))));
+    task.abort();
+}
+
+#[test]
+fn a_clean_stop_does_not_wait_for_a_writer_that_is_gone() {
+    let stop = LastSave::new();
+    let start = std::time::Instant::now();
+    before_exit(&stop);
+    stop.set(mpsc::channel(1).0).unwrap();
+    before_exit(&stop);
+    assert!(start.elapsed() < EXIT_WAIT);
+}
+
+#[test]
+fn a_clean_stop_does_not_wait_for_a_hung_alarm_file() {
+    let (last_save, _held) = mpsc::channel(1);
+    let stop = LastSave::from(last_save);
+    let ((), log) = crate::tests::logged(|| before_exit(&stop));
+    assert_eq!(count(&log, "may be lost"), 1, "{log}");
+}
+
+#[test]
+fn a_stuck_save_is_told_once_until_a_save_succeeds() {
+    let log = log_of(async {
+        // Fails at once, sticks twice, succeeds, then sticks again.
+        let takes = [0, 60, 60, 0, 60].map(Duration::from_secs);
+        let nth = Arc::new(AtomicU64::new(0));
+        let n = nth.clone();
+        let save: Saver = Arc::new(move |_, _| {
+            let nth = n.fetch_add(1, Relaxed) as usize;
+            Box::pin(async move {
+                tokio::time::sleep(takes[nth]).await;
+                if nth == 3 {
+                    return Ok(());
+                }
+                Err(io::Error::other("full"))
+            })
+        });
+        let (wanted, rx) = watch::channel(None);
+        let (task, _last_save) = stoppable(rx, save);
+        wanted.send_replace(state(1));
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        assert_eq!(nth.load(Relaxed), 4);
+        tracing::info!("second episode");
+        wanted.send_replace(state(2));
+        tokio::time::sleep(SAVE_STUCK + TICK).await;
+        task.abort();
+    });
+    let (first, second) = log.split_once("second episode").unwrap();
+    assert_eq!(count(first, "is stuck"), 1, "{log}");
+    assert_eq!(count(first, "is saved again"), 1, "{log}");
+    assert_eq!(count(second, "is stuck"), 1, "{log}");
 }
 
 #[tokio::test(start_paused = true)]

@@ -49,6 +49,7 @@ sys.path.insert(0, HERE)
 import image  # noqa: E402
 import test_battery_curve  # noqa: E402
 import test_legal  # noqa: E402
+import test_sources  # noqa: E402
 
 LIBS = ["libasound.so.2", "libinput.so.10", "libxkbcommon.so.0", "libudev.so.1", "libgcc_s.so.1",
         "libm.so.6", "libc.so.6", "ld-linux-armhf.so.3"]
@@ -378,7 +379,7 @@ def markers_of(path):
 
 
 def main():
-    failures = test_battery_curve.main() + test_legal.main()
+    failures = test_battery_curve.main() + test_legal.main() + test_sources.main()
     # A property of the encoder fitted, which nothing else on the host can tell.
     if knob_of(CONFIG) != (2, True):
         print(f"FAILED: [inputs.knob] of {CONFIG} needs steps_per_notch = 2 and reversed = true")

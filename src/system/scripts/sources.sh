@@ -14,14 +14,13 @@ rows_of() {  # rows_of <section> <file>: "<name> <version>" of each row
 gather() {
     local out=$MELOSIK_OUT/sources legal=$MELOSIK_OUT/legal
     local info=$MELOSIK_OUT/buildroot/legal-info sdk=$MELOSIK_SDK/sysdrv
-    local rows name version from side f crate
+    local rows name version from side f
     pack() {  # pack <folder> <archive name>
         [ -d "$1" ] || fail "no folder $1"
         tar --sort=name --owner=0 --group=0 --numeric-owner -C "$(dirname "$1")" -cf - \
             "$(basename "$1")" | xz -T"${MELOSIK_JOBS:-4}" >"$out/$2.tar.xz"
     }
-    mkdir -p "$out/packages" "$out/crates" "$out/legal"
-    cp "$legal"/*.txt "$out/legal/"
+    mkdir -p "$out/packages"
 
     rows=$(rows_of COMPONENTS "$legal/LICENCES.txt")
     [ -n "$rows" ] || fail "no component in LICENCES.txt"
@@ -48,20 +47,10 @@ gather() {
                 ;;
         esac
     done <<<"$rows"
-
-    for f in "$legal"/NOTICES.txt "$legal"/NOTICES-bridge-*.txt; do
-        rows=$(rows_of CRATES "$f")
-        [ -n "$rows" ] || fail "no crate in $(basename "$f")"
-        while read -r name version; do
-            crate=$(find /cache/cargo/registry/cache -name "$name-$version.crate" -print -quit)
-            [ -n "$crate" ] || fail "no source of the crate $name $version in the Cargo cache"
-            cp "$crate" "$out/crates/"
-        done <<<"$rows"
-    done
 }
 
-readme() {  # readme <version> <commit> <Dockerfile> <rust version>
-    local sdk_url sdk_commit
+readme() {  # readme <version> <commit> <Dockerfile> <rust version> <crates of our folders>
+    local sdk_url sdk_commit name version folder
     sdk_url=$(sed -n 's/.*git remote add origin \([^ ]*\).*/\1/p' <<<"$3")
     sdk_commit=$(sed -n 's/^ARG SDK_COMMIT=//p' <<<"$3")
     [ -n "$sdk_url" ] && [ -n "$sdk_commit" ] || fail "no SDK repository or commit in the Dockerfile"
@@ -78,7 +67,8 @@ u-boot-*.tar.xz           U-Boot and the Rockchip programs (rkbin), as the SDK s
 aic8800-driver-*.tar.xz   the Wi-Fi driver and its firmware, as the SDK ships them
 buildroot-*.tar.xz        Buildroot, which builds the packages
 packages/                 archive and patches of each package, as Buildroot applied them
-crates/                   the Rust libraries of the app, of the bridge firmware and of its tool
+crates/                   the Rust libraries of the app, of the bridge firmware and of its tool,
+                          as published on crates.io
 SHA256SUMS                checksums of all these files
 
 The SDK is $sdk_url
@@ -96,6 +86,12 @@ build-image.sh, in the same folder, applies them and runs the whole build.
 The Rust standard library is not modified. Its sources:
 https://static.rust-lang.org/dist/rustc-$4-src.tar.xz
 README
+    [ -n "$5" ] || return 0
+    printf '\n%s\n%s\n' "These Rust libraries are not in crates/: the image holds a copy modified by Melosik. The" \
+        "sources of the copy are in melosik-$1.tar.gz:"
+    while read -r name version folder; do
+        echo "  $name $version   melosik-$1/$folder"
+    done <<<"$5"
 }
 
 if [ "${1:-}" = --gather ]; then
@@ -134,10 +130,16 @@ dockerfile=$(git -C "$wt" show "$commit:src/system/container/Dockerfile")
 
 start=$SECONDS
 rm -rf "$out"
-sq_sdk "$wt" bash scripts/sources.sh --gather
+mkdir -p "$out/crates" "$out/legal"
+cp "$built"/legal/*.txt "$out/legal/"
 git -C "$wt" archive --format=tar.gz --prefix="melosik-$version/" \
     -o "$out/melosik-$version.tar.gz" "$commit"
-readme "$version" "$commit" "$dockerfile" "$rust" >"$out/README.txt"
+ours=$(python3 -I "$(dirname "$0")/crates.py" --archive "$out/melosik-$version.tar.gz" \
+    --cache "$SCRATCH/cache/cargo/registry/cache" --out "$out/crates" \
+    "src/app=$out/legal/NOTICES.txt" "src/bridge=$out/legal/NOTICES-bridge-firmware.txt" \
+    "src/bridge=$out/legal/NOTICES-bridge-tool.txt")
+sq_sdk "$wt" bash scripts/sources.sh --gather
+readme "$version" "$commit" "$dockerfile" "$rust" "$ours" >"$out/README.txt"
 # Written last: a run cut short leaves no SHA256SUMS.
 sums=$(cd "$out" && find . -type f -print0 | sort -z | xargs -0 sha256sum)
 echo "$sums" >"$out/SHA256SUMS"

@@ -21,7 +21,7 @@ fn reopen_waits() -> Vec<Duration> {
             left = now;
             after_failure = true;
         } else if let (true, Step::Idle(d)) = (after_failure, step)
-            && !d.is_zero()
+            && d > Duration::from_millis(1)
         {
             waits.push(d);
             after_failure = false;

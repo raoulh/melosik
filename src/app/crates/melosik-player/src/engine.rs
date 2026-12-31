@@ -23,6 +23,9 @@ use crate::transition::{fade, mix};
 const PROBE_STEP: usize = 2048;
 const WAITING: Duration = Duration::from_millis(5);
 const IDLE: Duration = Duration::from_millis(500);
+/// Between two steps that write nothing. A wait of zero does not block: the thread would hold the
+/// core for as long as the queue takes to fill, past what `RLIMIT_RTTIME` allows.
+const BUSY: Duration = Duration::from_millis(1);
 /// Between two tries of a missing device that nobody waits for.
 const REST_RETRY: Duration = Duration::from_secs(30);
 /// Between two tries of a hardware volume that refuses 0 dB for the alarm sound.
@@ -130,7 +133,7 @@ impl Act {
         match self {
             Self::Idle => IDLE,
             Self::Waiting => WAITING,
-            Self::Busy => Duration::ZERO,
+            Self::Busy => BUSY,
         }
     }
 }
@@ -354,6 +357,8 @@ pub struct Engine<O: AudioOutput> {
     delay_read: bool,
     delay_warned: bool,
     skip_frames: u64,
+    /// The last step dropped frames instead of writing them.
+    skipped: bool,
     scratch: Vec<i32>,
     /// Output of the rate conversion, swapped with `scratch`: both keep their allocation.
     converted: Vec<i32>,
@@ -440,6 +445,7 @@ impl<O: AudioOutput> Engine<O> {
             delay_read: true,
             delay_warned: false,
             skip_frames: 0,
+            skipped: false,
             scratch: Vec::new(),
             converted: Vec::new(),
             tail: None,
@@ -715,7 +721,13 @@ impl<O: AudioOutput> Engine<O> {
         self.publish();
         let closes_in = self.close_when_idle();
         if wrote > 0 {
-            return Step::Wrote(wrote);
+            // Only a write blocks: not a skip, nor the frames a group is late by without a device.
+            let late = self.fmt.is_none() && self.left_until(self.heard_until).is_none();
+            return if std::mem::take(&mut self.skipped) || late {
+                Step::Idle(BUSY)
+            } else {
+                Step::Wrote(wrote)
+            };
         }
         let mut wait = decoded.wait();
         for left in [closes_in, probes_in].into_iter().flatten() {
@@ -1407,11 +1419,12 @@ impl<O: AudioOutput> Engine<O> {
                 self.emit(PlayerEvent::TrackStarted);
             }
         }
-        let mut n = playable.min(self.cfg.chunk_frames * ch);
-        if let Some(b) = self.boundaries.front() {
-            n = n.min(b.at);
-        }
+        let mut n = self
+            .boundaries
+            .front()
+            .map_or(playable, |b| b.at.min(playable));
         n -= n % ch;
+        // By all the queue holds: the output runs dry while it waits between two steps.
         if self.skip_frames > 0 {
             let left = usize::try_from(self.skip_frames).unwrap_or(usize::MAX);
             let n = n.min(left.saturating_mul(ch));
@@ -1421,8 +1434,10 @@ impl<O: AudioOutput> Engine<O> {
             self.skip_frames -= frames as u64;
             self.timeline.skip(frames as u64);
             self.update_elapsed(want.rate);
+            self.skipped = true;
             return frames;
         }
+        n = n.min(self.cfg.chunk_frames * ch);
         // Taken out of the queue once written only: what the device did not take is played when
         // it is back.
         let mut chunk = std::mem::take(&mut self.chunk);

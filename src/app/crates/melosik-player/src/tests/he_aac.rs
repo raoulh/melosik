@@ -665,8 +665,8 @@ fn a_track_damaged_to_its_end_stops_with_an_error() {
                 .try_iter()
                 .filter(|e| matches!(e, PlayerEvent::DecodeError(_))),
         );
-        // Only the step that ends the track asks for the next one at once.
-        let at_once = step == Step::Idle(Duration::ZERO);
+        // Only the step that ends the track asks for the next one as soon.
+        let at_once = step == Step::Idle(Duration::from_millis(1));
         assert!(!at_once || errors.len() > known, "at {before}");
     }
     let want = "limit reached: damaged he-aac units in a row";
@@ -675,6 +675,67 @@ fn a_track_damaged_to_its_end_stops_with_an_error() {
     let units = (RUN + 1) * NOISE;
     assert!((units..=units + READ).contains(&taken), "{taken} bytes");
     assert_eq!(r.out.samples(), decoded(V1).1);
+}
+
+/// Steps while the queue grows: none writes, and each one waits.
+#[track_caller]
+fn fill(r: &mut Rig, p: &StreamProducer) {
+    let written = r.out.samples().len();
+    let whole = EngineConfig::default().output_buffer_bytes / 100 * 95;
+    for n in 0..1000 {
+        let free = p.slots();
+        let step = r.engine.step();
+        assert!(
+            matches!(step, Step::Idle(d) if !d.is_zero()),
+            "{step:?} at step {n}"
+        );
+        assert_eq!(r.out.samples().len(), written);
+        let filled = EngineStatus::get(&r.status.output_fill) as usize;
+        if p.slots() == free && filled > whole {
+            assert!(n > 50, "filled in {n} steps");
+            return;
+        }
+    }
+    panic!("the queue never filled");
+}
+
+#[test]
+fn the_thread_waits_between_the_steps_that_only_fill_the_queue() {
+    let bytes = V1.repeat(100);
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let p = r
+        .stream(start(StreamFormat::Aac, false), &bytes, true)
+        .unwrap();
+    fill(&mut r, &p);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.cmd(PlayerCommand::Skip(Duration::from_secs(9)));
+    r.engine.step();
+    r.cmd(PlayerCommand::Pause);
+    fill(&mut r, &p);
+}
+
+#[test]
+fn the_thread_waits_between_the_steps_of_a_skip_longer_than_the_queue() {
+    let bytes = V1.repeat(100);
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let p = r
+        .stream(start(StreamFormat::Aac, false), &bytes, true)
+        .unwrap();
+    fill(&mut r, &p);
+    r.cmd(PlayerCommand::Unpause { at: None });
+    r.cmd(PlayerCommand::Skip(Duration::from_secs(20)));
+    let mut steps = 0;
+    while r.out.samples().is_empty() {
+        let step = r.engine.step();
+        let waits = matches!(step, Step::Idle(d) if !d.is_zero());
+        assert!(waits || !r.out.samples().is_empty(), "{step:?}");
+        steps += 1;
+        assert!(steps < 1000, "the skip never ends");
+    }
+    assert!(steps > 50, "skipped in {steps} steps");
+    let got = r.out.samples();
+    let from = 20 * 44_100 * 2;
+    assert_eq!(got, decoded(&bytes).1[from..from + got.len()]);
 }
 
 #[test]

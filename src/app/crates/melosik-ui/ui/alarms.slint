@@ -317,7 +317,7 @@ export component AlarmsPage inherits Rectangle {
             above: -list.viewport-y;
         }
         // At some scales, a list that just fills its place comes out longer by a rounding.
-        if !Theme.strip && list.viewport-height > parent.height + Theme.hairline: ScrollMark {
+        if !Theme.strip && list.viewport-height > list.height + Theme.hairline: ScrollMark {
             extra: root.width - root.height - parent.x;
             content: list.viewport-height;
             above: -list.viewport-y;

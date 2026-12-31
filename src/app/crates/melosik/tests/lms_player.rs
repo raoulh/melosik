@@ -2535,32 +2535,30 @@ fn start_in_sync(measured: &[(i64, StampedOffset)], reference: &[Restart], own: 
     } else {
         format!("start, {restarts}")
     };
-    let mut clicks: Vec<_> = measured
+    let clicks: Vec<_> = measured
         .iter()
         .zip(bounds)
         .map(|(&(tr, o), bound_ns)| {
-            let bound_ns = if own.is_empty() {
-                bound_ns
+            if own.is_empty() {
+                (tr, o, bound_ns)
             } else {
-                SYNC_THRESHOLD_NS
-            };
-            let rank = if o.content.score > 0.9 && o.corrected_ns.abs() <= bound_ns {
-                2
-            } else {
-                u8::from(explained(tr, &o))
-            };
-            (rank, o, bound_ns)
+                (tr, o, SYNC_THRESHOLD_NS)
+            }
         })
         .collect();
-    // The first failure ends the test: one the load does not explain must be that one.
-    clicks.sort_by_key(|c| c.0);
-    for (rank, o, bound_ns) in clicks {
-        let mark = if rank == 1 {
-            format!("{LOAD_VERDICT} ")
-        } else {
-            String::new()
-        };
-        in_sync(&format!("{mark}{what}"), &[o], 0, bound_ns);
+    // The first failure ends the test: the mark is for all the failing clicks or for none.
+    let mut failing = clicks
+        .iter()
+        .filter(|(_, o, bound_ns)| !(o.content.score > 0.9 && o.corrected_ns.abs() <= *bound_ns))
+        .peekable();
+    let loaded = failing.peek().is_some() && failing.all(|(tr, o, _)| explained(*tr, o));
+    let what = if loaded {
+        format!("{LOAD_VERDICT} {what}")
+    } else {
+        what
+    };
+    for (_, o, bound_ns) in clicks {
+        in_sync(&what, &[o], 0, bound_ns);
     }
 }
 

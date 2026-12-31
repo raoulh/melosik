@@ -69,12 +69,12 @@ def panel_box(x, z, dx, s, w, h, n0, n1):
     return on_panel(x, z, dx, s, n0, n1, lambda t: Box(w, h, t))
 
 
-def countersink(dia, head):
-    """Clearance hole with its countersink, head at Z 0, going down."""
+def countersink(dia, head, bore=1):
+    """Clearance hole with its countersink, head at Z 0, going down. Above it, the way of the head over `bore`."""
     depth = (head - dia) / 2
     return (Pos(0, 0, -20) * Cylinder(dia / 2, 40)
             + Pos(0, 0, -depth / 2) * Cone(dia / 2, head / 2, depth)
-            + Pos(0, 0, 0.5) * Cylinder(head / 2, 1))
+            + Pos(0, 0, bore / 2) * Cylinder(head / 2, bore))
 
 
 def hole(dia):

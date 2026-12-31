@@ -2518,7 +2518,10 @@ fn start_in_sync(measured: &[(i64, StampedOffset)], reference: &[Restart], own: 
         .iter()
         .filter(|(_, side)| !side.is_empty())
         .map(|(who, side)| format!("{who} by [{}]", listed(side)));
-    let restarts = format!("schedule restarts: {}", named.collect::<Vec<_>>().join(", "));
+    let restarts = format!(
+        "schedule restarts: {}",
+        named.collect::<Vec<_>>().join(", ")
+    );
     let Some(bounds) = start_bounds(&heard, reference.first().map(|r| r.heard_ns)) else {
         let lost = "the reference restarted its schedule before every click measured";
         if own.is_empty() {
@@ -3209,7 +3212,10 @@ mod load_verdict {
         let reference = stalled_by(0, 3 * P + 5000, 14_000_000);
         let failure = start_failure(&shifted(0), &reference);
         assert_load(&failure);
-        for said in ["schedule restarts: the reference by [", "within 13000000 ns"] {
+        for said in [
+            "schedule restarts: the reference by [",
+            "within 13000000 ns",
+        ] {
             assert!(failure.contains(said), "{failure}");
         }
     }

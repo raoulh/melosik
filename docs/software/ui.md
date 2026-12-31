@@ -835,8 +835,8 @@ so:
 **Memory**: encoded bytes and samples hold in 1 MiB, whatever the track; the sample tables of an
 MP4 come on top, 3.2 MiB at worst for a real file, more for a crafted one ([audio.md](audio.md),
 "Memory of an MP4 header"). The network side is counted for 128 KiB: the 64 KiB above, held by
-construction, and 64 KiB assumed, not measured, in the HTTP client. The rest is bounded at 896 KiB by `melosik-player/tests/levels_memory.rs`. Peak
-heap of the decoding, measured there:
+construction, and 64 KiB assumed, not measured, in the HTTP client. The rest is bounded at 896 KiB
+by `melosik-player/tests/levels_memory.rs`. Peak heap of the decoding, measured there:
 
 | Track | Peak |
 |---|---|

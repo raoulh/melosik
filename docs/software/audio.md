@@ -91,9 +91,9 @@ content, not by the letter: the letter only says which formats LMS may send.
   opens one more: two at once at most.
   - A real file, up to the longest that plays: under 9 MiB for both readers and the copy.
   - A crafted file has only the 2 MiB of its header as a bound. Runs of chunks that do not
-    exist (`stsc`) take 4.2 MiB per reader, measured by the same test; an edit list (`elst`)
-    takes 6.3 MiB, computed from its entries, not measured. Both readers and the copy then hold
-    14.6 MiB at most.
+    exist (`stsc`) take 4.2 MiB per reader, measured by the same test. An edit list (`elst`)
+    and such runs together take about 7 MiB, computed from their entries, not measured: about
+    16 MiB for both readers and the copy.
 - Before each decode, the player waits for as many bytes as the next packet may hold, since a
   reader that runs dry inside a packet cannot resume: for ADTS the bytes up to the end of the
   next frame, read from its header (symphonia is handed one frame at a time, so none sits
@@ -463,11 +463,11 @@ reports, so the player counts from 0 at the start of the new stream, as for any 
   - A sought stream is told by its lengths: Audio::Scan cuts the `stts` table and leaves the
     duration of the media header (`mdhd`). A file read from its start, where both agree, is
     left as it is, even when its first chunk really starts further.
-  - Limit: a whole file whose `mdhd` is longer than its `stts` by a packet (1024 samples) or
-    more passes for a sought one. Part or all of its priming is heard, and a gap of 8 to 128
-    bytes before its first chunk, if it is really there, is filled wrongly. The reverse: with an
-    `mdhd` of 0, a sought stream passes for a whole file. Its boxes are not put back, and its
-    music loses the length of the priming at the start.
+  - Limit: a whole file whose `mdhd` is longer than its `stts` by a packet (1024 samples in AAC,
+    4096 in ALAC) or more passes for a sought one. In AAC, part or all of its priming is heard.
+    In both, a gap of 8 to 128 bytes before its first chunk, if it is really there, is filled
+    wrongly. The reverse: with an `mdhd` of 0, a sought stream passes for a whole file. Its boxes
+    are not put back, and in AAC its music loses the length of the priming at the start.
   - The boxes are put back only for a gap of 8 to 128 bytes, a multiple of 8. A larger one is
     left as it is: the sound is wrong, or the track ends with a decode error.
   - Limit: an empty box lost in the middle of a box that others follow shifts these, and the

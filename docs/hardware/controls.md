@@ -123,8 +123,8 @@ drawings of the Omron datasheets ([D2F](https://omronfs.omron.com/en_US/ecb/prod
   they join the three pins of a switch: cut them between the pins. Strips along Y are right for snooze, but they join
   GND to Standby under the B3F: cut them between its two rows.
 - **Strips and screws of the standby circuit**: along X, the hole at (27.4, 19.0) cuts the GND strip of the rear pins:
-  solder the GND wire on the left of it, on the side of the switch. Along Y, the head at (5.4, 4.9) touches the
-  strip of the left pins: no GND on the other strip under this head.
+  solder the GND wire between the hole and the switch. Along Y, the head at (5.4, 4.9) touches the
+  strip of the left pins: no GND on the other strips under this head.
 - **On a board drilled at 2.54**: the pins of a D2F fall on the holes, the two bodies 8 steps apart, 20.32 instead of
   20.1: each plunger is 0.11 mm further out, under its tab all the same. The pins of the B3F fall
   0.1 mm off in X and 0.04 mm in Y; its two pegs fall between the holes, to be drilled. Open the

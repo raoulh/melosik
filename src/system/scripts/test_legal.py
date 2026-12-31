@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""legal.py on a small `make legal-info` output, cut from a real one: the list is complete, and
-whatever lacks a licence, a text or an owner stops the build with its name."""
+"""legal.py on testdata/legal: the list is complete, and whatever lacks a licence, a text or an
+owner stops the build with its name.
+
+testdata/legal is cut from the `make legal-info` output of an image: seven packages of its manifest,
+the first 20 lines of their long texts, and a few lines of packages-file-list.txt. The kernel,
+U-Boot, Buildroot and the notices are made up here.
+"""
 import contextlib
 import io
 import os
@@ -52,7 +57,7 @@ def make(root):
     put(modules / "modules.dep", "")
     put(tree / "lib/firmware/aic8800dc/fmacfw.bin", b"firmware")
     for rel in ("bin/busybox", "lib/libgcc_s.so.1", "usr/lib/libasound.so.2.0.0", "usr/lib/libz.so.1.4",
-                "usr/bin/melosik", "usr/bin/melosik-bridge"):
+                "usr/bin/evtest", "usr/bin/melosik", "usr/bin/melosik-bridge"):
         put(tree / rel, ELF)
     (tree / "usr/lib/libz.so.1").symlink_to("libz.so.1.4")
     put(tree / "usr/lib/melosik/bridge/melosik-bridge-grb.uf2", b"UF2")
@@ -108,9 +113,9 @@ def no_text(args):
 
 GOOD_LINES = [
     f"Licences of the Melosik board image {VERSION}.",
-    "busybox 1.38.0 | GPL-2.0, bzip2-1.0.4 | rootfs.img | "
+    "busybox 1.38.0 | GPL-2.0, bzip2-1.0.6 | rootfs.img | "
     "https://www.busybox.net/downloads/busybox-1.38.0.tar.bz2 | ",
-    "gcc-final 15.3.0 | GPL-2.0, GPL-3.0, LGPL-2.1, LGPL-3.0 | rootfs.img | ",
+    "gcc-final 15.3.0 | GPL-3.0-with-GCC-exception | rootfs.img | ",
     f"linux {KERNEL} | GPL-2.0 WITH Linux-syscall-note | boot.img and rootfs.img | "
     "https://github.com/LuckfoxTECH/luckfox-pico.git, commit ",
     "u-boot 2017.09 | ",
@@ -122,9 +127,9 @@ GOOD_LINES = [
     f"/lib/modules/{KERNEL}/kernel/drivers/input/goodix.ko | linux\n",
     "/lib/firmware/aic8800dc/fmacfw.bin | aic8800-firmware\n",
     "/usr/bin/melosik | melosik, rust-std\n",
-    "Text of: alsa-lib 1.2.16.1, gcc-final 15.3.0\n",
+    "Text of: eudev 3.2.15, evtest 1.36\n",
 ]
-ABSENT = ["mtools", "/etc/fstab", "/usr/lib/libz.so.1 |", "modules.dep"]
+ABSENT = ["/work/", "/etc/fstab", "/usr/lib/libz.so.1 |", "modules.dep"]
 
 BROKEN = {
     "package without a licence": (lambda a: manifest(a, '"Zlib"', '""'), "libzlib 1.4: no licence"),
@@ -142,9 +147,9 @@ BROKEN = {
                               "/usr/bin/stray: belongs to no component"),
     "module of no part": (lambda a: put(a["tree"] / "lib/modules/other.ko", b""),
                           "/lib/modules/other.ko: belongs to no component"),
-    "runtime of a host package without text": (
-        lambda a: shutil.rmtree(a["legal-info"] / "host-licenses/gcc-final-15.3.0"),
-        "gcc-final 15.3.0: no licence text"),
+    "program of a package absent from the manifest": (
+        lambda a: manifest(a, '"evtest","1.36"', '"other","1.36"'),
+        "/usr/bin/evtest: belongs to no component"),
     "part whose files are gone": (lambda a: shutil.rmtree(a["tree"] / "lib/firmware"),
                                   "aic8800-firmware: no file lib/firmware/aic8800dc/*"),
     "part without its text": (lambda a: os.remove(a["legal-info"].parents[1] / "kernel-src/COPYING"),
@@ -179,7 +184,8 @@ def main():
             if line in text:
                 fail(f"'{line}' has no place in the list", out)
         # The same text in two packages is written once.
-        if text.count("Version 2, June 1991") != 1:
+        shared = (DATA / "legal-info/licenses/evtest-1.36/COPYING").read_text(encoding="utf-8")
+        if text.count(legal.clean(shared.encode())) != 1:
             fail("a shared text is not there once", out)
         if top in text:
             fail("a path of the build machine is in the list", out)

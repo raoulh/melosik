@@ -249,19 +249,13 @@ def build(args):
     ours = {part["name"] for part in parts}
     exceptions = {(e["name"], e["version"]): e for e in data.get("exception", [])}
     target = read_manifest(args.legal_info / "manifest.csv")
-    host = read_manifest(args.legal_info / "host-manifest.csv")
     files, installed = tree_files(args.tree), package_owners(args.packages_files)
-    # The runtime of the compiler is on the target, its package is a host one.
-    owning = {name for f in files for name in installed.get(f, ())}
-    rows = [(row, "licenses") for row in target.values()]
-    rows += [(host[name], "host-licenses") for name in sorted(owning & set(host) - set(target))]
-    for row, folder in rows:
-        if row["PACKAGE"] not in ours:
-            exception = exceptions.pop((row["PACKAGE"], row["VERSION"]), None)
-            add(package_component, row, args.legal_info / folder, exception, roots)
+    for name, row in target.items():
+        if name not in ours:
+            exception = exceptions.pop((name, row["VERSION"]), None)
+            add(package_component, row, args.legal_info / "licenses", exception, roots)
     errors += [f"{name} {version}: has an exception but is not in the image" for name, version in exceptions]
-    known = ours | {row["PACKAGE"] for row, _ in rows}
-    owners, unowned = file_owners(files, parts, installed, known)
+    owners, unowned = file_owners(files, parts, installed, ours | set(target))
     errors += unowned
     content = "" if errors else render(args.version, components, owners)
     return content, components, errors

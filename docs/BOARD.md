@@ -107,7 +107,6 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-219](tasks/SQ-219.md) | Small defects of the text field, the search and the source picker | in progress | — | implementer-light | reviewer, ui-reviewer | 🔨 | names broken between words, no needless "Busy", the mark of the picker |
 | [SQ-217](tasks/SQ-217.md) | A ring is never left at the volume of the music | merged (PR #174) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-217/notes.md` (10 min), to be done with the one of SQ-213 |
 | [SQ-178](tasks/SQ-178.md) | Drawer: a plate over the cells, the 12.6 V jack in a slide | merged (PR #171) | — | hw-designer | hw-reviewer | ⏸ | human: print the drawer (`scratch/SQ-178/print/1-tiroir.3mf`), shorten four screws, cut the notch of the rear cap, then the assembly page `scratch/SQ-118/montage-tiroir.md` |
 | [SQ-213](tasks/SQ-213.md) | Right volume after a replugged card and in a ring that follows a notch | merged (PR #167) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the bridge unplugged then plugged back, `scratch/SQ-213/notes.md` |
@@ -901,8 +900,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     would do (`night.slint`);
   - a Stop refused because the alarm queue is full empties the block without a word: hold it again;
   - two fingers on the screen: no test, how Slint delivers the second one is not known;
-  - the source picker keeps its mark on the old category when the source is changed elsewhere while
-    it is open (`browse_screen.rs`, `pick_for`);
   - nit: the comment on the order of the ring and the snooze in `melosik/src/ui.rs` is hard to read;
 - Change of track, left out of SQ-122 (reviews in `scratch/SQ-122/`):
   - a next cover that fails, or that a resize drops, is not asked again before the change;
@@ -928,8 +925,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     restarts;
   - "Replace" touched just before the screen applies a change of server still goes to the new
     server, as any other command would (`melosik/src/controller.rs`);
-  - a long name beside an error is split on two lines, a word can be cut in its middle
-    (`keyboard_screen.rs`);
 - Repeat and shuffle, left out of SQ-124 (reviews in `scratch/SQ-124/`):
   - a shuffle set by another controller is known 1.3 to 2.5 s later: a command sent in between can
     name the wrong row, and LMS has no guard against it;
@@ -1125,17 +1120,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     `melosik-net/tests/slimproto.rs`.
 - Search (SQ-121): the last searches cannot be erased from the screen; the source picker of an alarm
   has no search. Left by the reviews:
-  - `Searched` goes through `send`: with a read waiting and the queue full, "Busy" shows for nothing
-    (`melosik-ui/src/browse_screen.rs:711`);
-  - the count of Favorites is dropped when the keyboard opens and is only asked again on the next
-    visit of Browse (`melosik-ui/src/browse.rs:423`);
-  - a `searches.toml` edited by hand can show fewer than five searches: `take(5)` comes before the
-    filter (`melosik/src/searches.rs`);
   - a row of a plugin that says `action: none` and carries its own actions would do nothing: no such
     row seen;
-  - on the screen: a last search on two lines is tight in its row, a long entry is cut in the middle
-    of a word, the magnifier of the keyboard field does nothing; no capture of a search of today nor
-    of a dimmed "More…" row; SPEC lines 133 and 134 still speak of a clear key and of a day.
+  - on the screen: a last search on two lines is tight in its row, the magnifier of the keyboard
+    field does nothing; no capture of a search of today nor of a dimmed "More…" row; SPEC lines 133
+    and 134 still speak of a clear key and of a day.
 - Date and time (SQ-142): the parsed zones stay in memory, 1 to 3 MB by estimate, to be measured on
   the board with the time the list of cities takes to open.
 - Date and time, left out of SQ-142 (`scratch/SQ-142/review-ui-1-3fc6275.md`): a change that failed is
@@ -1350,8 +1339,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Waveform, left out of SQ-80 (reviews in `scratch/SQ-80/`):
   - its pixels are painted again every second, as the bar's: elapsed and progress are fields of
     `NowData` with the texts; out of it, only a new bar would repaint the area;
-  - a tap is lost if the waveform and the bar swap between press and release: two `SeekArea`
-    (`melosik-ui/ui/now_playing.slint:134`, `:145`);
   - `SeekArea` has no accessible role or label, as the seek bar before it;
   - the bars not played yet are about 2.2:1 on a light cover (`--wave-off`,
     `design/ui/kit/kit.css:35`): a design question, after the look at one metre;

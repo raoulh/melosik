@@ -41,7 +41,7 @@ pub(crate) struct Track {
     /// Length of the first sample, and of the last one.
     delta: u64,
     last: u64,
-    samples: u64,
+    pub samples: u64,
     /// Where its edit list starts, in the time of the whole file.
     edit: Option<u64>,
     /// Priming, padding and music between them, as iTunes counts them in the whole file.

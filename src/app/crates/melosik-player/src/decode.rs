@@ -210,10 +210,9 @@ pub(crate) enum Chain {
         /// Frames still to drop at the start of an Opus chain; `None` for a decoder that trims
         /// its own output.
         pre_skip: Option<u64>,
-        /// Where the last sample of an MP4 track ends, in its own time.
-        end: Option<u64>,
-        /// That sample was read.
-        over: bool,
+        /// Samples of an MP4 track still to read. Their times do not tell the last one: a file
+        /// may give it a length of zero.
+        left: Option<u64>,
         /// What an AAC track of an MP4 holds besides its priming and padding, when it tells.
         music: Option<Range<u64>>,
     },
@@ -367,7 +366,7 @@ impl Chain {
         let pre_skip = pre_skip(track, params);
         let adts = reader.format_info().format == FORMAT_ID_ADTS;
         let told = mp4::taken(&found).filter(|t| t.id == id);
-        let end = told.map(|t| t.length);
+        let left = told.map(|t| t.samples);
         let music = told
             .filter(|_| params.codec == CODEC_ID_AAC)
             .and_then(|t| t.music());
@@ -392,8 +391,7 @@ impl Chain {
             skipped: 0,
             frames,
             pre_skip,
-            end,
-            over: false,
+            left,
             music,
         })
     }
@@ -474,12 +472,11 @@ impl Chain {
                 walk,
                 adts,
                 pre_skip,
-                end,
-                over,
+                left,
                 music,
                 ..
             } => loop {
-                if *over {
+                if *left == Some(0) {
                     return drain(src);
                 }
                 let next = reader.next_packet();
@@ -513,7 +510,7 @@ impl Chain {
                     lock(walk).took();
                 }
                 let at = u64::try_from(packet.pts.get()).unwrap_or(0);
-                *over = end.is_some_and(|end| at.saturating_add(packet.dur.get()) >= end);
+                *left = left.map(|n| n.saturating_sub(1));
                 // One corrupt packet costs its few milliseconds, not the track. An Opus
                 // track ends on it, as squeezelite does.
                 let fatal = dec.codec_params().codec == CODEC_ID_OPUS;

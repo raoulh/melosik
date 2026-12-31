@@ -255,3 +255,39 @@ fn alac_loses_nothing_whatever_its_file_says() {
     let (out, _) = play_whole(StreamFormat::Alac, &file.whole());
     assert_eq!(out, pcm::s16le(RAW));
 }
+
+/// The ALAC fixture whose table gives its samples these lengths.
+#[track_caller]
+fn assert_alac_is_whole(delta: usize, last: usize) {
+    let file = M4a {
+        delta,
+        last,
+        ..M4a::of(ALAC)
+    };
+    let (out, _) = play_whole(StreamFormat::Alac, &file.whole());
+    assert_eq!(out.len(), 2 * FRAMES);
+    assert_eq!(out, pcm::s16le(RAW));
+}
+
+#[test]
+fn a_last_sample_said_to_last_nothing_is_played() {
+    assert_alac_is_whole(4096, 0);
+}
+
+#[test]
+fn samples_all_said_to_last_nothing_are_played() {
+    assert_alac_is_whole(0, 0);
+}
+
+#[test]
+fn a_table_of_times_that_disagrees_with_the_samples_ends_the_track_first() {
+    let file = M4a::of(ALAC).whole();
+    // Counts of the two entries, in the place of 2 and 1.
+    let at = file.windows(4).position(|w| w == b"stts").unwrap() + 15;
+    for (counts, frames) in [([1, 1], 2 * 4096), ([2, 0], 2 * 4096), ([5, 1], FRAMES)] {
+        let mut file = file.clone();
+        (file[at], file[at + 8]) = (counts[0], counts[1]);
+        let (out, _) = play_whole(StreamFormat::Alac, &file);
+        assert_eq!(out, pcm::s16le(RAW)[..2 * frames], "{counts:?}");
+    }
+}

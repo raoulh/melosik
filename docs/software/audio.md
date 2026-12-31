@@ -531,6 +531,12 @@ alone on the board, not from the player. Decoding a file takes about 350 KiB of 
 nothing, except the first that brings a new element or an SBR header. After a damaged one, the new
 decoder and the old one are both in memory for a moment.
 
+The queue holds 10 s of sound, 490 to 540 ms of processor to decode. While playback waits for its
+start or is paused, no write blocks the thread, and the system ends the app after 500 ms of
+processor without a wait. So a step that writes nothing is always followed by a wait, 1 ms when
+there is more to decode: about 0.1 s more to fill the queue. It holds for every
+format, and also for a skip and for a group that catches up its track without its device.
+
 **Limits.**
 
 - The parametric stereo is the baseline one: finer data is averaged on 20 bands and the phases are

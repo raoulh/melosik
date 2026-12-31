@@ -395,6 +395,50 @@ fn a_source_of_unknown_category_is_named_under_the_title() {
     assert_eq!(rig.ui.get_pick_data().current, "");
 }
 
+/// The server tells that the alarms play this source now.
+fn plays_elsewhere(rig: &Rig, url: Option<&str>, station: Option<&str>) {
+    let mut alarms = crate::scenes::alarm_list("Radio Nova", "Morning playlist");
+    for alarm in &mut alarms {
+        alarm.spec.url = url.map(str::to_owned);
+        alarm.station = station.map(str::to_owned);
+    }
+    rig.screens.update(
+        &rig.ui,
+        &mut rig.model.borrow_mut(),
+        UiUpdate::Alarms(alarms),
+        Duration::ZERO,
+    );
+    rig.draw();
+}
+
+#[test]
+fn the_mark_follows_a_source_changed_elsewhere() {
+    let rig = Rig::new("alarm-edit");
+    rig.open();
+    plays_elsewhere(&rig, Some(BUILT_IN_SOUND), None);
+    assert_eq!(rig.marked(), [BUILT_IN]);
+    assert_eq!(rig.ui.get_pick_data().current, "");
+    plays_elsewhere(&rig, None, None);
+    assert_eq!(rig.marked(), [CURRENT]);
+    plays_elsewhere(&rig, Some("http://example.org/else"), Some("Elsewhere"));
+    assert!(rig.marked().is_empty());
+    assert_eq!(rig.ui.get_pick_data().current, "Current: Elsewhere");
+    assert!(rig.ui.get_picking());
+}
+
+#[test]
+fn the_row_marked_in_a_category_follows_a_source_changed_elsewhere() {
+    let rig = Rig::new("alarm-edit");
+    rig.open();
+    rig.tap(home_row(ALBUMS));
+    rig.settle();
+    let marks =
+        |rig: &Rig| -> Vec<bool> { rig.ui.get_pick_rows().iter().map(|r| r.picked).collect() };
+    assert_eq!(marks(&rig), [false, false, false]);
+    plays_elsewhere(&rig, Some(ALBUM_URL), Some("Dummy"));
+    assert_eq!(marks(&rig), [true, false, false]);
+}
+
 #[test]
 fn a_list_already_read_tells_the_category() {
     let rig = Rig::new("alarm-edit");

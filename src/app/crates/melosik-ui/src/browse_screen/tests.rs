@@ -20,11 +20,14 @@ mod search;
 struct Sink {
     sent: RefCell<Vec<UiCommand>>,
     full: Cell<bool>,
+    /// No room for a search noted, and room for the rest.
+    no_room_for_notes: Cell<bool>,
 }
 
 impl CommandSink for Sink {
     fn send(&self, cmd: UiCommand) -> Result<(), Busy> {
-        if self.full.get() {
+        let noted = matches!(cmd, UiCommand::Searched(_));
+        if self.full.get() || (noted && self.no_room_for_notes.get()) {
             return Err(Busy);
         }
         self.sent.borrow_mut().push(cmd);

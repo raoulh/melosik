@@ -942,6 +942,10 @@ impl Screens {
         let UiUpdate::Answer(answer) = &update else {
             self.apply(ui, &update);
             model.apply(&update, at);
+            // After the model: the editor takes the new source from these alarms.
+            if let (UiUpdate::Alarms(_), Some(picker)) = (&update, &self.picker) {
+                picker.borrow_mut().alarm_plays(ui, model.editor_plays());
+            }
             return;
         };
         let reader = reader(answer.ticket.lane);

@@ -118,6 +118,28 @@ fn a_file_that_is_not_a_whole_waveform_is_removed() {
     }
 }
 
+/// A track given up by an image that decoded fewer files may have levels now.
+#[test]
+fn what_an_older_image_kept_is_computed_again_in_its_place() {
+    let dir = Dir::new("older");
+    let cache = WaveformCache::new(&dir.0);
+    let a = key("file:///a.m4a", 5400);
+    cache.put(&a, &Kept::Never);
+    let names = dir.names();
+    let path = dir.0.join(&names[0]);
+    let levels_before = [&b"MWF1L"[..], &[7; Waveform::LEVELS]].concat();
+    for older in [&b"MWF1N"[..], &levels_before] {
+        std::fs::write(&path, older).unwrap();
+        let cache = WaveformCache::new(&dir.0);
+        cache.clean();
+        assert_eq!(dir.names(), names, "counted until it is played");
+        assert_eq!(cache.get(&a), None);
+        cache.put(&a, &levels(1));
+        assert_eq!(cache.get(&a), Some(levels(1)));
+        assert_eq!(dir.names(), names, "replaced, not added");
+    }
+}
+
 #[test]
 fn the_oldest_files_leave_over_the_bound() {
     let dir = Dir::new("bound");

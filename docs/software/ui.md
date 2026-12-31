@@ -869,6 +869,9 @@ ones written first removed first.
   reuses ids this way was not checked.
 - A file is written whole or not at all; one with a wrong size or header is removed and the track
   computed again. A full partition or a folder that cannot be written costs only the caching.
+- The header changes with the way levels are computed and when more files can be decoded: after
+  such an update, what was kept, refusals included, is computed again once, when the track is next
+  played.
 - What will never work is kept as such and not tried again: a 404, a format, a length, a decoding
   error. A network error or an analysis cut short keeps nothing; the track is tried again the next
   time it is played, or with the next session with LMS. Stopping then starting the same track

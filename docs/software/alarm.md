@@ -510,9 +510,9 @@ at most, and told at the next state the server gives of its alarm:
   meanwhile from another controller is then stopped too. After 5 failures, a restart in between
   included, the answer is given up with a WARN; a new answer starts from zero.
 - **A restart keeps the answer**, with its time, the alarm that the server had announced and whether
-  the screen asked for music since: it is told under the same conditions as without the restart. When
-  its age cannot be known, because the clock is behind the time of the answer, it is dropped with a
-  WARN: told by mistake, it would stop another alarm or music asked since.
+  the screen asked for music since: it is told under the same conditions as without the restart.
+  When its age cannot be known, because the clock is behind the time of the answer, it is dropped
+  with a WARN: told by mistake, it would stop another alarm or music asked since.
 - An order may be done by LMS and still be taken for failed (reply lost or late). It is dropped, not
   told again, when a state told since it was sent, with the player connected, had neither alarm nor
   music: music heard after that is not the one of the alarm.
@@ -557,26 +557,26 @@ the server is told to do the same (D-64).
   the list of the server was read, and only if the alarm in it is the one that rang: same id, on,
   one-shot, same time, days, source, volume and shuffle. Changed, deleted, or already off there, it
   is not owed any more and follows the server.
-- The order leaves with a list handled at least 30 s after the time of the alarm: a server whose clock
-  is a little behind may still ring it by itself. Until then the alarm shows as off here, whatever
-  that list says, and the next one, a minute later at most, sends the order.
+- The order leaves with a list handled at least 30 s after the time of the alarm: a server whose
+  clock is a little behind may still ring it by itself. Until then the alarm shows as off here,
+  whatever that list says, and the next one, a minute later at most, sends the order.
 - **A server that still announces the alarm** has not come to it: its next alarm is that one, or one
-  before it. The clock here may be the one ahead, so the alarm stays on here and nothing is sent, but
-  the end stays owed: a clock set back by hand makes the alarm ring at its real time, a server that
-  rings it turns it off by itself, and one that went past it is told with the next list. An
-  announcement left from before a cut only puts the order off to a later list. Before the first state
-  of the server on a connection, nothing says where it is: the same holds, and that state has the list
-  read again, about 2 s later at most.
+  before it. The clock here may be the one ahead, so the alarm stays on here and nothing is sent,
+  but the end stays owed: a clock set back by hand makes the alarm ring at its real time, a server
+  that rings it turns it off by itself, and one that went past it is told with the next list. An
+  announcement left from before a cut only puts the order off to a later list. Before the first
+  state of the server on a connection, nothing says where it is: the same holds, and that state has
+  the list read again, about 2 s later at most.
 - **Nothing is owed** for an alarm that the server rings, even when the built-in sound took its
   place here, nor to another server than [the usual one](#the-usual-server). Choosing another server
   by hand drops what was owed to the one left.
 - **The screen comes first**: a change asked there for that alarm drops what is owed, even when the
   server then refuses the change, and waits for an order already on its way, 3 s at most. An order
   is not sent while a change is on its way.
-- An order that failed is sent again with the first list read a minute or more after it: a server that
-  just started may refuse for a while. A volume or a title that changes there has the list read sooner,
-  which sends nothing more and leaves the alarm off here. After 5 failures, a restart in between included, a WARN says so and the alarm follows
-  the server again: it may ring once more.
+- An order that failed is sent again with the first list read a minute or more after it: a server
+  that just started may refuse for a while. A volume or a title that changes there has the list read
+  sooner, which sends nothing more and leaves the alarm off here. After 5 failures, a restart in
+  between included, a WARN says so and the alarm follows the server again: it may ring once more.
 - 12 h after the time of the ring, nothing is told any more and the alarm follows the server.
   Someone who sees it still on there that late may count on it.
 - A restart keeps what is owed, with its time. When the clock is behind that time, the age of the
@@ -584,16 +584,16 @@ the server is told to do the same (D-64).
 - An older app reads the file and ignores what is owed: a one-shot alarm rung here then follows the
   server, as it always did there.
 - What is owed never costs the alarms: an entry of the file that cannot be read, written by another
-  version or by hand, is dropped alone with a WARN, the answer to the server included. The alarms and
-  the other entries are read.
+  version or by hand, is dropped alone with a WARN, the answer to the server included. The alarms
+  and the other entries are read.
 
 When in doubt the alarm stays on (D-55), so these cases may ring once too often:
 
 - an alarm whose entry could not be read in the list counts as no longer owed;
 - of two one-shot alarms due at the same minute without the server, one rings and is turned off, the
   other stays on;
-- a server lost again before its first state, and still away at that time the day after, or one whose
-  state is not understood, is told nothing and the alarm stays on.
+- a server lost again before its first state, and still away at that time the day after, or one
+  whose state is not understood, is told nothing and the alarm stays on.
 
 Two cases turn off an alarm that may be wanted:
 

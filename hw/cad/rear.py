@@ -86,7 +86,7 @@ def ups_tray():
     for i in (-1, 1):
         at = (x0 + x1 + i * dx) / 2
         for end in (y - r["slot"], y + r["slot"]):
-            s -= Pos(at, end, seat) * Rot(180, 0, 0) * countersink(hole(M3), M3_HEAD)
+            s -= Pos(at, end, seat) * Rot(180, 0, 0) * countersink(hole(M3), M3_HEAD, seat - z0 + 1)
         s -= prism_y([(at + x, z) for x, z in cone], y - r["slot"], y + r["slot"])
         inner, outer = sorted((AMP_FUSE["x"] + i * f["x0"], AMP_FUSE["x"] + i * f["x1"]))
         s -= box(inner, outer, f["y"] - f["w"] / 2, f["y"] + f["w"] / 2, z0 - 1, top + 1)

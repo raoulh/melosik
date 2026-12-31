@@ -13,7 +13,7 @@ from controls import standby_level
 from envelopes import luckfox_screw
 from fixings import FLOOR
 from measure import OVERLAP, overlap, spread
-from rear import amp_seats, jack_flange, radiator_screws, ups_front_holes
+from rear import PLATE, amp_seats, jack_flange, radiator_screws, ups_front_holes
 from shapes import *  # noqa: F403
 
 STEP = 2.0  # mm, below the depth of any wall or block standing in the way
@@ -43,10 +43,12 @@ DRAWER = ("drawer", *BRIDGE, *USB_LINK, "ups", *CELL_HOLD, "amp", *AMP_FIXING, *
 FLEXIBLE = ("screen-ribbon", "button-wires", "light-wires")
 
 # Blades of the drivers. No driver is chosen yet: sizes assumed, a longer blade only helps.
-BLADE = 6.0  # mm, 2 or 2.5 mm hexagon key with its shank
+BLADE = 6.0  # mm, 2 or 2.5 mm hexagon key with its shank; wider than the cap heads, whose way it covers too
 REACH_OUT = 100.0  # mm, blade in front of a screw reached from outside
 STUBBY = 80.0  # mm, driver under the screws of the top, held inside the emptied bay
 BALL_BLADE = 4.0  # mm, ball-ended 2.5 mm key, held up to TILT away from its screw
+CLAMP_TRAVEL = 8.0  # mm, length of the screws of the clamp: out of their holes, they turn aside
+M3_SUNK = 6.72  # mm, largest countersunk head of ISO 10642: wider than BLADE
 
 # Way out of each group, as successive moves.
 WAYS = (
@@ -156,6 +158,17 @@ def blade(at, way, dia, length):
     return Plane(origin=Vector(*at), z_dir=way) * Pos(0, 0, length / 2) * Cylinder(dia / 2, length)
 
 
+def sunk(at, way, length=REACH_OUT):
+    """Largest countersunk head and its driver, all the way in: from its seat, at the wide end of the cone.
+
+    Started at the surface of the part, it would miss a bore narrower than the head.
+    """
+    cone = (M3_SUNK - M3) / 2
+    way = Vector(*way).normalized()
+    return Plane(origin=Vector(*at), z_dir=way) * (
+        Pos(0, 0, -cone / 2) * Cone(M3 / 2, M3_SUNK / 2, cone) + Pos(0, 0, length / 2) * Cylinder(M3_SUNK / 2, length))
+
+
 def on_face(places, depth):
     return [leaned(x, depth, s) for x, s in places]
 
@@ -163,7 +176,7 @@ def on_face(places, depth):
 def tool(report, label, blades, solids):
     hits = {name for one in blades for name, still in solids.items()
             if spread(one, still) == 0 and overlap(one, still) > OVERLAP}
-    report.add(not hits, f"driver of the {label}: {len(blades)} screws reached"
+    report.add(not hits, f"way in of the {label}: {len(blades)} heads and drivers"
                          + (f", stopped by {', '.join(sorted(hits))}" if hits else ""))
 
 
@@ -180,15 +193,15 @@ def drivers(outer):
     off = clamp + 0.5
     axis = tuple(-v for v in FRONT)
     return {
-        "plinth": [("plinth", [blade((x, y, foot), (0, 0, -1), BLADE, REACH_OUT)
-                               for x, y in PLINTH_SCREWS])],
-        "loaded drawer": [("drawer", [blade((x, back, z), (0, 1, 0), BLADE, REACH_OUT)
-                                      for x, z in DRAWER_SCREWS])],
+        "plinth": [("plinth", [sunk((x, y, foot), (0, 0, -1)) for x, y in PLINTH_SCREWS])],
+        "loaded drawer": [("drawer", [sunk((x, PLATE, z), (0, 1, 0)) for x, z in DRAWER_SCREWS])],
         "screen clamp": [
             ("clamp, upper row, along the screws",
              [blade(at, axis, BALL_BLADE, 150) for at in on_face(high, clamp)]),
             ("clamp, lower row, level, 9 degrees off the screws",
-             [blade(at, (0, 1, 0), BALL_BLADE, 150) for at in on_face(low, off)])],
+             [blade(at, (0, 1, 0), BALL_BLADE, 150) for at in on_face(low, off)]),
+            ("clamp, heads along the screws",
+             [blade(at, axis, CLAMP["head_d"], CLAMP_TRAVEL) for at in on_face(low + high, clamp)])],
         "snooze group": [("snooze pad", [blade((x, y, under), (0, 0, -1), BLADE, STUBBY)
                                          for x, y in snooze.ANCHORS])],
         "standby group": [("standby button", [blade((x, y, standby), (0, 0, -1), BLADE, STUBBY)
@@ -197,8 +210,7 @@ def drivers(outer):
             around_speaker(SPK_BOLT, SPK_SCREWS),
             -d.GASKET - d.SPK["flange_t"] - UNDER_HEAD_T - d.SPK_HEAD["k"])])],
         "chamber back": [
-            ("chamber back", [blade((x, back, z), (0, 1, 0), BLADE, REACH_OUT)
-                              for x, z in BACK_SCREWS]),
+            ("chamber back", [sunk((x, back, z), (0, 1, 0)) for x, z in BACK_SCREWS]),
             ("radiator", [blade((x, flange, z), (0, 1, 0), BLADE, REACH_OUT)
                           for x, z in radiator_screws()])],
     }
@@ -210,9 +222,10 @@ def check_cell_plate(report, every):
     places = [(x, y + d.BLOCK[0]) for x, y in ups_front_holes()]
     drawer = {n: every[n] for n in DRAWER}
     tool(report, "plate of the cells, drawer out",
-         [blade((*at, top), (0, 0, 1), BLADE, REACH_OUT) for at in places], drawer)
-    tool(report, "standoffs of the plate, from under the drawer",
-         [blade((*at, UPS_TRAY["z0"] + d.BLOCK[1]), (0, 0, -1), BLADE, REACH_OUT) for at in places], drawer)
+         [blade((*at, top), (0, 0, 1), M3_SUNK, REACH_OUT) for at in places], drawer)
+    seat, slot = d.UPS["z0"] - UPS_SCREW["seat"] + d.BLOCK[1], UPS_RAILS["slot"]
+    tool(report, "standoffs of the plate, from under the drawer, anywhere in their slots",
+         [sunk((x, y - slot, seat), (0, 0, -1)) + sunk((x, y + slot, seat), (0, 0, -1)) for x, y in places], drawer)
     way_out(report, "bench, plate of the cells", {"plate": every["cell-plate"]},
             {**fixed, "standoffs": every["ups-posts"]}, ((0, -130, 0),))
     way_out(report, "bench, standoffs of the plate", {"standoffs": every["ups-posts"]}, fixed,
@@ -291,6 +304,14 @@ def check_assembly(report, parts, bought):
     stopped = [at for at in along(path) if overlap(Pos(*at) * every["bridge"], fourth) > OVERLAP]
     report.add(bool(stopped), "front right hole of the Luckfox: a head there would "
                               + ("stop the bridge board, no screw" if stopped else "let the bridge board pass"))
+    under = d.SHELF2["z0"] - LF_SCREW["head_k"] + d.BLOCK[1]
+    # Tray 1 is under these heads: no straight driver, an angled key holds them while the nut turns.
+    drop = LF_SCREW["length"] + 0.5
+    tool(report, "Luckfox, between the trays, drawer still empty",
+         [blade((x, y + d.BLOCK[0], under), (0, 0, -1), BLADE, drop) for x, y in LF_HOLES.values()],
+         {"drawer": every["drawer"]})
+    way_out(report, "bench, screws of the Luckfox", {n: bare[n] for n in LF_FIXING}, {"drawer": every["drawer"]},
+            ((0, 0, -drop), (0, -140, 0)))
     head = d.derived()["amp_pcb"] + d.AMP["pcb"] + AMP_SCREW["head_k"] + d.BLOCK[1]
     tool(report, "amp, drawer out", [blade((x, y + d.BLOCK[0], head), (0, 0, 1), BLADE, REACH_OUT)
                                      for x, y in (AMP_PRO_HOLES["rear"], AMP_PRO_HOLES["front"])],

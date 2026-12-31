@@ -354,6 +354,9 @@ State as of 2026-12-30.
   first (SQ-225): [hardware/enclosure-a.md](hardware/enclosure-a.md).
   The alarm editor sends back only what was changed on this device, and a station takes the name
   LMS gives it now (SQ-224): [software/alarm.md](software/alarm.md).
+  The two front screws of the battery module enter from under the drawer (SQ-226);
+  the drawer already printed is drilled for them:
+  [hardware/enclosure-a.md](hardware/enclosure-a.md).
   The pages of the lists run beside the orders: a key no longer waits for a slow menu (SQ-228):
   [software/ui.md](software/ui.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is

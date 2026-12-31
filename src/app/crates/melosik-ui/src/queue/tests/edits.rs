@@ -68,6 +68,58 @@ fn a_move_is_sent_with_the_index_of_the_place_tapped() {
 }
 
 #[test]
+fn a_page_read_before_an_edit_does_not_bring_the_row_back() {
+    let mut q = opened(0, 300);
+    q.set_window(120, 8);
+    let (late, action) = sent(q.next_command());
+    assert_eq!(action, asked(100));
+    assert!(q.hold(2));
+    let (edit, _) = sent(q.remove_held());
+    assert_eq!(q.take_left(), Some(UiCommand::Drop(late)));
+    // Both are at LMS: the page can come before the answer to the edit, or after it.
+    assert!(!q.answer(reply(late, page(100, 300, None))));
+    q.answer(done(edit));
+    assert!(!q.answer(reply(late, page(100, 300, None))));
+    assert!(q.row(150).is_none());
+    assert!(q.next_command().is_none(), "before LMS tells the change");
+
+    assert_eq!(q.now_playing(&playing(0, 299, 2.0)), Change::Reload);
+    let (ticket, _) = sent(q.next_command());
+    assert!(!q.answer(reply(late, page(100, 300, None))));
+    assert!(q.answer(reply(ticket, page(0, 299, Some(0)))));
+    assert_eq!(q.total(), 299);
+}
+
+#[test]
+fn a_page_read_before_the_edit_of_another_screen_is_read_again() {
+    // LMS tells the change before or after the page it had already read.
+    for told_first in [true, false] {
+        let mut q = opened(0, 300);
+        q.set_window(120, 8);
+        let (late, _) = sent(q.next_command());
+        q.changed_elsewhere(run(1));
+        let mut old = page(100, 300, None);
+        old.timestamp = Some(1.0);
+        if !told_first {
+            assert!(q.answer(reply(late, old.clone())));
+        }
+        assert_eq!(q.now_playing(&playing(0, 299, 2.0)), Change::Reload);
+        if told_first {
+            assert!(!q.answer(reply(late, old)));
+        }
+        assert!(q.answered_elsewhere(&done(run(1))));
+        let (ticket, action) = sent(q.next_command());
+        let LmsAction::QueuePage { start, .. } = action else {
+            panic!("expected a page, got {action:?}");
+        };
+        let mut new = page(start, 299, None);
+        new.timestamp = Some(2.0);
+        assert!(q.answer(reply(ticket, new)));
+        assert_eq!(q.total(), 299, "{told_first}");
+    }
+}
+
+#[test]
 fn a_move_to_its_own_place_or_past_the_end_sends_nothing() {
     let mut q = opened(0, 5);
     assert!(q.hold(2));

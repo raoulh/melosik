@@ -29,7 +29,7 @@ Notes:
 
 - The DMA105-PR mounts with M3 (Ø3.8 holes): see
   [Screws, inserts and small hardware](#screws-inserts-and-small-hardware).
-- The enclosure model also holds the RS100-4 with M3 screws, washers and inserts: the M4 screws
+- The enclosure model also holds the RS100-4 with M3 screws and inserts: the M4 screws
   (6208) do not fit it.
 - The 4.8 and 2.8 mm terminals are inferred from a photo of the RS100-4 terminals: to be
   checked.
@@ -155,12 +155,11 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | ISO 4762 cap screw M3 × 10: radiator | 4 | Audiophonics 6212, stainless, bag of 10 | €0.70 | 2026-12-24 |
 | ISO 4762 cap screw M3 × 16: snooze pad | 4 | Audiophonics 12328, black steel 8.8, bag of 10 | €1.80 | 2026-12-24 |
 | ISO 7380-1 button head screw M3 × 10, **steel**: speaker | 6 | Audiophonics 6210, black steel 10.9, bag of 10 | €1.20 | 2026-12-24 |
-| M3 washer, 0.5 mm thick, speaker, covering a Ø4.3 hole | 6 | Audiophonics 12048, stainless, bag of 10 | €0.70 | 2026-12-24 |
 | M2.5 nut, 2 mm high: Luckfox (3), amp (2) | 5 | Audiophonics 10274, stainless DIN 934, bag of 10 | €0.70 | 2026-12-24 |
 | Female/female M3 × 12 mm standoff, for the Amp4 | 4 | Audiophonics 14754, brass, bag of 10 | €1.30 | 2026-12-24 |
 | Magnet Ø6 × 2 mm: speaker ring (6), rear cap (8) | 14 | supermagnete S-06-02-N, 2 packs of 10 at €0.31 each | €6.20 | 2026-12-24 |
 | Stick-on foot Ø20.6 × 5 mm, black polyurethane, under the plinth | 4 | Reichelt, FREI GF 62-6, pack of 6 | €1.90 | 2026-12-24 |
-| | | **Total read**, without the "not read" lines below | **€28.40** | |
+| | | **Total read**, without the "not read" lines below | **€27.70** | |
 | ISO 4762 cap screw M2.5 × 20: AMP Pro | 2 | | not read | |
 | M2.5 × 14 screw: Luckfox, its front right hole left empty | 3 | | not read | |
 | Foam 1 mm thick, behind the screen | 1 | | not read | |
@@ -168,7 +167,8 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | Strip board 1.6 mm, for the snooze and standby circuits (standby: 34 × 24 mm) | 1 | | not read | |
 
 - The speaker screws must be steel: the magnets of the ring stick to their heads. A stainless A2
-  or A4 screw does not hold them.
+  or A4 screw does not hold them: [how to tell](enclosure-a.md#screws-of-the-speaker). They go in
+  without a washer, the ring has no room for one.
 - Magnet pull: about 740 g each, on thick steel and in contact (page of the S-06-02-N, read
   2026-12-24). It is not the pull of the cap, magnet to magnet through the prints: to be tried.
 - 12328, the M3 × 16 screws: the address of the page says "wood screw", its title an M3 cap screw.
@@ -256,7 +256,6 @@ AMP Pro, already in hand, and tries the Amp4 when it arrives (D-28).
   [6212](https://www.audiophonics.fr/en/cylindrical-head-screw/tchc-screw-cylindrical-head-inox-btr-m3x10mm-x10-p-6212.html),
   [12328](https://www.audiophonics.fr/en/cylindrical-head-screw/hexagon-socket-cylindrical-head-wood-screw-m3x16mm-88-steel-black-x10-p-12328.html),
   [6210](https://www.audiophonics.fr/en/button-head-screw/screw-tbhc-crowned-head-steel-109-black-btr-m3x10mm-x10-p-6210.html),
-  [12048](https://www.audiophonics.fr/en/visserie-rondelles/stainless-steel-flat-washer-m3x05mm-x10-p-12048.html),
   [4483](https://www.audiophonics.fr/en/visserie-ecrous/nut-metal-m3-din-934-8-x10-p-4483.html),
   [10274](https://www.audiophonics.fr/en/visserie-ecrous/inox-hex-nuts-a2-din934-m25x2mm-x10-p-10274.html)
 - Magnets: https://www.supermagnete.fr/eng/disc-magnets-neodymium/disc-magnet-6mm-2mm_S-06-02-N

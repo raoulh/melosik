@@ -68,11 +68,18 @@ LIGHT_TAPE = 0.055
 # --- body --------------------------------------------------------------------------------------
 SPK_BOLT, SPK_SCREWS = 90.0, 6  # Dayton RS100-4 datasheet
 SPK_BOSS_N = 8.0  # end of the bosses inside the chamber
-# Pan head screws, ISO lengths. Whatever the compression of the gasket, they hold in the insert and
-# do not reach the bottom of its hole.
+# ISO lengths. Whatever the compression of the gasket within its range, the screws hold in the insert
+# and do not reach the bottom of its hole.
 SPK_SCREW, PR_SCREW = 10.0, 10.0
-WASHER_T = 0.5  # ISO 7089, M3
-GASKET_RANGE = (0.0, d.GASKET_FREE)
+SCREW_LENGTH_TOL = 0.29  # either way, on 10 mm: pages in hw/vendor/README.md
+# Parts between the flange of the speaker and the heads of its screws, from the flange outwards, as
+# dict(d, t). None: the pockets of the ring have no room for a washer.
+UNDER_HEAD = ()
+UNDER_HEAD_T = sum(p["t"] for p in UNDER_HEAD)
+# Pressed further, the flange sinks below the wall around it: the ring then rests on that wall, off the
+# flange, and the screws come near the bottom of their holes.
+SPK_GASKET_RANGE = (-(d.FRONT + d.FACE["t"]) - d.SPK["flange_t"], d.GASKET_FREE)
+PR_GASKET_RANGE = (0.0, d.GASKET_FREE)
 SPK_CUT, SPK_FLANGE = d.SPK["cut"] + 1.0, d.SPK["flange"] + 2.0  # openings of the body
 WIRE_HOLE = dict(y=60.0, z=56.0, d=5.0)  # both speaker wires, sealed after assembly
 BACK_SEAT = 1.5  # depth, in the outer wall, of the seat of the chamber back
@@ -113,6 +120,7 @@ if not 0.0 < SQUEEZE < 0.2:
 # --- ring --------------------------------------------------------------------------------------
 RING_GAP = 0.4  # around it, in the face: it comes off by hand
 RING_HEAD = dict(d=7.0, bolt=90.8, n0=-6.45)  # pockets for the heads of the speaker screws
+HEAD_PLAY = 0.2  # least room around the heads: the ring must rest on the flange, not on them
 MAGNET_BOLT = 93.0  # as far out as the ring allows, still over the heads
 MAGNET_HOLE = dict(d=d.MAGNET["d"] + 0.2, n0=-8.5)
 

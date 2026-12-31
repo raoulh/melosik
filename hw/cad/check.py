@@ -203,7 +203,9 @@ def check_seats(report, parts, bought):
             # The play of the seats themselves, smaller than GAP.
             ("face / rim of its recess", face & recess, body & recess, d.FACE["gap"]),
             ("ring / edge of its opening", ring, face, RING_GAP),
-            ("glass / edge of its pocket", bought["screen"] & glass, face & glass, GLASS_GAP)):
+            ("glass / edge of its pocket", bought["screen"] & glass, face & glass, GLASS_GAP),
+            ("heads on the flange of the speaker / ring", bought["speaker-heads"], ring, HEAD_PLAY),
+            ("heads on the flange of the speaker / magnets", bought["speaker-heads"], bought["magnets"], HEAD_PLAY)):
         report.gap(label, shape, other, minimum)
 
 
@@ -237,19 +239,23 @@ def check_rear_seats(report, parts, bought):
 
 
 def check_screws(report, parts):
-    """Screws past the mouth of the insert hole, from the gasket fully pressed to not at all.
+    """Screws past the mouth of the insert hole, over the range of each gasket, the longest and the
+    shortest screw included.
 
     The bottom of the holes is probed on the part that carries them.
     """
     speaker = [face_cyl(x, s, 1, 0, INSERT["depth"] + 1) for x, s in around_speaker(SPK_BOLT, SPK_SCREWS)]
     radiator = [cyl_y(x, z, 1, SPLIT - PR_HOLE - 1, SPLIT) for x, z in radiator_screws()]
-    for name, part, length, held, reach, probes in (
-            ("speaker", "body", SPK_SCREW, WASHER_T + d.SPK["flange_t"], INSERT["depth"] + 1, speaker),
-            ("radiator", "chamber-back", PR_SCREW, d.PR["flange_t"], PR_HOLE + 1, radiator)):
-        most, least = (length - held - gasket for gasket in GASKET_RANGE)
+    for name, part, length, held, gaskets, reach, probes in (
+            ("speaker", "body", SPK_SCREW, UNDER_HEAD_T + d.SPK["flange_t"], SPK_GASKET_RANGE,
+             INSERT["depth"] + 1, speaker),
+            ("radiator", "chamber-back", PR_SCREW, d.PR["flange_t"], PR_GASKET_RANGE, PR_HOLE + 1, radiator)):
+        most, least = (length + tol - held - gasket
+                       for tol, gasket in zip((SCREW_LENGTH_TOL, -SCREW_LENGTH_TOL), gaskets))
         bottom = min(reach * (1 - overlap(probe, parts[part]) / probe.volume) for probe in probes)
         report.add(most < bottom - DEPTH_TOL and least >= MIN_THREAD,
-                   f"{name} screws M3 x {length:g}: {least:.1f} to {most:.1f} mm past the mouth of the "
+                   f"{name} screws M3 x {length:g}, gasket of {gaskets[0]:g} to {gaskets[1]:g}: "
+                   f"{least:.2f} to {most:.2f} mm past the mouth of the "
                    f"insert hole (minimum {MIN_THREAD:g}, bottom at {bottom:.1f})")
 
 

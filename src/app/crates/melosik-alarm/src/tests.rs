@@ -1327,7 +1327,7 @@ fn last_ring_stamped_by_a_clock_a_year_ahead_blocks_no_alarm() {
     s.on_input(Stop, ahead);
     let back = at(2026, 6, 1, 12, 0);
     s.on_input(Tick, back);
-    assert_eq!(s.saved().last_fired, Some(secs(ahead)));
+    assert_eq!(s.saved().last_fired, None);
     let next = at(2026, 6, 2, 7, 0);
     assert_eq!(rings(&run(&mut s, back, next, MIN)), 1);
     s.on_input(Tick, next + MIN);

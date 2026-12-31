@@ -627,17 +627,21 @@ fn a_ring_ahead_of_the_clock_is_not_turned_off_on_the_server() {
 #[test]
 fn a_debt_dropped_for_the_clock_is_not_logged_as_one_too_old() {
     let set = ClockSet { by_hand: true };
-    for (input, now, warnings) in [
-        (Tick, due() - 11 * MIN, 1),
-        (set, due() - 5 * MIN, 1),
-        (Tick, due() + TURN_OFF_WINDOW, 0),
-    ] {
+    for (input, now) in [(Tick, due() - 11 * MIN), (set, due() - 5 * MIN)] {
         let mut s = rung_alone();
         count_warnings();
         s.jump(input, now);
         assert_eq!(s.saved().rung, []);
-        assert_eq!(AGE_UNKNOWN.get(), warnings, "{now:?}");
+        assert_eq!(AGE_UNKNOWN.get(), 1, "{now:?}");
     }
+    let mut old = rung_alone();
+    let now = due() + TURN_OFF_WINDOW;
+    count_warnings();
+    old.jump(Tick, now);
+    come_back(&mut old, now);
+    list(&mut old, vec![one_shot()], now);
+    assert_eq!(old.saved().rung, []);
+    assert_eq!(AGE_UNKNOWN.get(), 0);
     let s = rung_alone();
     for now in [SystemTime::UNIX_EPOCH + DAY, due() - SEC] {
         restarted(&s, now);

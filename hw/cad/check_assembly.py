@@ -207,7 +207,8 @@ def drivers(outer):
         "standby group": [("standby button", [blade((x, y, standby), (0, 0, -1), BLADE, STUBBY)
                                               for x, y in STANDBY_BOARD["screws"]])],
         "speaker": [("speaker", [blade(at, FRONT, BLADE, REACH_OUT) for at in on_face(
-            around_speaker(SPK_BOLT, SPK_SCREWS), -d.GASKET - d.SPK["flange_t"] - d.SPK_HEAD["k"])])],
+            around_speaker(SPK_BOLT, SPK_SCREWS),
+            -d.GASKET - d.SPK["flange_t"] - UNDER_HEAD_T - d.SPK_HEAD["k"])])],
         "chamber back": [
             ("chamber back", [sunk((x, back, z), (0, 1, 0)) for x, z in BACK_SCREWS]),
             ("radiator", [blade((x, flange, z), (0, 1, 0), BLADE, REACH_OUT)

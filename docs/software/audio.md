@@ -23,7 +23,7 @@ Expected parity with squeezelite, in priority order:
 | 2 | gapless, transitions and fades requested by the server | SQ-31, SQ-32 |
 | 2 | group sync with other players: timed commands ([lms.md](lms.md#group-sync)); offset and drift | SQ-37; SQ-38 |
 | 2 | replay gain, ICY metadata of radios | SQ-31, SQ-34 |
-| 2 | AAC, ALAC and Vorbis; Opus | SQ-35; SQ-36 |
+| 2 | AAC, ALAC and Vorbis; Opus; HE-AAC | SQ-35; SQ-36; SQ-223 |
 | 3 | resampling to the rates accepted by the output | SQ-33 |
 
 - squeezelite is no longer in the image. It remains only the reference player for tests:
@@ -48,13 +48,14 @@ its letter (`FORMATS` in `melosik-player`, checked by the host tests in both dir
 | `f` | `flc` | FLAC | `flac` | none |
 | `m` | `mp3` | MP3 (MPEG layers I to III) | `mp3` | trimmed from the LAME tag |
 | `p` | `pcm` | raw PCM, WAV, AIFF | `pcm`, `wav`, `aiff` | none |
-| `a` | `aac` | AAC-LC in MP4 (`mp4`, `m4a`) or as ADTS frames (`aac`) | `aac`, `isomp4` | MP4: priming and padding trimmed by the player, from the iTunes tag or the header ([below](#aac-in-mp4-without-a-gap)). ADTS: not trimmed, 1024 frames of priming and the padding of the last frame play |
+| `a` | `aac` | AAC-LC, HE-AAC v1 and v2, in MP4 (`mp4`, `m4a`) or as ADTS frames (`aac`) | `aac`, `isomp4`; HE-AAC decoded by our copy of `ruaac` 0.2.0 | MP4: priming and padding trimmed by the player, from the iTunes tag or the header ([below](#aac-in-mp4-without-a-gap)). ADTS: not trimmed, the priming (1024 frames in AAC-LC, about 3000 in HE-AAC) and the padding of the last frame play |
 | `l` | `alc` | ALAC in MP4 | `alac`, `isomp4` | none |
 | `o` | `ogg` | Vorbis in Ogg | `vorbis`, `ogg` | trimmed from the granule positions |
 | `u` | `ops` | Opus in Ogg | `ogg`; decoder from the `symphonia-opus` 0.1.3 crate | pre-skip and end padding trimmed by the player |
 
-Every decoder comes from symphonia (MPL-2.0, compatible with GPL-3.0-or-later), except Opus:
-symphonia 0.6.1 has none, and `symphonia-opus` (same license, pure Rust, built on
+Every decoder comes from symphonia (MPL-2.0, compatible with GPL-3.0-or-later), except those of
+[HE-AAC](#he-aac) and Opus. For Opus, symphonia 0.6.1 has none, and `symphonia-opus` (same license,
+pure Rust, built on
 `symphonia-core`) is registered next to its codecs. It is pinned to `=0.1.3`, a young crate
 whose updates are read before they are taken. If it is abandoned, or too slow on the board,
 `opus-pure` 0.2.6 takes its place behind the same symphonia `AudioDecoder` trait, with no
@@ -62,15 +63,12 @@ change elsewhere. It sits behind the default `opus` feature of `melosik-player`;
 `ops` is not announced and LMS transcodes Opus files. symphonia recognises a stream by its
 content, not by the letter: the letter only says which formats LMS may send.
 
-- HE-AAC (SBR, PS) is not decoded by symphonia 0.6.1. When the header signals it (object
-  type 5 or 29), the decoder refuses the stream (`aac: aac too complex`) and the track ends
-  in error. When it is only signalled inside the frames (implicit SBR, common in ADTS
-  radios), the SBR data is skipped and the AAC-LC core plays at its own rate, half the
-  nominal one, without its high band. LMS still sends such a file as is: the capability is
-  `aac` and its rules do not tell AAC-LC from HE-AAC. Neither case is tested on the host,
-  since ffmpeg has no HE-AAC encoder; the on-board protocol plays an HE-AAC radio.
+- HE-AAC v1 and v2 (SBR, and PS for v2) play at their full band, described
+  [below](#he-aac). LMS sends such a file or radio as is: the capability is `aac` and its rules
+  do not tell AAC-LC from HE-AAC.
 - AAC as ADTS frames is not gapless: nothing in the stream tells the priming, which makes a
-  short silence at each track change (about 23 ms at 44.1 kHz).
+  short silence at each track change. It is about 23 ms for AAC-LC at 44.1 kHz. HE-AAC adds the
+  delay of its own filters: 68 ms at 44.1 kHz on the test fixtures (3010 frames).
 - MP4 on a stream: the reader needs the `moov` atom (the index) before the audio. LMS knows
   it: a file whose `mdat` comes first is typed `mp4x` or `alcx` by `Slim/Formats.pm` and only
   has transcoding rules (to FLAC with faad), so it never reaches the player as `a` or `l`. If
@@ -97,7 +95,7 @@ content, not by the letter: the letter only says which formats LMS may send.
 - Before each decode, the player waits for as many bytes as the next packet may hold, since a
   reader that runs dry inside a packet cannot resume: for ADTS the bytes up to the end of the
   next frame, read from its header (symphonia is handed one frame at a time, so none sits
-  unseen in its buffer); for AAC in MP4, 768 bytes per channel; for ALAC the larger of the
+  unseen in its buffer); for AAC in MP4, 768 bytes per channel of the core; for ALAC the larger of the
   cookie's largest frame and a verbatim frame (frame length × channels × sample bytes), since
   an encoder may leave the former at zero; for Opus 48 frames of 1275 bytes with their
   lengths per stream (RFC 6716 caps a packet at 120 ms, so about 60 KiB per stream); and for
@@ -150,6 +148,10 @@ content, not by the letter: the letter only says which formats LMS may send.
   file never panics or loops: MP4, Ogg and ALAC end the track with a decode error, while ADTS
   skips the corrupt frames and resynchronizes, so one damaged frame does not stop a radio
   (squeezelite with faad does the same). The LMS bench plays each fixture through the server.
+- ffmpeg has no HE-AAC encoder. The HE-AAC fixtures are an AAC-LC core encoded by ffmpeg, to which
+  `tests/fixtures/he_aac.py` adds SBR and PS data that it writes bit by bit. They cover v1 and v2, in
+  ADTS and in MP4, with the data told by the header or not, and times at either rate. No recorded
+  radio is in the repository.
 - A panic inside a decoder, the rate conversion or the equalizer, while it is opened, used or
   dropped, ends the track as a decode error (STMn): the log names the codec and says it was a panic. What
   panicked is never used again, the next track starts from a new decoder. The output is
@@ -464,7 +466,8 @@ reports, so the player counts from 0 at the start of the new stream, as for any 
     duration of the media header (`mdhd`). A file read from its start, where both agree, is
     left as it is, even when its first chunk really starts further.
   - Limit: a whole file whose `mdhd` is longer than its `stts` by a packet (1024 samples in AAC,
-    4096 in ALAC) or more passes for a sought one. In AAC, part or all of its priming is heard.
+    2048 in HE-AAC, 4096 in ALAC) or more passes for a sought one.
+    In AAC, part or all of its priming is heard.
     In both, a gap of 8 to 128 bytes before its first chunk, if it is really there, is filled
     wrongly. The reverse: with an `mdhd` of 0, a sought stream passes for a whole file. Its boxes
     are not put back, and in AAC its music loses the length of the priming at the start.
@@ -474,9 +477,61 @@ reports, so the player counts from 0 at the start of the new stream, as for any 
     stream is refused with a decode error.
   - The `mdat` still announces the length of the whole file: the track ends at the last sample
     of its tables, not at the end of the box.
-  - AAC: the first packet leans on the one before it, which is not sent, so its 1024 frames
-    differ from the whole file. The rest is the same.
+  - AAC: the first packet leans on the one before it, which is not sent, so its frames
+    (1024, or 2048 in HE-AAC) differ from the whole file. The rest is the same.
   - Host fixtures: `sine-aac-sought.m4a`, `sine-alac-sought.m4a`.
+
+### HE-AAC
+
+HE-AAC is an AAC-LC core at half the rate, with data that rebuilds the treble (SBR). HE-AAC v2 has
+a mono core, with data that rebuilds the stereo (PS). symphonia 0.6.1 decodes neither: it refuses
+the header that tells of them, and plays the core alone, without its treble, when only the frames
+do. One symphonia `AudioDecoder` of ours (`melosik-player/src/aac.rs`) is registered for AAC before
+symphonia's. It hands AAC-LC to symphonia, and HE-AAC to `ruaac`, whose copy without `unsafe` is in
+`src/app/vendor/` ([why and what changed](../../src/app/vendor/README.md)). Each packet is decoded
+by one of them only.
+
+**How it is found.** The header says it (object type 5 or 29, or the extension at its end). When the
+header says nothing, which is always so in ADTS, the first four packets of the track are decoded
+once to look for the data.
+
+- Four packets are 93 ms of AAC-LC at 44.1 kHz: about 1 KiB at 48 kb/s, 3.7 KiB at 320 kb/s. The
+  server and the player already wait for more than that before a stream starts, so a radio does not
+  start later. An encoder puts the data in each packet.
+- The packets read to look are then played: nothing is lost. A stream that runs dry during the look
+  is opened again once it has more bytes.
+- The look costs one more decoder at the opening of each AAC-LC track that says nothing.
+
+**The format does not change inside a track.** From its opening, an HE-AAC track is said to be at the
+doubled rate and in stereo, whatever its core: elapsed, seek, rate conversion, crossfade, group sync
+and the waveform use that format. A mono core is opened as HE-AAC v2, and plays the same on both
+channels until its stereo data comes, if it does. A packet without SBR data plays its core at the
+doubled rate.
+
+**Damaged packets.** An error, a sample that is not a number or a peak above 2.0 drops the packet, as
+for the other codecs, and the next one gets a new decoder. The `reset` of `ruaac` is not enough: it
+keeps the last SBR header, and a damaged one makes every packet after it wrong until the next
+header. A new decoder plays the core alone until that header, then all of it. What is played is held
+within full scale.
+
+- Opening a decoder took 5 to 8 ms on the RV1106. A stream of noise alone costs one opening per
+  packet, that is per 46 ms at 44.1 kHz: 11 to 17 % of the core on top of the decoding.
+
+**Cost.** On the RV1106, decoding one second takes 49 ms (v1) or 54 ms (v2), against 15 ms for AAC-LC
+with symphonia, and 2.8 ms at most for one packet. These figures come from the same decoder run
+alone on the board, not from the player. Decoding a file takes about 350 KiB of heap, against
+160 KiB for AAC-LC in MP4 (`melosik-player/tests/levels_memory.rs`). No packet allocates.
+
+**Limits.**
+
+- The parametric stereo is the baseline one: finer data is averaged on 20 bands and the phases are
+  ignored. The stereo image is a little less exact than with ffmpeg.
+- A radio that starts in AAC-LC and turns to HE-AAC later, without a new stream, keeps the format it
+  was opened with: its core alone plays, without its treble.
+- A damaged packet that still decodes at a level below that peak is played as it is.
+- Not supported: AAC-LD, AAC-ELD, xHE-AAC, HE-AAC with more than two channels, and frames of 960
+  samples. An AAC file or radio whose header leaves its channels to the stream (channel
+  configuration 0) is refused, AAC-LC included.
 
 ### AAC in MP4, without a gap
 
@@ -488,16 +543,20 @@ come from, in this order:
 2. the edit list (`elst`) for the priming, and the length of the last sample in the `stts`
    table for the padding, as ffmpeg writes them.
 
-A file with neither plays whole. A value that makes no sense is ignored: more than 4096 frames
-at one end, or more frames than the file holds.
+A file with neither plays whole. A value that makes no sense is ignored: more than four packets
+at one end (4096 frames, 8192 in HE-AAC), or more frames than the file holds.
+
+HE-AAC files count their times at the rate of the core or at the doubled one, depending on the
+encoder. The player compares the rate of the media header (`mdhd`) with that of the core to tell
+which. The iTunes tag may use the other one: it is tried at the doubled rate, then at the rate of
+the core, and the first that fits the length of the file is kept.
 
 - After a seek, what the seek skipped is taken off the priming: nothing more is lost at the
   start, and the padding is still dropped at the end.
 - The frames are dropped before the rate conversion and the queue: elapsed, the end of the
   track and the crossfades count the music only.
 - ALAC has no priming: its packets are never cut, the short last one included.
-- Limits: the duration of the edit list is not read. HE-AAC plays with its priming and padding
-  when its times are not those of the AAC-LC core.
+- Limit: the duration of the edit list is not read.
 
 ### Rate conversion
 

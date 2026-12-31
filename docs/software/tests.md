@@ -33,7 +33,9 @@ green in CI.
   50 KB each: encoded once in the bench image (`sox`, `flac`, `lame`), or with ffmpeg from a
   dated snapshot in its base image for AAC, ALAC and Vorbis, and committed under
   `tests/fixtures/` of `melosik-player`, with the command that regenerates them, so the unit
-  tests need no container. Small captured frames (SlimProto, Cometd, SlimBrowse JSON) are
+  tests need no container. No free encoder at hand makes HE-AAC: a script there (`he_aac.py`) adds
+  the data of the doubled band and of the stereo to an AAC-LC core made by ffmpeg.
+  Small captured frames (SlimProto, Cometd, SlimBrowse JSON) are
   committed under `tests/fixtures/` of their crate.
 
 ## What CI runs, in order
@@ -114,7 +116,8 @@ bin/test <worktree> lms_bench --only <part of the test name>
   a 3 s tone tagged `REPLAYGAIN_TRACK_GAIN=+6.00 dB`, peak 0.2, the tone for one second
   at 44.1 kHz then one second at 48 kHz for the rate conversion test, and two 7 s tones,
   `signals/06.flac` and `07.flac`, for the [group with a missing output](#why-seven-seconds)), adds the AAC (MP4 and
-  ADTS), ALAC, Vorbis and Opus decoder fixtures under `codecs/`, four M4A tracks under `m4a/`
+  ADTS), HE-AAC (MP4), ALAC, Vorbis and Opus decoder fixtures under `codecs/`, four
+  M4A tracks under `m4a/`
   (an AAC and an ALAC of 30 s to seek into, the cut tone in AAC for the gapless test; committed
   with [the command that makes them](../../src/container/bench/m4a/README.md), the image having
   neither encoder), a shelf of 234 one-track albums (`007` to `240`) of 0.1 s of silence with long accented titles, so that the albums level spans

@@ -44,7 +44,9 @@ pub(crate) fn header(params: &AudioCodecParameters) -> Option<AudioSpecificConfi
     }
     match &params.extra_data {
         Some(data) => AudioSpecificConfig::parse(data),
-        None => AudioSpecificConfig::lc(params.sample_rate?, u8::try_from(channels).ok()?),
+        // `lc` rules the doubled band out, its bytes say nothing about it.
+        None => AudioSpecificConfig::lc(params.sample_rate?, u8::try_from(channels).ok()?)
+            .and_then(|config| AudioSpecificConfig::parse(&config.to_bytes())),
     }
     .ok()
 }

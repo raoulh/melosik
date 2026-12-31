@@ -451,6 +451,64 @@ fn only_times_in_samples_of_the_decoder_tell_the_music() {
     }
 }
 
+/// A packet gives twice the frames of its core.
+const DOUBLED: u64 = 2 * CORE_FRAME;
+
+#[test]
+fn a_doubled_rate_is_counted_in_either_clock() {
+    let edits = [0, 1, 9000, 1000, 0x1_0000];
+    let heard = [9, 2048, 1, 2000];
+    for (what, times, scale, music) in [
+        ("the rate heard", &heard[..], 1, Some(1000..20_432)),
+        ("the rate of the core", &TEN[..], 2, Some(2000..20_432)),
+        ("one packet", &[1, 1010], 2, Some(2000..2020)),
+        ("half of the rate heard, not told", &TEN[..], 1, None),
+        ("twice the rate of the core", &heard[..], 2, None),
+    ] {
+        let (_, track) = read_through(&told(1, [0, 0], times, &edits, &[]));
+        assert_eq!(track.unwrap().music(DOUBLED, scale), music, "{what}");
+    }
+    // What a seek took off counts in the same clock.
+    let (_, track) = read_through(&told(
+        1,
+        [0, 10_216 + 1024],
+        &TEN,
+        &[0, 1, 9000, 1500, 0x1_0000],
+        &[],
+    ));
+    assert_eq!(track.unwrap().music(DOUBLED, 2), Some(952..20_432));
+    // A start this late is no priming.
+    let late = [0, 1, 9000, 4 * 1024 + 1, 0x1_0000];
+    let (_, track) = read_through(&told(1, [0, 0], &TEN, &late, &[]));
+    assert_eq!(track.unwrap().music(DOUBLED, 2), Some(0..20_432));
+}
+
+#[test]
+fn the_counts_of_itunes_are_taken_at_either_rate() {
+    for (what, times, scale) in [
+        ("the rate heard", [9, 2048, 1, 2000], 1),
+        ("the rate of the core", TEN, 2),
+    ] {
+        for (at, tag, music) in [
+            ("the core", " 0 5E1 28 21F7", 3010..20_400),
+            ("the rate heard", " 0 BC2 50 43EE", 3010..20_400),
+            ("no rate", " 0 5E1 28 FFFF", 0..20_432),
+        ] {
+            let text = [&[0; 8], tag.as_bytes()].concat();
+            let tag = [boxed(b"name", b"\0\0\0\0iTunSMPB"), boxed(b"data", &text)].concat();
+            let ilst = boxed(b"ilst", &boxed(b"----", &tag));
+            let meta = boxed(b"meta", &[&[0; 4], &ilst[..]].concat());
+            let file = told(1, [0, 0], &times, &[0, 0], &boxed(b"udta", &meta));
+            let (_, track) = read_through(&file);
+            assert_eq!(
+                track.unwrap().music(DOUBLED, scale),
+                Some(music),
+                "{what}, {at}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_file_said_a_packet_longer_than_its_times_passes_for_a_sought_one() {
     let edits = [0, 1, 9000, 2112, 0x1_0000];

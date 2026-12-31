@@ -112,7 +112,9 @@ for v2 the stereo. v2 takes the left channel only, and plays it 10 dB louder on 
 on the right. The noise is there because a sine gives SBR nothing to copy up: without SBR
 decoding, nothing is heard above 11 kHz. The `.aac` files do not say that they hold SBR; the
 `.m4a` ones do, and their media clock counts at the played rate, or at the core's for
-`-core.m4a`. `sine-core.aac` is the core of `sine-he.*`, plain AAC-LC.
+`-core.m4a`. `sine-core.aac` is the core of `sine-he.*`, plain AAC-LC. Every frame describes
+the bands of its SBR data, but in `sine-he-once.aac`, where only the first one does: radios send
+that header now and then.
 
 An encoder writes 1024 frames of priming at the core rate, to which SBR adds 962 at the played
 rate: 3010 frames in all, or 1505 at the core rate. The MP4 files hold 11025 frames after it,
@@ -130,5 +132,6 @@ for v in "he sine-core.aac" "he2 /tmp/mono.aac"; do
   python3 he_aac.py $2 sine-$1.aac &&
   python3 he_aac.py $2 sine-$1.m4a 11025 &&
   python3 he_aac.py $2 sine-$1-core.m4a 11024 core || exit 1
-done
+done &&
+python3 he_aac.py sine-core.aac sine-he-once.aac once
 ```

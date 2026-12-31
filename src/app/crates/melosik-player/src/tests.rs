@@ -20,6 +20,7 @@ mod failed_seams;
 pub(crate) mod faulty;
 mod gapless;
 mod gaps;
+mod he_aac;
 mod headers;
 mod hostile;
 mod idle;

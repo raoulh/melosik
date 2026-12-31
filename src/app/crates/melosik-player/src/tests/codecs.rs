@@ -12,7 +12,7 @@ use crate::session::{FORMATS, stream_format};
 use crate::{EngineConfig, stream_ring};
 
 pub(super) const AAC_M4A: &[u8] = include_bytes!("../../tests/fixtures/sine-aac.m4a");
-const AAC_ADTS: &[u8] = include_bytes!("../../tests/fixtures/sine.aac");
+pub(super) const AAC_ADTS: &[u8] = include_bytes!("../../tests/fixtures/sine.aac");
 pub(super) const ALAC: &[u8] = include_bytes!("../../tests/fixtures/sine-alac.m4a");
 const VORBIS: &[u8] = include_bytes!("../../tests/fixtures/sine.ogg");
 pub(super) const OPUS: &[u8] = include_bytes!("../../tests/fixtures/sine.opus");

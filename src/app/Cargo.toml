@@ -83,6 +83,10 @@ opt-level = 2
 [profile.dev.package.i-slint-renderer-software]
 opt-level = 2
 
+# Minutes of the tests that damage HE-AAC units, otherwise.
+[profile.dev.package.ruaac]
+opt-level = 2
+
 [profile.dev.package.melosik-ui]
 opt-level = 1
 

@@ -74,7 +74,7 @@ fn assert_goes_on(what: &str, out: &[i32]) {
     assert!(step < HALF / 7, "{what}: a jump of {step} at {}", at / 2);
 }
 
-fn played(what: &str, bytes: &[u8]) -> Vec<i32> {
+pub(super) fn played(what: &str, bytes: &[u8]) -> Vec<i32> {
     let (out, ev) = play_whole(StreamFormat::Aac, bytes);
     assert_eq!(
         ev,
@@ -89,7 +89,12 @@ fn played(what: &str, bytes: &[u8]) -> Vec<i32> {
 }
 
 /// Both tracks are ready before the first one is heard.
-fn queued(cfg: EngineConfig, out: MemoryOutput, second: StreamStart, files: [&[u8]; 2]) -> Rig {
+pub(super) fn queued(
+    cfg: EngineConfig,
+    out: MemoryOutput,
+    second: StreamStart,
+    files: [&[u8]; 2],
+) -> Rig {
     let mut r = rig(cfg, out);
     r.stream(start(StreamFormat::Aac, false), files[0], false);
     r.until(&PlayerEvent::DecodeComplete);

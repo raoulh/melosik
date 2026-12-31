@@ -4,7 +4,8 @@
 No free encoder writes HE-AAC. The core comes from ffmpeg, at half the rate; this adds what the
 high band and the stereo need, at the end of each frame.
 
-    he_aac.py CORE.aac OUT.aac                 ADTS, which cannot say that it holds SBR
+    he_aac.py CORE.aac OUT.aac [once]          ADTS, which cannot say that it holds SBR;
+                                               `once`: only its first frame describes the band
     he_aac.py CORE.aac OUT.m4a FRAMES [core]   MP4 which says it, FRAMES long once decoded;
                                                `core`: its media clock is the core's
 
@@ -70,10 +71,10 @@ def parametric_stereo():
     return out.bytes()
 
 
-def sbr(channels):
-    out = Bits().put(13, 4)
-    out.put(1, 1)
-    sbr_header(out)
+def sbr(channels, header):
+    out = Bits().put(13, 4).put(header, 1)
+    if header:
+        sbr_header(out)
     out.put(0, 1)  # no reserved data
     if channels == 2:
         out.put(0, 1)  # not coupled
@@ -114,14 +115,14 @@ def fill_element(payload):
     return out.bits
 
 
-def widen(unit, channels):
+def widen(unit, channels, header):
     bits = Bits()
     for byte in unit:
         bits.put(byte, 8)
     # The END element is the last three bits set, before the alignment.
     end = len(bits.bits) - bits.bits[::-1].index(1)
     assert bits.bits[end - 3 : end] == [1, 1, 1]
-    bits.bits = bits.bits[: end - 3] + fill_element(sbr(channels)) + [1, 1, 1]
+    bits.bits = bits.bits[: end - 3] + fill_element(sbr(channels, header)) + [1, 1, 1]
     return bits.bytes()
 
 
@@ -213,8 +214,9 @@ def main():
     head = core[0][0]
     index, channels = head[2] >> 2 & 15, (head[2] & 1) << 2 | head[3] >> 6
     assert channels in (1, 2)
-    units = [widen(unit, channels) for _, unit in core]
-    if more:
+    once = "once" in more
+    units = [widen(unit, channels, not (once and i)) for i, (_, unit) in enumerate(core)]
+    if target.endswith(".m4a"):
         out = mp4(units, index, channels, int(more[0]), "core" in more[1:])
     else:
         out = b"".join(adts_frame(h, u) for (h, _), u in zip(core, units))

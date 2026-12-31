@@ -372,6 +372,8 @@ State as of 2026-12-31.
   (SQ-230, D-65). Not yet tried on the board.
   HE-AAC radios and files play with their treble, and in stereo for v2, decoded by our own copy of
   ruaac (SQ-223, D-66). The audio thread never works half a second without a wait any more.
+  The built-in alarm sound gives way to a stream that ran dry and came back; without the server it
+  goes on until the server is back (SQ-231).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -767,7 +769,7 @@ State as of 2026-12-31.
 
 ## Next launchable tasks
 - Code, next: nothing is started. The opening of the AAC decoder is to be measured on the board
-  (SQ-223), then the image `0.2828.0` (start, memory, frame rate) against `0.2514.0`. The guards
+  (SQ-223), then the image `0.2854.0` (start, memory, frame rate) against `0.2514.0`. The guards
   of a gathered branch wait for the answer to P-18. The light sensor works on the bench and its
   hand test is to come (SQ-172). The cells of the battery module are held by the acrylic plate
   delivered with it, as the human asked, and the 12.6 V jack by a slide (SQ-178): to be assembled.

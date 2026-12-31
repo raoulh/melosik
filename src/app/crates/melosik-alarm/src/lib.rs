@@ -688,8 +688,13 @@ impl Scheduler {
         self.mixer.owed()
     }
 
+    /// Without the server, only what is left of its stream can play: the local sound already
+    /// ringing would give way to it for a moment, again and again.
     fn is_heard_from_server(&self, r: &Ring) -> bool {
-        self.playing && self.standing == Standing::Usual && !r.built_in
+        self.playing
+            && self.standing == Standing::Usual
+            && !r.built_in
+            && (self.connected || !r.local)
     }
 
     /// The id of the alarm ringing or snoozed, or that was when the app stopped.
@@ -1548,7 +1553,8 @@ impl Scheduler {
     }
 
     /// The server rings its own alarm; the local sound covers while the stream is silent, for
-    /// whatever reason, and gives way as soon as the server plays (docs/software/alarm.md).
+    /// whatever reason, and gives way as soon as the server is there and plays
+    /// (docs/software/alarm.md).
     fn cover(&mut self, now: SystemTime, out: &mut Vec<AlarmAction>) {
         let heard = self
             .ring

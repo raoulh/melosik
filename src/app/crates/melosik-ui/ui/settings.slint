@@ -206,8 +206,8 @@ export component SettingsPage inherits OverPage {
         height: Theme.strip ? root.height - self.y
             : (root.data.banner ? Theme.set-view-banner-h : Theme.set-view-h)
             - (root.wide ? Theme.set-wide-view-y - Theme.set-view-y : 0);
-        viewport-y <=> root.scroll;
-        viewport-height: root.beside
+        content-y <=> root.scroll;
+        content-height: root.beside
             ? max(root.first-h, root.second-h) + (Theme.strip && root.low ? Theme.cols-strip-low : 0)
             : root.first-h + root.second-h;
         first := VerticalLayout {
@@ -377,15 +377,15 @@ export component SettingsPage inherits OverPage {
         extra: root.extra;
         y: list.y;
         height: list.height;
-        content: list.viewport-height;
-        above: -list.viewport-y;
+        content: list.content-height;
+        above: -list.content-y;
     }
     if Theme.strip: ColumnsMark {
         page-w: root.width;
         top: list.y;
         page-h: root.height;
-        content: list.viewport-height;
-        above: -list.viewport-y;
+        content: list.content-height;
+        above: -list.content-y;
     }
     if root.data.banner && Theme.strip: ColumnsBanner {
         page-w: root.width;

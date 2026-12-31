@@ -781,7 +781,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - LMS may stay busy with the request of a menu that was closed;
   - "Cancel" in the confirmation of a deletion also has the list read again;
   - two `Toast` components (`components.slint`, `sheet.slint`) and two check icons to merge into one;
-  - `viewport-height`, used by the list of entries, is deprecated by Slint;
   - after an action, the list read again is the one on the screen at that moment, not always the one the
     action was asked on;
   - "Play" sent to Now playing does not look whether the full-screen menu is open
@@ -1081,9 +1080,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `melosik/src/clock/tests.rs` `an_alarm_rings_while_the_command_does_not_answer`: the real 8 s
     limit of the command;
   - `melosik/src/thumbs/tests.rs` `a_thumbnail_and_a_cover_wait_for_the_same_turn`: another test can
-    satisfy its wait, so it may prove nothing;
-  - the scoped log captures of `melosik-alarm/tests/clock_set.rs` and
-    `melosik-net/tests/slimproto.rs`.
+    satisfy its wait, so it may prove nothing.
 - Search (SQ-121): the last searches cannot be erased from the screen; the source picker of an alarm
   has no search. Left by the reviews:
   - a row of a plugin that says `action: none` and carries its own actions would do nothing: no such
@@ -1318,8 +1315,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - in a file damaged almost everywhere, a good packet alone may start the 30 s of the alarm again,
     or stop the built-in sound for a moment: very narrow, and it ends with the file;
   - the case of the LMS bench waits for P-19 (`scratch/SQ-223/bench-case.patch`).
-- Local alarm, read in the code and not reproduced: a stream that starved and comes back on the same
-  connection while the built-in sound plays does not take over; the alarm rings all the same.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

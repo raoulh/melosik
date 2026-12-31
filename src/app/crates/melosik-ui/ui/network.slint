@@ -159,7 +159,7 @@ export component NetworkPage inherits OverPage {
                 height: Theme.strip ? parent.height : root.data.toast != "" || root.data.other != "" ? Theme.sv-toast-list-h
                     : Theme.set-list-h;
                 // Not `i * Form.row-pitch`: it rounds otherwise and moves the square by one pixel.
-                viewport-height: Theme.strip ? SettingsColumns.content-h(root.total, root.low && root.data.other == "")
+                content-height: Theme.strip ? SettingsColumns.content-h(root.total, root.low && root.data.other == "")
                         + (root.data.toast != "" ? Form.toast-h + Theme.set-strip-foot : 0)
                     : root.data.rows.length * Theme.row-pitch;
                 init => {
@@ -167,7 +167,7 @@ export component NetworkPage inherits OverPage {
                         self.put(root.above);
                     }
                 }
-                changed viewport-y => { root.above = -self.viewport-y; }
+                changed content-y => { root.above = -self.content-y; }
                 for entry[i] in root.data.rows: Row {
                     x: root.cell-x(i, root.total);
                     y: Theme.strip ? SettingsColumns.y-of(i, root.total) : i * Theme.row-pitch;
@@ -189,8 +189,8 @@ export component NetworkPage inherits OverPage {
                 page-w: root.width;
                 top: 0;
                 page-h: parent.height;
-                content: rows.viewport-height;
-                above: -rows.viewport-y;
+                content: rows.content-height;
+                above: -rows.content-y;
             }
         }
     }

@@ -1312,24 +1312,24 @@ export global Lists {
     in-out property <int> left;
 }
 
-// A list the page puts somewhere, or keeps within its content. Written to `viewport-y`, a place
+// A list the page puts somewhere, or keeps within its content. Written to `content-y`, a place
 // moves a list that glides without stopping it: it glides on from there.
 export component PlacedList inherits Flickable {
-    out property <length> scroll-end: min(0, self.height - self.viewport-height);
+    out property <length> scroll-end: min(0, self.height - self.content-height);
     // Shows what is this far under the top of the content, as far as the list goes.
     public function put(above: length) {
-        self.scroll-to({ x: -self.viewport-x, y: above }, ScrollBehavior.instant);
+        self.scroll-to({ x: -self.content-x, y: above }, ScrollBehavior.instant);
     }
     // When only the content shrinks, the view keeping its size, Slint leaves it beyond the end
     // of the list. A list still within it keeps its glide.
     public function keep-in-view() {
-        if self.viewport-y < root.scroll-end {
+        if self.content-y < root.scroll-end {
             root.put(-root.scroll-end);
         }
     }
     // The page left stays until its slide ends, and is the one shown if it opens again meanwhile.
     property <int> left: Lists.left;
-    changed left => { root.put(-root.viewport-y); }
+    changed left => { root.put(-root.content-y); }
 }
 
 // A list of rows whose position is owned by the window: the content may shorten or the view
@@ -1343,7 +1343,7 @@ export component RowList inherits PlacedList {
     property <float> passed;
     property <float> placed;
     function keep() {
-        root.passed = -root.viewport-y / root.pitch;
+        root.passed = -root.content-y / root.pitch;
         root.placed = Theme.scale;
     }
     function keep-within() {
@@ -1351,7 +1351,7 @@ export component RowList inherits PlacedList {
             root.put(root.passed * root.pitch);
         }
         // A list left at its end is there but for a rounding: writing it again moves its icons.
-        if root.viewport-y < root.scroll-end - Theme.line / 2 {
+        if root.content-y < root.scroll-end - Theme.line / 2 {
             root.put(-root.scroll-end);
         }
         root.keep();
@@ -1360,7 +1360,7 @@ export component RowList inherits PlacedList {
         root.keep();
         root.keep-within();
     }
-    changed viewport-y => {
+    changed content-y => {
         if root.placed == Theme.scale {
             root.keep();
         }

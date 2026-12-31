@@ -4,14 +4,15 @@
 // Clippy's in-tests exemption does not reach the helpers of an integration test.
 #![allow(clippy::unwrap_used)]
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
 use melosik_alarm::{AlarmAction, AlarmConfig, AlarmInput, LocalAlarm, Saved, Scheduler as Device};
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
-use tracing::{Event, Metadata, Subscriber};
+use tracing::subscriber::NoSubscriber;
+use tracing::{Dispatch, Event, Metadata, Subscriber};
 
 use AlarmAction::{PlayLocal, Ringing, StopLocal};
 use AlarmInput::{Boot, ClockSet, Player, Server, ServerStop, Snooze, Stop, Tick};
@@ -53,7 +54,17 @@ fn alarm(h: u32, m: u32) -> LocalAlarm {
     }
 }
 
+/// With a single subscriber registered, tracing lets the first thread to reach a log line decide
+/// for all, and one without a subscriber would silence it in a capture. Two unused ones,
+/// registered before anything logs, prevent that.
+fn let_each_thread_listen() {
+    static UNUSED: OnceLock<[Dispatch; 2]> = OnceLock::new();
+    let unused = |_| Dispatch::new(NoSubscriber::default());
+    UNUSED.get_or_init(|| std::array::from_fn(unused));
+}
+
 fn load(saved: Saved, connected: bool, now: SystemTime) -> Scheduler {
+    let_each_thread_listen();
     let cfg = AlarmConfig {
         fallback_delay: 30 * SEC,
         catch_up_max: WINDOW,
@@ -422,14 +433,29 @@ impl Subscriber for Capture {
 /// The log lines about an occurrence jumped over, for a clock that goes from 6:55 to `to`.
 fn jumped_over(alarms: Vec<LocalAlarm>, to: SystemTime) -> Vec<String> {
     let mut s = booted(alarms, at(6, 55, 0));
-    let log = Capture::default();
-    tracing::subscriber::with_default(log.clone(), || {
+    let mut lines = logged(|| {
         s.jump(BY_NETWORK, to);
         s.on_input(Tick, to + SEC);
     });
-    let lines = log.0.lock().unwrap();
-    let about = |l: &&String| l.contains("jumped over");
-    lines.iter().filter(about).cloned().collect()
+    lines.retain(|l| l.contains("jumped over"));
+    lines
+}
+
+fn logged(f: impl FnOnce()) -> Vec<String> {
+    let_each_thread_listen();
+    let log = Capture::default();
+    tracing::subscriber::with_default(log.clone(), f);
+    std::mem::take(&mut *log.0.lock().unwrap())
+}
+
+#[test]
+fn a_log_line_first_reached_by_a_thread_that_does_not_listen_is_not_missed() {
+    let line = || tracing::warn!("reached by all");
+    let lines = logged(|| {
+        std::thread::spawn(line).join().unwrap();
+        line();
+    });
+    assert_eq!(lines.len(), 1, "{lines:?}");
 }
 
 #[test]

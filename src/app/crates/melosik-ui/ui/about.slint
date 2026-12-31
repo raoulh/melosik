@@ -178,8 +178,8 @@ component AboutList inherits Rectangle {
     list := RowList {
         width: parent.width;
         height: parent.height;
-        viewport-y <=> root.scroll;
-        viewport-height: root.content;
+        content-y <=> root.scroll;
+        content-height: root.content;
         @children
     }
     ScrollMark {
@@ -188,8 +188,8 @@ component AboutList inherits Rectangle {
         width: Theme.about-mark-w;
         height: Theme.strip ? parent.height - self.y : parent.height - 2 * self.y;
         view: list.height;
-        content: list.viewport-height;
-        above: -list.viewport-y;
+        content: list.content-height;
+        above: -list.content-y;
         tint: Theme.about-mark;
     }
 }

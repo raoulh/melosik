@@ -1,0 +1,39 @@
+{
+  "task": "SQ-231",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "refill-under-alarm",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "        self.refill();\n",
+      "new": "        if self.local.is_none() {\n            self.refill();\n        }\n",
+      "why": "The end of a starvation must be noticed while the alarm sound has the output: otherwise the alarm never gives way to the stream that came back.",
+      "expect": [
+        "a_dry_stream_is_audible_again_under_the_alarm_sound_once_restart_ms_is_queued",
+        "the_short_end_of_a_dry_stream_is_audible_under_the_alarm_sound",
+        "a_stream_back_under_the_alarm_sound_can_be_paused_and_replaced"
+      ]
+    },
+    {
+      "id": "refill-level",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "if playable > 0 && (playable >= level || self.track.is_none()) {",
+      "new": "if playable > 0 {",
+      "why": "Below the restart level the stream is not back: the alarm sound would stop for a few packets, then silence.",
+      "expect": [
+        "a_dry_stream_is_audible_again_under_the_alarm_sound_once_restart_ms_is_queued",
+        "the_short_end_of_a_dry_stream_is_audible_under_the_alarm_sound"
+      ]
+    },
+    {
+      "id": "built-in-kept-offline",
+      "file": "src/app/crates/melosik-alarm/src/lib.rs",
+      "old": "            && !r.built_in\n            && (self.connected || !r.local)\n",
+      "new": "            && !r.built_in\n",
+      "why": "Without the server, the built-in sound already ringing must not give way to what is left of the stream: it would stop and start again from silence, never reaching its level.",
+      "expect": [
+        "without_the_server_the_local_sound_goes_on_over_a_stream_that_comes_and_goes"
+      ]
+    }
+  ]
+}

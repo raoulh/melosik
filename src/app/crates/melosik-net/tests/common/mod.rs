@@ -4,8 +4,8 @@
 
 use std::cell::Cell;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, sync_channel};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use melosik_core::{
@@ -160,7 +160,17 @@ pub fn config(host: Option<&str>, port: u16) -> SlimprotoConfig {
     cfg
 }
 
+/// With a single subscriber registered, tracing lets the first thread to reach a log line decide
+/// for all, and one without a subscriber would silence it in a capture. Two unused ones,
+/// registered before anything logs, prevent that.
+pub fn let_each_thread_listen() {
+    static UNUSED: OnceLock<[tracing::Dispatch; 2]> = OnceLock::new();
+    let unused = |_| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    UNUSED.get_or_init(|| std::array::from_fn(unused));
+}
+
 pub fn start(cfg: SlimprotoConfig) -> Player {
+    let_each_thread_listen();
     let (engine_tx, engine) = sync_channel(ENGINE_QUEUE);
     let (events, events_rx) = mpsc::channel(16);
     let (name_tx, name) = watch::channel(String::new());

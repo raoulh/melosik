@@ -208,8 +208,8 @@ component ZoneList inherits Rectangle {
     list := RowList {
         width: parent.width;
         height: parent.height;
-        viewport-y <=> root.scroll;
-        viewport-height: root.content;
+        content-y <=> root.scroll;
+        content-height: root.content;
         @children
     }
     if !Theme.strip: ScrollMark {
@@ -218,16 +218,16 @@ component ZoneList inherits Rectangle {
         width: Theme.dt-thumb-w;
         height: parent.height - 2 * self.y;
         view: list.height;
-        content: list.viewport-height;
-        above: -list.viewport-y;
+        content: list.content-height;
+        above: -list.content-y;
         tint: Theme.dt-thumb;
     }
     if Theme.strip: ColumnsMark {
         page-w: root.width;
         top: 0;
         page-h: root.height;
-        content: list.viewport-height;
-        above: -list.viewport-y;
+        content: list.content-height;
+        above: -list.content-y;
     }
 }
 

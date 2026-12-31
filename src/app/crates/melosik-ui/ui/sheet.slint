@@ -196,12 +196,12 @@ export component SheetList inherits Flickable {
     callback row-tapped(int);
     callback more-tapped;
     property <bool> has-more: root.data.more != SheetMore.none;
-    viewport-height: (root.rows.length + (root.has-more ? 1 : 0)) * root.pitch + Theme.sh-foot;
+    content-height: (root.rows.length + (root.has-more ? 1 : 0)) * root.pitch + Theme.sh-foot;
     // LMS sets no bound on the entries: only those in view and one more are made.
     property <int> made: min(root.rows.length, ceil(self.height / root.pitch) + 1);
-    property <int> top: clamp(floor(-self.viewport-y / root.pitch), 0,
+    property <int> top: clamp(floor(-self.content-y / root.pitch), 0,
         root.rows.length - self.made);
-    // Set, not bound: a press touches `viewport-y` without moving it, and rows bound to it
+    // Set, not bound: a press touches `content-y` without moving it, and rows bound to it
     // would all be drawn again.
     property <int> first;
     changed top => { self.first = self.top; }

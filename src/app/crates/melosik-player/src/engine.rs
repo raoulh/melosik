@@ -715,6 +715,7 @@ impl<O: AudioOutput> Engine<O> {
             self.try_now();
         }
         self.release_when_low();
+        self.refill();
         let wrote = if self.local.is_some() {
             self.play_local()
         } else {
@@ -892,6 +893,18 @@ impl<O: AudioOutput> Engine<O> {
         usize::try_from(ms)
             .unwrap_or(usize::MAX)
             .min(self.cap_samples() / 2)
+    }
+
+    // Also while the alarm sound has the output: the alarm stops it once the stream is back.
+    fn refill(&mut self) {
+        let Some(want) = self.requested.filter(|_| self.starved) else {
+            return;
+        };
+        let playable = self.playable();
+        let level = self.restart_level(want.rate, usize::from(want.channels));
+        if playable > 0 && (playable >= level || self.track.is_none()) {
+            self.starved = false;
+        }
     }
 
     // The output writes at most a chunk per step: the held frames are queued before it runs
@@ -1387,10 +1400,7 @@ impl<O: AudioOutput> Engine<O> {
         }
         let ch = usize::from(want.channels);
         if self.starved {
-            if playable < self.restart_level(want.rate, ch) && self.track.is_some() {
-                return 0;
-            }
-            self.starved = false;
+            return 0;
         }
         if self.fmt.is_none() {
             match self.open_output(want) {

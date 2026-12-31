@@ -524,6 +524,98 @@ fn stream_playing_is_off_when_idle_paused_or_starved() {
     assert!(!r.status.stream_playing.load(Relaxed));
 }
 
+/// A stream that ran dry after 40 000 bytes, with the alarm sound started since. 100 ms have to
+/// be queued again before it plays: 17 640 bytes.
+fn dry_under_the_alarm_sound(data: &[u8]) -> (Rig, StreamProducer) {
+    let cfg = EngineConfig {
+        restart_ms: 100,
+        ..EngineConfig::default()
+    };
+    let mut r = rig(cfg, MemoryOutput::new());
+    let p = r
+        .stream(start(raw_le(), true), &data[..40_000], true)
+        .unwrap();
+    r.until(&PlayerEvent::StreamStarved);
+    assert_eq!(r.out.samples(), pcm::s16le(&data[..40_000]));
+    r.cmd(PlayerCommand::PlayLocal(dc(1000)));
+    steps(&mut r, 50);
+    assert!(!r.status.stream_audible.load(Relaxed));
+    (r, p)
+}
+
+/// The alarm sound had the output up to now; the stream has it from here to its end.
+fn rest_of_the_stream(r: &mut Rig) -> Vec<i32> {
+    assert!(r.out.samples().ends_with(&[LEVEL / 2; 1000]));
+    r.out.with(|o| o.samples.clear());
+    r.cmd(PlayerCommand::StopLocal);
+    r.until(&PlayerEvent::PlaybackEnded);
+    assert_eq!(r.status.starvations.load(Relaxed), 1);
+    r.out.samples()
+}
+
+#[test]
+fn a_dry_stream_is_audible_again_under_the_alarm_sound_once_restart_ms_is_queued() {
+    let data = long(2);
+    let (mut r, mut p) = dry_under_the_alarm_sound(&data);
+    p.write_all(&data[40_000..50_000]).unwrap();
+    steps(&mut r, 50);
+    assert!(!r.status.stream_audible.load(Relaxed), "below restart_ms");
+    p.write_all(&data[50_000..70_000]).unwrap();
+    steps(&mut r, 50);
+    assert!(r.status.stream_audible.load(Relaxed), "the alarm waits on");
+    drop(p);
+    assert_eq!(
+        rest_of_the_stream(&mut r),
+        pcm::s16le(&data[40_000..70_000])
+    );
+}
+
+#[test]
+fn the_short_end_of_a_dry_stream_is_audible_under_the_alarm_sound() {
+    let data = long(2);
+    let (mut r, mut p) = dry_under_the_alarm_sound(&data);
+    p.write_all(&data[40_000..50_000]).unwrap();
+    steps(&mut r, 50);
+    assert!(!r.status.stream_audible.load(Relaxed), "more may come");
+    drop(p);
+    steps(&mut r, 50);
+    assert!(r.status.stream_audible.load(Relaxed), "nothing more comes");
+    assert_eq!(
+        rest_of_the_stream(&mut r),
+        pcm::s16le(&data[40_000..50_000])
+    );
+}
+
+#[test]
+fn a_dry_stream_that_ends_with_nothing_left_stays_silent_under_the_alarm_sound() {
+    let (mut r, p) = dry_under_the_alarm_sound(&long(2));
+    drop(p);
+    steps(&mut r, 50);
+    assert!(!r.status.stream_playing.load(Relaxed));
+    assert_eq!(rest_of_the_stream(&mut r), [0; 0]);
+}
+
+#[test]
+fn a_stream_back_under_the_alarm_sound_can_be_paused_and_replaced() {
+    let data = long(2);
+    let (mut r, mut p) = dry_under_the_alarm_sound(&data);
+    p.write_all(&data[40_000..70_000]).unwrap();
+    steps(&mut r, 50);
+    r.cmd(PlayerCommand::Pause);
+    steps(&mut r, 1);
+    assert!(!r.status.stream_audible.load(Relaxed), "paused");
+    r.cmd(PlayerCommand::Unpause { at: None });
+    steps(&mut r, 1);
+    assert!(r.status.stream_audible.load(Relaxed), "resumed");
+    r.cmd(PlayerCommand::Stop);
+    steps(&mut r, 1);
+    assert!(!r.status.stream_audible.load(Relaxed), "stopped");
+    r.stream(start(raw_le(), true), &data[..10_000], false);
+    steps(&mut r, 50);
+    assert!(r.status.stream_audible.load(Relaxed), "a new stream");
+    assert_eq!(rest_of_the_stream(&mut r), pcm::s16le(&data[..10_000]));
+}
+
 #[test]
 fn sound_files_decode_whole() {
     for bytes in [WAV, FLAC, AIFF, MP3] {

@@ -112,24 +112,24 @@ export component QueuePane inherits Rectangle {
     property <bool> gliding;
     function keep() {
         if root.placed == Theme.scale {
-            root.passed = -list.viewport-y / root.pitch;
+            root.passed = -list.content-y / root.pitch;
         }
     }
     // The moves made here are kept at once: any other is a finger or its glide.
     function moved() {
-        if root.placed == Theme.scale && root.passed != -list.viewport-y / root.pitch {
+        if root.placed == Theme.scale && root.passed != -list.content-y / root.pitch {
             root.gliding = true;
             stopped.restart();
             grip.scrolls();
         }
     }
     pure function in-view(row: int) -> bool {
-        return (row + 1) * root.pitch > -list.viewport-y
-            && row * root.pitch < list.height - root.reserve - list.viewport-y;
+        return (row + 1) * root.pitch > -list.content-y
+            && row * root.pitch < list.height - root.reserve - list.content-y;
     }
     pure function whole(row: int) -> bool {
-        return row * root.pitch + list.viewport-y > -Theme.line / 2
-            && row * root.pitch + Theme.row-h + list.viewport-y
+        return row * root.pitch + list.content-y > -Theme.line / 2
+            && row * root.pitch + Theme.row-h + list.content-y
                 < list.height - root.reserve + Theme.line / 2;
     }
     function follow() {
@@ -143,7 +143,7 @@ export component QueuePane inherits Rectangle {
         root.before = root.playing;
     }
     function report() {
-        root.scrolled(floor(-list.viewport-y / root.pitch), ceil(list.height / root.pitch) + 1);
+        root.scrolled(floor(-list.content-y / root.pitch), ceil(list.height / root.pitch) + 1);
     }
     function clamp-view() {
         if root.placed != Theme.scale {
@@ -200,9 +200,9 @@ export component QueuePane inherits Rectangle {
             list := PlacedList {
                 width: root.width;
                 height: grip.height;
-                viewport-width: root.width;
-                viewport-height: root.data.total * root.pitch + root.reserve;
-                changed viewport-y => {
+                content-width: root.width;
+                content-height: root.data.total * root.pitch + root.reserve;
+                changed content-y => {
                     root.moved();
                     root.keep();
                     root.report();
@@ -226,8 +226,8 @@ export component QueuePane inherits Rectangle {
             y: Theme.pl-strip-mark-top;
             height: parent.height - 2 * Theme.pl-strip-mark-top - root.reserve;
             page-w: root.width;
-            content: list.viewport-height;
-            above: -list.viewport-y;
+            content: list.content-height;
+            above: -list.content-y;
             view: list.height;
         }
     }

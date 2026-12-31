@@ -453,8 +453,9 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 - The audio thread blocks in one place only: the ALSA write, or the wait on the command
   channel between steps (500 ms when idle, 5 ms while it waits for stream bytes, for the
   heartbeat and so a command is handled within about 100 ms; 1 ms between two steps that have
-  work but write nothing, as a wait of zero does not block; while a failed output waits for
-  its reopen, until the reopen time, at most 500 ms). No busy wait anywhere.
+  work, when the first wrote nothing or met a packet without sound, as a wait of zero does not
+  block; while a failed output waits for its reopen, until the reopen time, at most 500 ms). No
+  busy wait anywhere.
 - One audio thread does decoding and output. Reads of the stream ring never wait, so a slow
   network can never hold the output or a command. Each step decodes a bounded batch (four
   output chunks), so decoding cannot starve the output either. A second thread would add a

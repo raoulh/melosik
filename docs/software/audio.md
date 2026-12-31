@@ -519,8 +519,10 @@ held within full scale.
 
 - Opening a decoder took 5 to 8 ms on the RV1106. A step of the engine takes at most two packets
   that give no sound, in any format, then serves the output, the commands and the local alarm: a
-  buffered run of damaged packets costs 10 to 16 ms of openings per step, less than the 23 ms of
-  sound that a step writes at 44.1 kHz.
+  buffered run of damaged packets costs 11 to 21 ms per step, the decoding of the refused ones
+  included. A step writes 21 ms of sound at 48 kHz, 23 ms at 44.1 kHz. These costs are computed from
+  the decoder run alone, not measured in the player. HE-AAC v2 leaves no margin there, so such a
+  step always sleeps 1 ms, even when it wrote sound.
 - After 200 packets refused in a row, about 9 s of HE-AAC at 44.1 kHz, the track ends with a decode
   error. A good one starts the count again. AAC-LC has no such limit.
 
@@ -533,9 +535,10 @@ decoder and the old one are both in memory for a moment.
 
 The queue holds 10 s of sound, 490 to 540 ms of processor to decode. While playback waits for its
 start or is paused, no write blocks the thread, and the system ends the app after 500 ms of
-processor without a wait. So a step that writes nothing is always followed by a wait, 1 ms when
-there is more to decode: about 0.1 s more to fill the queue. It holds for every
-format, and also for a skip and for a group that catches up its track without its device.
+processor without a wait. So a step that writes nothing, or that met a packet without sound, is
+always followed by a wait, 1 ms when there is more to decode: about 0.1 s more to fill the queue. It
+holds for every format, and also for a skip and for a group that catches up its track without its
+device.
 
 **Limits.**
 

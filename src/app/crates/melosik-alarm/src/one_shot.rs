@@ -67,7 +67,7 @@ impl OneShots {
             Some(Rung {
                 due: from_unix(r.due)?,
                 id: r.id,
-                tries: r.tries,
+                tries: r.tries.min(MAX_TRIES),
                 sent: false,
             })
         });

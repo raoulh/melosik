@@ -112,7 +112,7 @@ impl Owed {
                 due: from_unix(s.due)?,
                 at: from_unix(s.at)?,
                 built_in: s.built_in,
-                tries: s.tries,
+                tries: s.tries.min(MAX_TRIES),
             })
         });
         Self {

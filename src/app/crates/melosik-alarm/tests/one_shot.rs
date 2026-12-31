@@ -427,6 +427,19 @@ fn the_failures_count_across_a_restart() {
     assert_eq!(orders(&list(&mut s, vec![one_shot()], now)), [""; 0]);
 }
 
+/// A number no version writes, in a damaged file.
+#[test]
+fn a_number_of_failures_past_the_last_one_leaves_one_more_order() {
+    let (s, now) = returned();
+    let mut saved = s.saved().clone();
+    saved.rung[0].tries = u8::MAX;
+    let mut s = started(saved, now);
+    come_back(&mut s, now);
+    assert_eq!(orders(&list(&mut s, vec![one_shot()], now)), ["once"]);
+    became(&mut s, Outcome::Failed, now);
+    assert_eq!(orders(&list(&mut s, vec![one_shot()], now)), [""; 0]);
+}
+
 /// The battery of the clock is empty: nothing says how old the ring is.
 #[test]
 fn a_ring_ahead_of_the_clock_is_not_turned_off_on_the_server() {

@@ -1701,8 +1701,9 @@ posted as `UiUpdate::Alarms`, so it stays readable with LMS or the network down.
 sorted by time: the time in the 56 px subset "Cantarell Time" (digits and `:` only, D-39),
 the days from Monday ("Mon–Fri", "Sat–Sun", "Mon, Wed, Fri", "Once" for an alarm that does
 not repeat) and the station name, on two lines at most, then the switch. The list scrolls
-under a fixed header and a fixed "Add an alarm" button; with no alarm, the empty state shows
-instead. A row tap opens the editor on that alarm, Add on a new one. On the Clock screen the
+under a fixed header and a fixed "Add an alarm" button; when it is longer than its place, and only
+then, the scroll bar of Settings (`ScrollMark`) shows at the right edge of the page (on a strip,
+`ColumnsMark`). With no alarm, the empty state shows instead. A row tap opens the editor on that alarm, Add on a new one. On the Clock screen the
 Next alarm card opens this list, and its add button opens the editor over it.
 
 While the player's switch for all its alarms is off (`UiUpdate::AlarmsOn`,

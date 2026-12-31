@@ -5,13 +5,15 @@ use std::io::Write;
 
 use melosik_core::{PcmParams, PlayerEvent, StreamFormat};
 use melosik_hal::OutputFormat;
+use melosik_testkit::fake::MemoryOutput;
 use melosik_testkit::pcm;
 
-use super::codecs::{assert_sine, ends, opened};
-use super::{AIFF, FLAC, MP3, MP3_32K, RAW, WAV, play_whole};
+use super::codecs::{AAC_M4A, ALAC, assert_sine, ends, opened};
+use super::mp4::M4a;
+use super::{AIFF, FLAC, MP3, MP3_32K, RAW, WAV, play_whole, rig, start};
 use crate::decode::{Decoder, Shared};
 use crate::flac::{self, Scan};
-use crate::stream_ring;
+use crate::{EngineConfig, stream_ring};
 
 const AAC_ADTS: &[u8] = include_bytes!("../../tests/fixtures/sine.aac");
 const VORBIS: &[u8] = include_bytes!("../../tests/fixtures/sine.ogg");
@@ -284,19 +286,88 @@ fn aiff_sent_with_its_sizes_rewritten_plays_the_rest() {
     assert_eq!(out, raw[TRIM / 2..raw.len() - 4]);
 }
 
-// The header Audio::Scan rebuilds for these files is 16 bytes short of its box sizes: the mdat
-// header ends up inside the moov and the chunk offsets point 16 bytes past the first sample.
+// AAC restarts without its past: what is left of the sine is checked, not its samples.
+fn assert_plays_on(what: &str, format: StreamFormat, bytes: &[u8], frames: usize) {
+    let (out, ev) = ends(format, bytes);
+    assert_ended(what, &ev);
+    assert_eq!(out.len(), 2 * frames, "{what}");
+    assert_sine(what, &out, 44_100);
+}
+
 #[test]
-fn mp4_sent_from_its_rebuilt_header_is_refused() {
-    for (format, bytes) in [
-        (StreamFormat::Aac, AAC_SOUGHT),
-        (StreamFormat::Alac, ALAC_SOUGHT),
+fn mp4_sent_from_its_rebuilt_header_plays_the_rest() {
+    let aac = M4a::of(AAC_M4A);
+    let empty = |ilst: bool, empty: usize| M4a {
+        empty_ilst: ilst,
+        empty,
+        ..aac.clone()
+    };
+    for (what, file) in [
+        ("right header", aac.clone()),
+        ("empty free", empty(false, 1)),
+        ("empty ilst", empty(true, 0)),
+        ("both", empty(true, 1)),
+        ("several", empty(true, 5)),
+        (
+            "co64",
+            M4a {
+                co64: true,
+                ..empty(false, 2)
+            },
+        ),
+        (
+            "another track first",
+            M4a {
+                other: 40,
+                ..empty(true, 1)
+            },
+        ),
     ] {
-        let (out, ev) = ends(format, bytes);
-        assert!(out.is_empty(), "{format:?}: {}", out.len());
-        assert!(
-            matches!(ev.last(), Some(PlayerEvent::DecodeError(_))),
-            "{format:?}: {ev:?}"
-        );
+        assert_plays_on(what, StreamFormat::Aac, &file.sought(4), (12 - 4) * 1024);
     }
+}
+
+#[test]
+fn alac_sent_from_its_rebuilt_header_plays_the_rest_bit_for_bit() {
+    let (whole, _) = play_whole(StreamFormat::Alac, ALAC);
+    let (out, ev) = play_whole(StreamFormat::Alac, ALAC_SOUGHT);
+    assert_ended("alac", &ev);
+    assert_eq!(out, whole[2 * 4096..]);
+}
+
+#[test]
+fn mp4_whose_audio_starts_further_than_its_mdat_plays_from_there() {
+    for before in [8, 16, 40] {
+        let mut file = M4a {
+            before,
+            ..M4a::of(AAC_M4A)
+        };
+        assert_plays_on("whole", StreamFormat::Aac, &file.whole(), 12 * 1024);
+        file.empty_ilst = true;
+        assert_plays_on("ilst", StreamFormat::Aac, &file.whole(), 12 * 1024);
+    }
+}
+
+#[test]
+fn mp4_whose_chunks_are_too_far_for_lost_boxes_is_not_shifted() {
+    let file = M4a {
+        before: 4,
+        ..M4a::of(AAC_M4A)
+    };
+    assert_plays_on("not a box", StreamFormat::Aac, &file.sought(4), 8 * 1024);
+    let file = M4a {
+        before: 8 * 17,
+        ..M4a::of(AAC_M4A)
+    };
+    assert_plays_on("too many", StreamFormat::Aac, &file.sought(4), 8 * 1024);
+}
+
+#[test]
+fn elapsed_starts_from_zero_after_a_seek_in_an_mp4() {
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    r.stream(start(StreamFormat::Aac, true), AAC_SOUGHT, false);
+    r.until(&PlayerEvent::PlaybackEnded);
+    let frames = r.out.samples().len() / 2;
+    assert!(frames <= 8 * 1024, "{frames}");
+    assert_eq!(r.status.elapsed_ms() as usize, frames * 1000 / 44_100);
 }

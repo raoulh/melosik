@@ -827,7 +827,7 @@ What the screen makes of it: [ui.md](ui.md#battery).
   downloaded again. No full-size image is kept (256 MB of RAM).
 - **Waveforms**: `waveforms/` in `paths.cache_dir`, 2000 files of 261 bytes at most, outside
   `paths.cover_cache_mb`. In memory, the levels of one track, and about 1 MiB while they are
-  computed ([ui.md](ui.md#waveform-levels)).
+  computed, plus up to 3.2 MiB of tables for a long MP4 ([ui.md](ui.md#waveform-levels)).
 
 ## Logging and measurements
 

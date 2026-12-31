@@ -1,4 +1,5 @@
 use std::io::{self, ErrorKind, Read};
+use std::ops::Range;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use melosik_core::{PcmParams, StreamFormat};
@@ -20,6 +21,7 @@ use symphonia::core::meta::MetadataOptions;
 use crate::adts::Frames;
 use crate::contained::{Contained, contain};
 use crate::flac::{self, Scan};
+use crate::mp4;
 use crate::ogg::Pages;
 use crate::source::StreamConsumer;
 
@@ -208,6 +210,11 @@ pub(crate) enum Chain {
         /// Frames still to drop at the start of an Opus chain; `None` for a decoder that trims
         /// its own output.
         pre_skip: Option<u64>,
+        /// Samples of an MP4 track still to read. Their times do not tell the last one: a file
+        /// may give it a length of zero.
+        left: Option<u64>,
+        /// What an AAC track of an MP4 holds besides its priming and padding, when it tells.
+        music: Option<Range<u64>>,
     },
     Raw {
         src: Shared,
@@ -327,12 +334,13 @@ impl Chain {
         }
         .map(|w| Arc::new(Mutex::new(w)));
         src.with(StreamConsumer::settle);
+        let (source, found) = mp4::Header::new(Prefixed {
+            head,
+            at: 0,
+            rest: Capped(src.clone(), walk.clone()),
+        });
         let mss = MediaSourceStream::new(
-            Box::new(ReadOnlySource::new(Prefixed {
-                head,
-                at: 0,
-                rest: Capped(src.clone(), walk.clone()),
-            })),
+            Box::new(ReadOnlySource::new(source)),
             MediaSourceStreamOptions::default(),
         );
         // Every container is told by its first bytes: an extension hint changes nothing.
@@ -355,9 +363,14 @@ impl Chain {
             lock(walk).limit(bound);
         }
         let id = track.id;
-        let frames = track.num_frames;
         let pre_skip = pre_skip(track, params);
         let adts = reader.format_info().format == FORMAT_ID_ADTS;
+        let told = mp4::taken(&found).filter(|t| t.id == id);
+        let left = told.map(|t| t.samples);
+        let music = told
+            .filter(|_| params.codec == CODEC_ID_AAC)
+            .and_then(|t| t.music());
+        let frames = music.as_ref().map(|m| m.end - m.start).or(track.num_frames);
         let dec = new_decoder(params)?;
         // Tells a stream sent as is from one transcoded by the server.
         tracing::info!(
@@ -378,6 +391,8 @@ impl Chain {
             skipped: 0,
             frames,
             pre_skip,
+            left,
+            music,
         })
     }
 
@@ -457,8 +472,13 @@ impl Chain {
                 walk,
                 adts,
                 pre_skip,
+                left,
+                music,
                 ..
             } => loop {
+                if *left == Some(0) {
+                    return drain(src);
+                }
                 let next = reader.next_packet();
                 // The engine waits for a packet bound of bytes before decoding; a reader that
                 // still runs dry is left mid-packet and cannot resume.
@@ -489,12 +509,17 @@ impl Chain {
                 if let Some(walk) = walk {
                     lock(walk).took();
                 }
+                let at = u64::try_from(packet.pts.get()).unwrap_or(0);
+                *left = left.map(|n| n.saturating_sub(1));
                 // One corrupt packet costs its few milliseconds, not the track. An Opus
                 // track ends on it, as squeezelite does.
                 let fatal = dec.codec_params().codec == CODEC_ID_OPUS;
                 match dec.decode(&packet) {
                     Ok(buf) => {
                         buf.copy_to_vec_interleaved(out);
+                        if let Some(music) = music {
+                            clip(out, usize::from(format.channels), at, music);
+                        }
                         if let Some(left) = pre_skip {
                             trim(
                                 out,
@@ -544,6 +569,19 @@ impl Chain {
     }
 }
 
+// symphonia looks for the end of the audio, which is not where the header says after a seek.
+fn drain(src: &mut Shared) -> Result<Progress, String> {
+    let mut rest = [0; READ_CAP];
+    loop {
+        match src.read(&mut rest) {
+            Ok(0) => return Ok(Progress::End),
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(Progress::Wait),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
 // No samples, but the next packet must wait for its bound like any other: a burst of corrupt
 // ones would otherwise run the ring dry.
 fn skip(skipped: &mut u64, e: &str) -> Progress {
@@ -567,6 +605,14 @@ fn trim(out: &mut Vec<i32>, channels: usize, pre_skip: &mut u64, end: u64) {
     let front = usize::try_from(*pre_skip).unwrap_or(usize::MAX).min(kept);
     out.drain(..front * channels);
     *pre_skip -= front as u64;
+}
+
+/// Leaves of `out`, decoded from the time `at`, what is inside `music`.
+fn clip(out: &mut Vec<i32>, channels: usize, at: u64, music: &Range<u64>) {
+    let frames = out.len() / channels.max(1);
+    let within = |t: u64| usize::try_from(t.saturating_sub(at)).map_or(frames, |n| n.min(frames));
+    out.truncate(within(music.end) * channels);
+    out.drain(..within(music.start).min(within(music.end)) * channels);
 }
 
 // Sizes are the worst case the codec allows, plus room for the next frame header that some

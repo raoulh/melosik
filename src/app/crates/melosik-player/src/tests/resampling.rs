@@ -4,7 +4,7 @@ use super::transitions::{A, B, tone};
 use super::*;
 use crate::engine::target_rate;
 
-fn at_rates(rates: &[u32]) -> (EngineConfig, MemoryOutput) {
+pub(super) fn at_rates(rates: &[u32]) -> (EngineConfig, MemoryOutput) {
     let cfg = EngineConfig {
         rates: rates.to_vec(),
         ..EngineConfig::default()

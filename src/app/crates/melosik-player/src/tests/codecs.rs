@@ -11,17 +11,17 @@ use crate::decode::{Chain, Decoder, Shared};
 use crate::session::{FORMATS, stream_format};
 use crate::{EngineConfig, stream_ring};
 
-const AAC_M4A: &[u8] = include_bytes!("../../tests/fixtures/sine-aac.m4a");
+pub(super) const AAC_M4A: &[u8] = include_bytes!("../../tests/fixtures/sine-aac.m4a");
 const AAC_ADTS: &[u8] = include_bytes!("../../tests/fixtures/sine.aac");
-const ALAC: &[u8] = include_bytes!("../../tests/fixtures/sine-alac.m4a");
+pub(super) const ALAC: &[u8] = include_bytes!("../../tests/fixtures/sine-alac.m4a");
 const VORBIS: &[u8] = include_bytes!("../../tests/fixtures/sine.ogg");
 pub(super) const OPUS: &[u8] = include_bytes!("../../tests/fixtures/sine.opus");
 const MOOV_AT_END: &[u8] = include_bytes!("../../tests/fixtures/sine-moov-end.m4a");
 
 /// Frames of the source sine.
 const FRAMES: usize = 11_025;
-/// AAC frames are 1024 samples, after 1024 samples of encoder priming that symphonia does not
-/// trim from an MP4 or ADTS stream.
+/// AAC frames are 1024 samples, after 1024 samples of encoder priming that an ADTS stream has
+/// no field to tell.
 const AAC_FRAME: usize = 1024;
 
 /// Fixtures for every `strm` letter the player answers.
@@ -56,7 +56,15 @@ fn format_of(letter: u8) -> StreamFormat {
 }
 
 pub(super) fn opened(format: StreamFormat, bytes: &[u8]) -> Result<OutputFormat, String> {
-    let (mut p, c) = stream_ring(256 * 1024);
+    on_a_ring(256 * 1024, format, bytes)
+}
+
+pub(super) fn on_a_ring(
+    capacity: usize,
+    format: StreamFormat,
+    bytes: &[u8],
+) -> Result<OutputFormat, String> {
+    let (mut p, c) = stream_ring(capacity);
     p.write_all(bytes).unwrap();
     drop(p);
     Ok(Decoder::open(format, &Shared::new(c))?
@@ -133,13 +141,11 @@ fn alac_is_bit_identical_to_the_source() {
 }
 
 #[test]
-fn aac_keeps_its_priming_and_padding_and_nothing_more() {
+fn aac_without_a_container_keeps_its_priming_and_padding_and_nothing_more() {
     // ffmpeg writes ceil((1024 + 11025) / 1024) = 12 AAC frames.
     let whole = (AAC_FRAME + FRAMES).div_ceil(AAC_FRAME) * AAC_FRAME;
-    for bytes in [AAC_M4A, AAC_ADTS] {
-        let (out, _) = play_whole(StreamFormat::Aac, bytes);
-        assert_eq!(out.len(), whole * 2);
-    }
+    let (out, _) = play_whole(StreamFormat::Aac, AAC_ADTS);
+    assert_eq!(out.len(), whole * 2);
 }
 
 #[test]

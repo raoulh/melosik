@@ -6,6 +6,7 @@ use std::io::{self, Read};
 
 use melosik_core::{PcmParams, StreamFormat};
 
+use crate::mp4::TAGS;
 use crate::ogg::crc;
 
 /// Bytes read at once when they are looked at on their way.
@@ -15,8 +16,9 @@ const CHUNK: usize = 4096;
 const MAX_PACKET: usize = 128 * 1024;
 /// Largest block of decoded samples, all channels together. A decoder holds it twice.
 const MAX_BLOCK: usize = 64 * 1024;
-/// Largest sum of the MP4 tables, which symphonia keeps for the whole track.
-const MAX_TABLES: u64 = 256 * 1024;
+/// Largest sum of the MP4 tables, which symphonia keeps for the whole track: past the default
+/// stream buffer the track does not play either.
+const MAX_TABLES: u64 = 2 * 1024 * 1024;
 /// Largest RIFF or AIFF chunk that describes the audio.
 const MAX_CHUNK: u64 = 4096;
 
@@ -66,7 +68,7 @@ fn refuse(why: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, why.into())
 }
 
-fn be32(b: &[u8]) -> u32 {
+pub(crate) fn be32(b: &[u8]) -> u32 {
     b.iter().take(4).fold(0, |n, b| n << 8 | u32::from(*b))
 }
 
@@ -262,6 +264,8 @@ impl<R: Read> Headers<R> {
             b"trak" | b"mdia" | b"minf" | b"stbl" => len = head as u64,
             b"ftyp" | b"mvhd" | b"tkhd" | b"edts" | b"mdhd" | b"hdlr" | b"smhd" | b"stsd"
             | b"stts" | b"ctts" | b"stss" | b"stsc" | b"stsz" | b"stco" | b"co64" => kept = len,
+            // What the encoder added to the music is read from the tags further on.
+            b"udta" => name.copy_from_slice(TAGS),
             _ => name.copy_from_slice(b"free"),
         }
         let sizes = &*name == b"stsz";
@@ -413,7 +417,7 @@ fn check_packet(size: u32) -> io::Result<()> {
 }
 
 /// Reads until `buf` holds `len` bytes or the file ends.
-fn fill(src: &mut impl Read, buf: &mut Vec<u8>, len: usize) -> io::Result<()> {
+pub(crate) fn fill(src: &mut impl Read, buf: &mut Vec<u8>, len: usize) -> io::Result<()> {
     let missing = len.saturating_sub(buf.len());
     src.take(missing as u64).read_to_end(buf).map(|_| ())
 }

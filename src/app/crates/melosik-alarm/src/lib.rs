@@ -510,6 +510,8 @@ pub struct Scheduler {
     cfg: AlarmConfig,
     tz: TimeZone,
     last_fired: Option<SystemTime>,
+    /// `clock_zero` when it rang; `None` read from the file.
+    last_zero: Option<SystemTime>,
     /// `last_fired` is too far in the future to be believed: it blocks no alarm.
     last_far_ahead: bool,
     /// Occurrences up to here were considered.
@@ -589,6 +591,7 @@ impl Scheduler {
             last_fired: saved
                 .last_fired
                 .map(|s| SystemTime::UNIX_EPOCH + Duration::from_secs(s)),
+            last_zero: None,
             last_far_ahead: false,
             checked: None,
             look_back: false,
@@ -810,7 +813,7 @@ impl Scheduler {
         let ring = self.saved_ring();
         let turns = matches!(input, AlarmInput::Turn(_) | AlarmInput::Turned(_));
         self.forget_old_answer(now);
-        self.forget_old_rungs(now);
+        self.take_back_early(matches!(input, AlarmInput::ClockSet { by_hand: true }), now);
         let input = if self.accepts(&input) {
             input
         } else {
@@ -823,7 +826,6 @@ impl Scheduler {
                 self.armed = None;
                 self.checked = None;
                 self.judge_saved_answer(now);
-                self.forget_rungs_ahead(now);
                 if let Some(s) = self.aside.as_ref().filter(|s| is_far_ahead(s.until, now)) {
                     let id = &s.id;
                     tracing::warn!(id, ?now, "alarm: a ring waits for the clock to be set");
@@ -935,7 +937,6 @@ impl Scheduler {
                     self.last_fired = None;
                     self.look_back = true;
                     self.owed.done = None;
-                    self.forget_rungs_ahead(now);
                     self.dirty = true;
                 }
             }
@@ -1006,6 +1007,32 @@ impl Scheduler {
         self.checked.is_some_and(|c| now <= c + step)
     }
 
+    /// What the clock showed when the uptime was zero: it moves only when the clock is set.
+    fn clock_zero(&self, now: SystemTime) -> Option<SystemTime> {
+        now.checked_sub(self.uptime)
+    }
+
+    /// Whether the clock that rang for `due` was ahead of this one by more than the catch-up
+    /// window, `zero` being its `clock_zero`. Without it, only a ring still to come tells. From
+    /// the end of the catch-up on, nothing would ring it again: that ring counts.
+    fn rang_early(&self, due: SystemTime, zero: Option<SystemTime>, now: SystemTime) -> bool {
+        let window = self.cfg.catch_up_max;
+        if now >= due + window {
+            return false;
+        }
+        match zero {
+            Some(then) => self.clock_zero(now).is_some_and(|z| z + window < then),
+            None => now < due && (due > now + window || !self.is_pending(due)),
+        }
+    }
+
+    /// The occurrence `due` sounds, or will again at the end of its snooze.
+    fn is_pending(&self, due: SystemTime) -> bool {
+        self.ring.as_ref().is_some_and(|r| r.due == due)
+            || self.snoozed.as_ref().is_some_and(|s| s.due == due)
+            || self.aside.as_ref().is_some_and(|s| s.due == due)
+    }
+
     /// Resumes or drops the ring read from the file, once the clock can tell which. The catch-up
     /// must not ring its occurrence as well.
     fn judge_restored(&mut self, now: SystemTime) {
@@ -1018,6 +1045,7 @@ impl Scheduler {
             && self.last_fired.is_none_or(|f| f < s.due)
         {
             self.last_fired = Some(s.due);
+            self.last_zero = self.clock_zero(now);
             self.dirty = true;
         }
         if self.goes_on(&s, now) {
@@ -1056,6 +1084,19 @@ impl Scheduler {
             self.dirty = true;
         }
         self.last_far_ahead = far_ahead;
+        let Some(last) = self.last_fired.filter(|_| !far_ahead) else {
+            return;
+        };
+        if self.last_zero.is_none() && last <= now {
+            self.last_zero = self.clock_zero(now);
+        }
+        if self.rang_early(last, self.last_zero, now) {
+            // Read from the file, it does not tell whether those just before it rang too: only
+            // the ones to come do.
+            self.last_fired = self.last_zero.is_none().then_some(now);
+            self.owed.done = None;
+            self.dirty = true;
+        }
     }
 
     fn name(&mut self, names: &[(String, String)]) {
@@ -1458,12 +1499,10 @@ impl Scheduler {
             .max_by_key(|(t, _)| *t);
         let Some((at, i)) = due else { return };
         self.last_fired = Some(at);
+        self.last_zero = self.clock_zero(now);
         self.last_far_ahead = false;
         let id = self.alarms[i].id.clone();
-        if !self.alarms[i].repeat {
-            self.alarms[i].enabled = false;
-            self.owe_turn_off(&id, at, now);
-        }
+        self.use_up_one_shots(from, at, now);
         self.dirty = true;
         let (from, ends) = self.length_from(at, now);
         match self.ring.as_mut().filter(|r| r.due == at) {
@@ -1484,7 +1523,7 @@ impl Scheduler {
         let skipped = self
             .alarms
             .iter()
-            .filter(|a| self.rings(a))
+            .filter(|a| self.rings(a) && !self.one_shots.holds(&a.id))
             .filter_map(|a| Some((self.next_after(a, after)?, a)))
             .filter(|(due, _)| *due <= window)
             .min_by_key(|(due, _)| *due);

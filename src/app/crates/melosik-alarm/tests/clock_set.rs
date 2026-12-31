@@ -167,7 +167,7 @@ fn a_clock_set_back_otherwise_past_the_window_leaves_the_alarm_ring() {
 #[test]
 fn a_small_correction_of_the_clock_does_not_ring_an_answered_alarm_again() {
     for input in [Tick, BY_NETWORK] {
-        for back in [at(7, 0, 0) - WINDOW, at(6, 59, 59)] {
+        for back in [at(7, 1, 0) - WINDOW, at(6, 59, 59)] {
             let mut s = answered();
             s.on_input(input.clone(), back);
             assert_eq!(s.next_deadline(back), Some(at(7, 0, 0) + DAY));
@@ -231,15 +231,20 @@ fn a_clock_set_back_during_a_ring_does_not_start_it_again() {
 }
 
 #[test]
-fn an_alarm_rung_once_stays_off_when_the_clock_is_set_back() {
+fn an_alarm_rung_once_rings_again_once_when_the_clock_is_set_back_by_hand() {
     let mut s = ringing(LocalAlarm {
         repeat: false,
         ..alarm(7, 0)
     });
     s.on_input(Stop, at(7, 1, 0));
     s.on_input(BY_HAND, at(6, 55, 0));
-    assert_eq!(s.next_deadline(at(6, 55, 0)), None);
-    assert_eq!(next_ring(&mut s, at(6, 55, 0), RING, SEC), None);
+    assert_eq!(s.next_deadline(at(6, 55, 0)), Some(at(7, 0, 0)));
+    assert_eq!(
+        next_ring(&mut s, at(6, 55, 0), RING, SEC),
+        Some(at(7, 0, 0))
+    );
+    s.on_input(Stop, at(7, 1, 0));
+    assert_eq!(s.next_deadline(at(7, 1, 0)), None);
 }
 
 #[test]

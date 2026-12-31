@@ -60,6 +60,8 @@ The dimensions taken from them are copied, with their source, into
 | FREI GF 62-6 stick-on foot, Ø20.6 (vendor page, read 2026-12-24; gives both 5 and 6 mm high) | https://www.reichelt.com/de/en/shop/product/adhesive_feet_20_6_mm_5_mm_black_6-pack-53677 |
 | ruthex RX-M3x5.7 heat-set insert (candidate, vendor page, read 2026-12-22) | https://www.3djake.com/ruthex/threaded-insert-m3-100-pieces |
 | RS PRO 204-0616 heat-set insert (hole diameter, vendor page, read 2026-12-22) | https://uk.rs-online.com/web/p/threaded-inserts/2040616 |
+| ISO 7380-1 button head screws, dimensions and length tolerance (fastener vendor's table, read 2026-12-31) | https://westfieldfasteners.co.uk/Standards/ScrewBolt_SHBtn_M.html |
+| DIN 912 cap screws, close to ISO 4762, length tolerance (same vendor, read 2026-12-31) | https://westfieldfasteners.co.uk/Standards/ScrewBolt_SHCap_M.html |
 | Depth of a blind insert hole (printer maker's guide, read 2026-12-22) | https://qidi3d.com/blogs/guides/heat-set-inserts-3d-prints |
 | Waveshare RP2040-Zero, dimension drawing (read 2026-12-23) | https://www.waveshare.com/w/upload/f/f4/900px-RP2040-Zero-details-size.jpg |
 | Waveshare RP2040-Zero, pinout (read 2026-12-23) | https://www.waveshare.com/w/upload/1/1f/900px-RP2040-Zero-details-7.jpg |

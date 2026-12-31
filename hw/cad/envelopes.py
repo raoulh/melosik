@@ -81,8 +81,12 @@ def screen_adapter():
 
 
 def speaker_heads():
-    h, seat = d.SPK_HEAD, -d.GASKET - d.SPK["flange_t"]
-    return Part() + [face_cyl(*at, h["d"], seat - h["k"], seat) for at in around_speaker(SPK_BOLT, SPK_SCREWS)]
+    """The heads and all that is under them, on the flange of the speaker."""
+    s, seat = Part(), -d.GASKET - d.SPK["flange_t"]
+    for layer in (*UNDER_HEAD, dict(d=d.SPK_HEAD["d"], t=d.SPK_HEAD["k"])):
+        s += [face_cyl(*at, layer["d"], seat - layer["t"], seat) for at in around_speaker(SPK_BOLT, SPK_SCREWS)]
+        seat -= layer["t"]
+    return s
 
 
 def ring_magnets():

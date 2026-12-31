@@ -310,8 +310,8 @@ impl Queue {
             self.one_took_effect(np.shuffle);
         } else if read_first {
             // The page gave the rows of a shuffle, not its order: only this state tells it is done.
-            let done = |want: &Want| matches!(want, Want::Shuffle(asked) if np.shuffle == Some(*asked));
-            self.settling.retain(|want| !done(want));
+            let done = np.shuffle.map(Want::Shuffle);
+            self.settling.retain(|want| Some(*want) != done);
         }
         if self.away() {
             if changed {

@@ -1624,8 +1624,9 @@ In the session ([lms.md](lms.md#expected-behavior)):
   - Queue: an edit takes a new ticket on the lane, which makes the page stale. After an order of
     another screen, the playlist stamp of the page says what it holds. Older than the one LMS then
     pushes: the queue is read again. Already the new one: the page holds the effect of the order,
-    whose answer then ends the wait. If the new stamp came from another controller, the push for the
-    order brings a newer one, and the queue is read again.
+    whose answer then ends the wait; for a shuffle, the player state that says the order asked ends
+    it. If the new stamp came from another controller, the push for the order brings a newer one, and
+    the queue is read again.
   - Browse: an order from the list takes a new ticket too, and an order from the menu of an item
     makes the page asked again. The results of a search do not change with an order.
 - While the connection is not `Connected`, a command is answered `NotConnected` at once, so

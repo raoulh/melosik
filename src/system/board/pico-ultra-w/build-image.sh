@@ -14,7 +14,9 @@ dts=rv1106g-melosik-pico-ultra-w
 [ -f "$bin" ] || { echo "no binary: $bin" >&2; exit 2; }
 [ -f "$keyring" ] || { echo "no keyring: $keyring" >&2; exit 2; }
 notices=$(dirname "$bin")/NOTICES.txt
-[ -s "$notices" ] || { echo "no licence notices: $notices" >&2; exit 2; }
+for f in "$notices" "$(dirname "$bin")/NOTICES-std.txt"; do
+    [ -s "$f" ] || { echo "no licence notices: $f" >&2; exit 2; }
+done
 bridge=$MELOSIK_OUT/bridge
 [ -s "$bridge/SHA256SUMS" ] || { echo "no bridge firmware: $bridge" >&2; exit 2; }
 mkdir -p "$MELOSIK_OUT"
@@ -78,15 +80,22 @@ for m in aic8800_bsp aic8800_fdrv aic8800_btlpm; do
 done
 /sbin/depmod -b "$MELOSIK_OUT/kmod" "$kver"
 
-br() { make -C "$MELOSIK_BUILDROOT" O="$MELOSIK_OUT/buildroot" BR2_EXTERNAL="$ext" "$@"; }
+br() {
+    make -C "$MELOSIK_BUILDROOT" O="$MELOSIK_OUT/buildroot" BR2_EXTERNAL="$ext" \
+        BR2_JLEVEL="$jobs" MELOSIK_BINARY="$bin" MELOSIK_KERNEL_OUT="$MELOSIK_OUT" \
+        MELOSIK_WIFI_FW="$MELOSIK_OUT/wifi-src/aic8800dc_fw" MELOSIK_KEYRING="$keyring" \
+        MELOSIK_VERSION="$version" MELOSIK_NOTICES="$notices" MELOSIK_BRIDGE="$bridge" "$@"
+}
 br melosik_pico_ultra_w_defconfig
 # The app is a prebuilt binary: Buildroot cannot see it change.
 br melosik-dirclean
 # Buildroot does not see a change of the BusyBox fragment or of its patches either.
 br busybox-dirclean
-br BR2_JLEVEL="$jobs" MELOSIK_BINARY="$bin" MELOSIK_KERNEL_OUT="$MELOSIK_OUT" \
-    MELOSIK_WIFI_FW="$MELOSIK_OUT/wifi-src/aic8800dc_fw" MELOSIK_KEYRING="$keyring" \
-    MELOSIK_VERSION="$version" MELOSIK_NOTICES="$notices" MELOSIK_BRIDGE="$bridge"
+# Before the build: its post-build script reads the licences of the packages.
+legal_start=$SECONDS
+br legal-info
+legal_time=$((SECONDS - legal_start))
+br
 
 # Kconfig silently drops a fragment line whose dependency is off; the board's init scripts rely on these.
 bbcfg=$(ls buildroot/build/busybox-*/.config)
@@ -105,6 +114,8 @@ rm -rf rootfs-tree && unsquashfs -q -d rootfs-tree buildroot/images/rootfs.squas
 unsquashfs -lln buildroot/images/rootfs.squashfs >rootfs.list
 # MELOSIK_OUT is the container path; bin/build maps /cache back to scratch/cache.
 echo "summary: image $MELOSIK_OUT/flash"
+echo "summary: licences $MELOSIK_OUT/legal, $(sed -n '/^COMPONENTS$/,/^END$/p' legal/LICENCES.txt |
+    grep -c ' | ') components, gathered in $legal_time s"
 for f in boot.img rootfs.img; do
     echo "summary: $f $(du -k --apparent-size "flash/$f" | cut -f1) KiB"
 done

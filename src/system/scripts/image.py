@@ -664,6 +664,82 @@ def check_notices(tree, p):
             p.error(f"notices: {path} is not for {target}")
 
 
+LICENCES = "/usr/share/doc/melosik/LICENCES.txt.gz"
+NUMBERED_TEXT = re.compile(r"\n={78}\n\[(\d+)\] Text of: [^\n]+\n={78}\n(.*?)(?=\n={78}\n\[\d+\] Text of: |\Z)",
+                           re.S)
+
+
+def legal_rows(text, section):
+    """The lines of one section of LICENCES.txt, up to its END."""
+    _, found, rest = text.partition(f"\n{section}\n")
+    rows, end, _ = f"\n{rest}".partition("\nEND\n")
+    if not found or not end:
+        raise ValueError(f"no {section} section")
+    return rows.splitlines()[1:]
+
+
+def needs_owner(rel, path):
+    """The files whose licence the list must give: programs, libraries, modules, firmware."""
+    if rel.endswith((".ko", ".uf2")) or rel.startswith("/lib/firmware/"):
+        return True
+    with open(path, "rb") as f:
+        return f.read(4) == b"\x7fELF"
+
+
+def check_legal(tree, p):
+    """The licence list of the image, read without the script that wrote it."""
+    try:
+        with gzip.open(target_path(tree, LICENCES)) as f:
+            text = f.read().decode()
+        components, files = legal_rows(text, "COMPONENTS"), legal_rows(text, "FILES")
+    except (OSError, EOFError, zlib.error, ValueError) as e:
+        p.error(f"licences: {LICENCES}: {e}")
+        return
+    version = os.path.join(tree, "etc/melosik/version")
+    if os.path.isfile(version) and f" {read_text(version).strip()}." not in text.split("\n", 1)[0]:
+        p.error(f"licences: {LICENCES} is not the one of this image")
+    texts = {number for number, body in NUMBERED_TEXT.findall(text) if body.strip()}
+    known = set()
+    for at, row in enumerate(components):
+        if row.startswith("  note: "):
+            continue
+        fields = row.split(" | ")
+        if len(fields) != 5:
+            p.error(f"licences: unreadable line: {row}")
+            continue
+        who, licence, _, source, refs = (f.strip() for f in fields)
+        known.add(who.split()[0] if who else "")
+        noted = components[at + 1:at + 2] and components[at + 1].startswith("  note: ")
+        if licence.lower() in ("", "unknown"):
+            p.error(f"licences: {who}: no licence")
+        if not source:
+            p.error(f"licences: {who}: no source")
+        if not refs and not noted:
+            p.error(f"licences: {who}: no licence text")
+        for ref in refs.split():
+            if ref.startswith("["):
+                if ref.strip("[]") not in texts:
+                    p.error(f"licences: {who}: text {ref} is missing or empty")
+            elif not os.path.isfile(target_path(tree, f"{os.path.dirname(LICENCES)}/{ref}.gz")):
+                p.error(f"licences: {who}: {ref}.gz is not in the image")
+    if not known:
+        p.error(f"licences: {LICENCES} lists nothing")
+    owners = {}
+    for row in files:
+        path, _, names = row.partition(" | ")
+        owners[path] = {n.strip() for n in names.split(",") if n.strip()}
+    for folder, _, names in os.walk(tree):
+        for name in sorted(names):
+            path = os.path.join(folder, name)
+            rel = "/" + os.path.relpath(path, tree)
+            if os.path.islink(path) or not os.path.isfile(path) or not needs_owner(rel, path):
+                continue
+            if rel not in owners:
+                p.error(f"licences: {rel} is not in the list")
+            elif not owners[rel] or not owners[rel] <= known:
+                p.error(f"licences: {rel} belongs to no listed component")
+
+
 BRIDGE_DIR = "/usr/lib/melosik/bridge"
 BRIDGE_CONF = "/etc/melosik/bridge.conf"
 BRIDGE_INIT = "/etc/init.d/S98bridge"
@@ -1385,6 +1461,7 @@ def cmd_check(args):
     check_writes(args.tree, p)
     check_app(args.tree, p)
     check_notices(args.tree, p)
+    check_legal(args.tree, p)
     check_bridge(args.tree, p)
     check_supervise(args.tree, p)
     check_tools(args.tree, p)

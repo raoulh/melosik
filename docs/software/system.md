@@ -73,8 +73,30 @@ the licence chosen, then each text once with the crates that share it.
 - The firmware of the bridge and the tool that writes it have their own files,
   `NOTICES-bridge-firmware.txt.gz` and `NOTICES-bridge-tool.txt.gz`, from
   `src/bridge/notices/notices.py`, with the same rules.
-- Not covered: the Rust standard library and the rest of the image (kernel, BusyBox, system
-  libraries, Wi-Fi firmware).
+- The Rust standard library is linked into every program and is no crate of the lock file: the
+  same script writes its notices as `NOTICES-std.txt`, from the texts of the toolchain.
+- The rest of the image has its own list: [Licences of the image](#licences-of-the-image).
+
+### Licences of the image
+
+The image build writes a folder `legal/` beside `flash/`; the image holds the same files,
+compressed, in `/usr/share/doc/melosik/`.
+
+| File | Content |
+|---|---|
+| `LICENCES.txt` | each component with its version, licence, image file and source; the owner of each program, library, kernel module and firmware; then each licence text once |
+| `NOTICES.txt`, `NOTICES-bridge-*.txt` | the Rust libraries of the app, of the bridge firmware and of its tool |
+| `NOTICES-std.txt` | the Rust standard library |
+
+- `src/system/scripts/legal.py` writes the list at the end of `post-build.sh`. The packages come
+  from Buildroot's `make legal-info`; the kernel, U-Boot, the Rockchip programs, the Wi-Fi driver
+  and its firmware, Buildroot and our programs come from `src/system/legal/legal.toml`.
+- A package without a licence, without a text or without a public source stops the build and is
+  named. So does a program, library, module or firmware that no component owns. An
+  `[[exception]]` of `legal.toml` then gives the text, its source and the reason, for one version.
+- `image.py check` reads the list again in the built tree, without the code that wrote it.
+- The owner is not given for scripts, configuration, links and data files: they carry no mark
+  that tells them apart from files made by the build. Their packages are in the list all the same.
 
 ## Board config
 

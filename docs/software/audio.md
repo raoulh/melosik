@@ -88,8 +88,12 @@ content, not by the letter: the letter only says which formats LMS may send.
   (`melosik-player/tests/levels_memory.rs`, decoder and samples included). The player adds a
   copy of the header, 2 MiB at most, freed once it is read. At a track change it frees the
   reader of the finished track before it opens the next one. The [waveform](ui.md#waveform-levels)
-  opens one more: two at once at most, under 9 MiB for the longest file that plays. A crafted
-  edit list can take 6.3 MiB per reader, the bound the 2 MiB of the header set.
+  opens one more: two at once at most.
+  - A real file, up to the longest that plays: under 9 MiB for both readers and the copy.
+  - A crafted file has only the 2 MiB of its header as a bound. Runs of chunks that do not
+    exist (`stsc`) take 4.2 MiB per reader, measured by the same test; an edit list (`elst`)
+    takes 6.3 MiB, computed from its entries, not measured. Both readers and the copy then hold
+    14.6 MiB at most.
 - Before each decode, the player waits for as many bytes as the next packet may hold, since a
   reader that runs dry inside a packet cannot resume: for ADTS the bytes up to the end of the
   next frame, read from its header (symphonia is handed one frame at a time, so none sits

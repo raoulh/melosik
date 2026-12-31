@@ -62,6 +62,10 @@ const STEPS: Duration = Duration::from_millis(5120);
 /// Same bound with the tables of an MP4 of 90 minutes, and with the largest ones let through.
 const LONG_BOUND: usize = 1536 * 1024;
 const TABLES_BOUND: usize = 3584 * 1024;
+/// No real file has more runs of chunks than chunks: these fill the header alone, in a table
+/// that doubles as it grows.
+const RUNS: usize = 174_000;
+const RUNS_BOUND: usize = 4608 * 1024;
 /// Samples of `steps.m4a`.
 const SAMPLES: usize = 222;
 
@@ -169,6 +173,7 @@ enum Tables {
     Offsets,
     WideOffsets,
     Chunks,
+    Runs,
     Times,
 }
 
@@ -176,7 +181,7 @@ enum Tables {
 /// samples, which may be more than it has.
 fn m4a(times: usize, samples: usize, tables: Tables) -> Vec<u8> {
     fn rebuilt(boxes: &[u8], samples: usize, tables: Tables, audio: usize) -> Vec<u8> {
-        let single = matches!(tables, Tables::Sizes | Tables::Times);
+        let single = matches!(tables, Tables::Sizes | Tables::Runs | Tables::Times);
         let chunks = if single { 1 } else { samples };
         let mut out = Vec::new();
         let mut at = 0;
@@ -199,6 +204,10 @@ fn m4a(times: usize, samples: usize, tables: Tables) -> Vec<u8> {
                 b"stsc" if tables == Tables::Chunks => {
                     let runs: Vec<usize> = (1..=samples).flat_map(|n| [n, 1, 1]).collect();
                     words(&[&[0, samples], &runs[..]].concat())
+                }
+                b"stsc" if tables == Tables::Runs => {
+                    let after = [2, 1, 1].repeat(RUNS - 1);
+                    words(&[&[0, RUNS, 1, samples, 1], &after[..]].concat())
                 }
                 b"stsc" => words(&[0, 1, 1, samples / chunks, 1]),
                 // symphonia reads on from the last sample when a chunk starts before its end.
@@ -333,6 +342,11 @@ fn levels_stay_in_their_bound_whatever_the_track() {
             "MP4, largest times",
             tables(174_000, Tables::Times),
             TABLES_BOUND,
+        ),
+        (
+            "MP4, runs of no chunk",
+            whole(m4a(1, SAMPLES, Tables::Runs)),
+            RUNS_BOUND,
         ),
         ("FLAC picture", whole(flac_picture()), BOUND),
         ("MP3 picture", whole(id3_picture("steps.mp3")), BOUND),

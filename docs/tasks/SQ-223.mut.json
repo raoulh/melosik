@@ -1,0 +1,59 @@
+{
+  "task": "SQ-223",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "loud-unit",
+      "file": "src/app/crates/melosik-player/src/aac.rs",
+      "old": "const PEAK: f32 = 2.0;",
+      "new": "const PEAK: f32 = 1e9;",
+      "why": "A damaged unit that still decodes can leave the filters far too loud: it is dropped and its decoder replaced.",
+      "expect": [
+        "a_decoder_that_one_bit_leaves_wrong_is_replaced"
+      ]
+    },
+    {
+      "id": "replacement",
+      "file": "src/app/crates/melosik-player/src/aac.rs",
+      "old": "            self.dec = open(&self.config)?;",
+      "new": "            self.dec.reset();",
+      "why": "The reset of the decoder keeps the damaged header of the band: only a new decoder is right again.",
+      "expect": [
+        "a_decoder_that_one_bit_leaves_wrong_is_replaced"
+      ]
+    },
+    {
+      "id": "dry-stream",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "let dry = self.empty < EMPTY_PACKETS;",
+      "new": "let dry = true;",
+      "why": "A step stopped by its bound of packets without sound has the stream behind it: reported as a starvation, it would be counted and logged at the start of a track.",
+      "expect": [
+        "packets_left_out_after_a_format_change_do_not_starve_the_output"
+      ]
+    },
+    {
+      "id": "step-bound",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "const EMPTY_PACKETS: usize = 2;",
+      "new": "const EMPTY_PACKETS: usize = 100_000;",
+      "why": "A buffered run of damaged units must not hold the audio thread: the output and the alarm are served between two of them.",
+      "expect": [
+        "a_buffered_burst_of_damaged_units_does_not_stop_the_music",
+        "a_buffered_burst_of_damaged_units_does_not_stop_the_alarm_sound"
+      ]
+    },
+    {
+      "id": "busy-wait",
+      "file": "src/app/crates/melosik-player/src/engine.rs",
+      "old": "const BUSY: Duration = Duration::from_millis(1);",
+      "new": "const BUSY: Duration = Duration::ZERO;",
+      "why": "A wait of zero does not block: filling the queue during a pause, or playing over damaged units, would hold the core past the limit of the system, which ends the app.",
+      "expect": [
+        "the_thread_waits_between_the_steps_that_only_fill_the_queue",
+        "the_thread_waits_between_the_steps_of_a_skip_longer_than_the_queue",
+        "the_thread_waits_between_the_steps_that_play_over_damaged_units"
+      ]
+    }
+  ]
+}

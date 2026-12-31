@@ -1,0 +1,58 @@
+{
+  "task": "SQ-230",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "SQ230-hold-from-start",
+      "file": "src/app/crates/melosik/src/healthy.rs",
+      "old": "(missing_running, ran + plan.known_hold)",
+      "new": "(missing_running, plan.start + plan.hold)",
+      "why": "a known version must not wait for the long hold",
+      "expect": [
+        "a_known_version_is_asked_for_soon_after_it_runs",
+        "a_known_version_that_runs_late_in_the_window_keeps_its_whole_hold"
+      ]
+    },
+    {
+      "id": "SQ230-short-for-all",
+      "file": "src/app/crates/melosik/src/healthy.rs",
+      "old": "let known = standing == Standing::Confirmed;",
+      "new": "let known = true;",
+      "why": "a version the record does not hold keeps the healthy level and the long hold",
+      "expect": [
+        "a_version_the_record_does_not_hold_keeps_the_long_hold"
+      ]
+    },
+    {
+      "id": "SQ230-ui-still",
+      "file": "src/app/crates/melosik/src/healthy.rs",
+      "old": "&& snap.ui_beats == at_running.ui_beats {",
+      "new": "&& false {",
+      "why": "a UI that has not beaten since running is not confirmed",
+      "expect": [
+        "a_known_version_with_a_counter_still_since_running_is_not_confirmed"
+      ]
+    },
+    {
+      "id": "SQ230-alarm-still",
+      "file": "src/app/crates/melosik/src/healthy.rs",
+      "old": "if snap.alarm_beats == at_running.alarm_beats {",
+      "new": "if false {",
+      "why": "an alarm task that has not beaten since running is not confirmed",
+      "expect": [
+        "a_known_version_with_a_counter_still_since_running_is_not_confirmed"
+      ]
+    },
+    {
+      "id": "SQ230-late-beat",
+      "file": "src/app/crates/melosik/src/healthy.rs",
+      "old": "if Instant::now() >= limit {",
+      "new": "if true {",
+      "why": "a counter late to beat has up to the stall limit before a known version is refused",
+      "expect": [
+        "a_known_version_whose_counter_beats_late_is_asked_for_at_that_beat",
+        "a_known_version_with_a_counter_still_since_running_is_not_confirmed"
+      ]
+    }
+  ]
+}

@@ -316,8 +316,8 @@ fn a_track_follows_the_end_of_a_sought_one_without_a_gap() {
     }
 }
 
-/// The music of the fixture behind what the encoder of another service puts before its own: two
-/// packets that are heard by nobody, and a part of the third.
+/// The music of the fixture behind a longer priming, 2112 frames: two whole packets that give no
+/// sound, as many as a step takes, and a part of the third.
 fn long_priming() -> M4a<'static> {
     M4a {
         edit: Some(2112),

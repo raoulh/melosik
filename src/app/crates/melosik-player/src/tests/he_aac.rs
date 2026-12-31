@@ -710,6 +710,42 @@ fn a_track_damaged_to_its_end_stops_with_an_error() {
     assert_eq!(r.out.samples(), decoded(V1).1);
 }
 
+/// The alarm falls back on its own sound once the stream is no longer heard. Damaged units keep
+/// the stream coming, so no starvation tells that nothing is heard.
+#[test]
+fn a_damaged_stream_is_not_audible_once_the_queue_is_empty() {
+    let bytes = [V1, &noise().repeat(RUN)].concat();
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let mut p = r
+        .stream(start(StreamFormat::Aac, true), &bytes, true)
+        .unwrap();
+    let music = decoded(V1).1;
+    r.until(&PlayerEvent::TrackStarted);
+    assert!(r.status.stream_audible.load(Relaxed));
+    let mut silent = 0;
+    loop {
+        r.engine.step();
+        if r.status.starvations.load(Relaxed) > 0 {
+            break;
+        }
+        let queued = r.status.output_fill.load(Relaxed) > 0;
+        let audible = r.status.stream_audible.load(Relaxed);
+        assert_eq!(audible, queued, "after {silent} silent steps");
+        silent += usize::from(!queued);
+        assert!(silent < 1000, "the end of the stream is never seen");
+    }
+    assert!(silent > 50, "{silent} silent steps before the starvation");
+    assert_eq!(r.out.samples(), music);
+    assert!(!r.status.stream_audible.load(Relaxed));
+    p.write_all(&V1.repeat(10)).unwrap();
+    r.engine.step();
+    while r.out.samples().len() == music.len() {
+        assert!(!r.status.stream_audible.load(Relaxed));
+        r.engine.step();
+    }
+    assert!(r.status.stream_audible.load(Relaxed));
+}
+
 /// Steps while the queue grows: none writes, and each one waits.
 #[track_caller]
 fn fill(r: &mut Rig, p: &StreamProducer) {

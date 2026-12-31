@@ -381,8 +381,8 @@ pub async fn follow<T, F, C, P>(
 }
 
 /// Tells the alarm that this volume goes to LMS for the music.
-fn chose(alarm: &TellAlarm, level: u8) {
-    match alarm.volume_owed() {
+fn chose(alarm: &TellAlarm, owed: Option<u8>, level: u8) {
+    match owed {
         Some(_) => alarm.chosen(level),
         None => alarm.volume_chosen(level),
     }
@@ -500,7 +500,7 @@ where
             if hold.is_terminated() {
                 // Long after its notch: the volume of a ring may be set just before this one.
                 if alarm.knob() == KnobOf::Music {
-                    chose(alarm, level);
+                    chose(alarm, alarm.volume_owed(), level);
                 }
                 hold.set(tokio::time::sleep(KNOB_HOLD).fuse());
             }
@@ -654,7 +654,7 @@ where
                         alarm.turned(level);
                     }
                     if of == KnobOf::Music {
-                        chose(alarm, level);
+                        chose(alarm, owed, level);
                     }
                     post(UiUpdate::Volume(level));
                     hold.set(tokio::time::sleep(KNOB_HOLD).fuse());

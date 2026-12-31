@@ -416,13 +416,18 @@ that volume is not known, the notch counts from what LMS tells. Limits:
   choice just after, the level of the ring is neither sent nor checked;
 - a volume chosen on another controller just before an alarm is not seen as a choice: nothing is
   sent;
-- a volume chosen here just before an alarm is lost for the music if LMS tells the one from before
-  it once more, after the choice and before the alarm: nothing tells it from a later choice;
+- a volume chosen here just before an alarm is lost for the music if LMS tells an earlier one after
+  the choice and before the alarm: nothing tells it from a later choice;
 - after a ring that began on a choice LMS had not told, the volume from before that choice is taken
   for the one that LMS puts back: someone who chooses exactly that one just after the ring gets the
-  choice back;
+  choice back. The app forgets that volume when the alarm rings again after a snooze: if the first
+  ring began more than 5 s after a choice that LMS still had not told, thus sent nothing, the volume
+  that LMS puts back reads as a choice, and the one chosen here is lost;
 - the volume from before is not known to an app that joined the server, or started, during the
-  alarm: the one of the ring stays;
+  alarm: the one of the ring stays, and a volume chosen before LMS tells the one of the music is not
+  kept;
+- a volume chosen while the app is with another server, then followed by a ring there, counts as the
+  one of the music of the usual server until this one tells a volume outside a ring;
 - a player muted before the alarm reads as 0, and gets 0 back.
 
 ### Stop

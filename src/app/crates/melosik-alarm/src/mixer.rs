@@ -71,6 +71,7 @@ impl Mixer {
         self.idle = false;
         self.over = None;
         self.asked = None;
+        self.untold = None;
     }
 
     pub(crate) fn last(&self) -> Option<u8> {
@@ -148,7 +149,8 @@ impl Mixer {
     /// Its order may still replace the volume that the server sets for a ring.
     pub(crate) fn choose_untold(&mut self, volume: u8, now: Duration) {
         // During a snooze the knob counts from the level of the ring: that is not for the music.
-        self.untold = self.owed().is_none().then_some(volume);
+        // `owed` tells it only when the volume of the music is known.
+        self.untold = (self.music.is_some() && self.owed().is_none()).then_some(volume);
         self.chosen = Some(now);
     }
 

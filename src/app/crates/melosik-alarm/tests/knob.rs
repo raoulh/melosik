@@ -1,16 +1,20 @@
 //! The volume of a ring, that the knob changes.
 
+use std::net::Ipv4Addr;
 use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
 use melosik_alarm::{
-    AlarmAction, AlarmConfig, AlarmInput, KnobOf, LocalAlarm, MIN_RING_VOLUME, Saved,
-    Scheduler as Device, turned,
+    AlarmAction, AlarmConfig, AlarmInput, KnobOf, KnownServer, LocalAlarm, MIN_RING_VOLUME, Saved,
+    Scheduler as Device, Standing, turned,
 };
 use melosik_core::{BUILT_IN_SOUND, ServerAlarm, ServerAlarmState};
 
 use AlarmAction::{LocalVolume, Persist, PlayLocal, Ringing, ServerVolume};
-use AlarmInput::{Boot, Chosen, Player, Server, Snooze, Stop, Tick, Turn, Turned, VolumeChosen};
+use AlarmInput::{
+    Boot, Chosen, Identified, Joined, Player, Server, Snooze, Stop, Tick, Turn, Turned,
+    VolumeChosen,
+};
 use ServerAlarmState::{Idle, Snoozed};
 
 mod bench;
@@ -698,6 +702,52 @@ fn a_notch_counted_from_the_level_of_a_snoozed_ring_is_not_the_volume_of_the_mus
     tell(&mut s, ServerAlarmState::Ringing, true, ALARM + 2, end);
     s.on_input(Stop, end + 10 * SEC);
     assert_eq!(s.volume_owed(), Some(MUSIC));
+}
+
+#[test]
+fn a_notch_of_a_snooze_is_not_the_volume_of_the_music_when_that_one_is_not_known() {
+    // Started during the snooze: the volume from before the alarm was never told here.
+    let mut s = booted(alarm(ALARM), true);
+    tell(&mut s, Snoozed, false, ALARM, at(6, 59, 1));
+    s.on_input(VolumeChosen(ALARM + 2), at(6, 59, 59));
+    begins_at(&mut s, ALARM, false);
+    let mut out = tell(&mut s, Idle, false, ALARM, at(7, 0, 42));
+    out.extend(told_every_second(&mut s, ALARM, 43));
+    assert_eq!(volumes(&out), []);
+}
+
+#[test]
+fn a_volume_chosen_on_another_server_is_not_the_one_of_the_music_of_the_usual_one() {
+    let server = |n: u8| KnownServer {
+        uuid: Some(n.to_string()),
+        address: Ipv4Addr::new(192, 0, 2, n),
+        name: None,
+        chosen: None,
+    };
+    let join = |s: &mut Scheduler, n: u8, now| {
+        s.on_input(AlarmInput::ServerAlarm(None), now);
+        s.on_input(Joined(server(n).address), now);
+        s.on_input(Server { connected: true }, now);
+        let server = server(n);
+        s.on_input(Identified { server, choice: 0 }, now);
+    };
+    for here_first in [false, true] {
+        let saved = Saved {
+            alarms: vec![alarm(ALARM)],
+            usual: Some(server(1)),
+            ..Saved::default()
+        };
+        let mut s = load(saved, true, at(6, 59, 0));
+        tell(&mut s, Idle, false, 40, at(6, 59, 1));
+        join(&mut s, 2, at(6, 59, 50));
+        assert_eq!(s.standing(), Standing::Other);
+        s.on_input(VolumeChosen(60), at(6, 59, 58));
+        join(&mut s, 1, at(6, 59, 59));
+        assert_eq!(s.standing(), Standing::Usual);
+        begins_at(&mut s, ALARM, here_first);
+        let out = tell(&mut s, Idle, false, ALARM, at(7, 0, 42));
+        assert_eq!(volumes(&out), [ServerVolume { volume: 40 }]);
+    }
 }
 
 #[test]

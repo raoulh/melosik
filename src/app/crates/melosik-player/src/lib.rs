@@ -9,6 +9,7 @@ mod equalizer;
 mod flac;
 mod headers;
 mod levels;
+mod mp4;
 mod ogg;
 mod resample;
 mod session;

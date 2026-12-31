@@ -53,13 +53,13 @@ for n in 1 2 3 4 5 6 7; do
 done
 rm -f "$whole"
 # A shelf of one-track albums, more than one page of the Browse screen, with long titles so
-# that a page of albums weighs at least what a real library sends. It starts at 3 to keep the
+# that a page of albums weighs at least what a real library sends. It starts at 7 to keep the
 # library at the number of songs the bench host waits for.
 shelf="Ensemble Ørjan Núñez"
 mkdir -p "$out/shelf"
 blank=$out/shelf/blank.wav
 sox -n -r 44100 -c 2 -b 16 "$blank" trim 0 0.1
-i=3
+i=7
 while [ $i -le 240 ]; do
     n=$(printf %03d $i)
     title="Shelf $n — Variations sur un thème de Zürich pour cordes, chœur et piano préparé"
@@ -81,3 +81,6 @@ sox -n -r 44100 -c 2 -b 16 "$out/seek/1.wav" synth 30 sine 440 vol 0.2
 lame --quiet -b 128 --tt "Seek MP3" --ta "$artist" --tl "Bench seek" --tn 1 \
     "$out/seek/1.wav" "$out/seek/01.mp3"
 rm -f "$out/seek/1.wav"
+
+# AAC and ALAC in MP4, made beforehand: no encoder here writes them.
+cp -r /usr/local/share/melosik-bench/m4a "$out/m4a"

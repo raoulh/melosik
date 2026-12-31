@@ -106,6 +106,7 @@ impl Scheduler {
             // this one.
             self.playing = false;
             self.stream_since = None;
+            self.mixer.moved();
             if self.ring.is_some() {
                 out.push(AlarmAction::DropStream);
             }

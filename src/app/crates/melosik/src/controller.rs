@@ -730,7 +730,7 @@ where
                     // A touch may have shown the power on, counting on it.
                     reread = true;
                 }
-                perform.set(run(&rpc, request, asked, woken).fuse());
+                perform.set(ask(alarm, &rpc, request, asked, woken).fuse());
                 None
             }
             (ticket, after, result) = &mut perform => {
@@ -861,7 +861,7 @@ where
                                 alarm.power_asked();
                                 waking.set(wake_for(&rpc, request, asked).fuse());
                             } else {
-                                perform.set(run(&rpc, request, asked, Ok(())).fuse());
+                                perform.set(ask(alarm, &rpc, request, asked, Ok(())).fuse());
                             }
                         }
                     }
@@ -1196,6 +1196,17 @@ fn keep_id(action: &mut LmsAction, kept: impl Fn(&str) -> bool) {
     }
 }
 
+/// The alarms LMS has that `action` changes or deletes.
+fn changed_alarms(action: &LmsAction) -> Vec<String> {
+    match action {
+        LmsAction::AlarmUpdate { id, .. }
+        | LmsAction::AlarmTurnOn { id, .. }
+        | LmsAction::AlarmDelete { id } => vec![id.clone()],
+        LmsAction::AlarmReplace { id, copy, .. } => copy.iter().chain([id]).cloned().collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// What LMS told `since`, with the pause it has not taken yet.
 fn displayed(np: &NowPlaying, kept: bool, since: Duration) -> NowPlaying {
     let mut np = np.clone();
@@ -1254,6 +1265,23 @@ async fn perform_by<T: Transport>(
     Ok(timeout_at(end, rpc.order_played())
         .await
         .unwrap_or(LmsReply::Done))
+}
+
+/// [`run`], for what the screen asks: the alarm must not turn off meanwhile an alarm changed here.
+async fn ask<T: Transport>(
+    alarm: &TellAlarm,
+    rpc: &Client<T>,
+    request: LmsRequest,
+    asked: Instant,
+    woken: Result<(), RpcError>,
+) -> (Ticket, After, Result<LmsReply, LmsFailure>) {
+    let changed = changed_alarms(&request.action);
+    let _turn = if changed.is_empty() {
+        None
+    } else {
+        Some(alarm.changing(changed).await)
+    };
+    run(rpc, request, asked, woken).await
 }
 
 /// `woken`: the power-on that goes before the request, whose failure is the request's.

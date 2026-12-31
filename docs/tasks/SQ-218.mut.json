@@ -1,0 +1,60 @@
+{
+ "task": "SQ-218",
+ "repo": "melosik",
+ "mutants": [
+  {
+   "id": "still-announced-turned-off",
+   "file": "src/app/crates/melosik-alarm/src/one_shot.rs",
+   "old": "            if next.is_some_and(|next| next <= r.due + SAME_ALARM) {\n",
+   "new": "            if next.is_some_and(|next| next <= r.due + SAME_ALARM) && false {\n",
+   "why": "The clock here was ahead at the ring: the server is about to ring the alarm at its real time, and is told to turn it off. The alarm is missed.",
+   "expect": [
+    "a_one_shot_still_to_come_on_the_server_rings_once_the_clock_is_set_back",
+    "a_clock_corrected_by_the_network_leaves_the_one_shot_to_the_server",
+    "a_one_shot_the_server_went_past_is_turned_off_there_at_the_next_list"
+   ]
+  },
+  {
+   "id": "changed-alarm-turned-off",
+   "file": "src/app/crates/melosik-alarm/src/one_shot.rs",
+   "old": "                .is_some_and(|(there, rang)| is_unchanged(there, rang))\n",
+   "new": "                .is_some_and(|(there, rang)| is_unchanged(there, rang) || there.enabled)\n",
+   "why": "A one-shot alarm changed on the server since its ring is turned off there: the alarm just set is missed.",
+   "expect": [
+    "an_alarm_changed_on_the_server_since_its_ring_is_the_one_of_the_server"
+   ]
+  },
+  {
+   "id": "turned-off-too-late",
+   "file": "src/app/crates/melosik-alarm/src/one_shot.rs",
+   "old": "            let keep = age < TURN_OFF_WINDOW;\n",
+   "new": "            let keep = age < TURN_OFF_WINDOW * 1000;\n",
+   "why": "A server back after days has an alarm turned off that someone saw on there, and counts on.",
+   "expect": [
+    "a_one_shot_rung_long_before_the_return_follows_the_server_again"
+   ]
+  },
+  {
+   "id": "turned-off-before-the-first-state",
+   "file": "src/app/crates/melosik-alarm/src/one_shot.rs",
+   "old": "        let Some(told) = self.told else { return };\n        let next = told.next;\n",
+   "new": "        let next = self.told.and_then(|t| t.next);\n",
+   "why": "The list comes before the first state of the server, and the clock here was ahead at the ring: the server is about to ring the alarm at its real time, and is told to turn it off. The alarm is missed.",
+   "expect": [
+    "a_list_before_the_first_state_of_the_server_turns_nothing_off",
+    "a_list_before_the_first_state_is_read_again_at_that_state"
+   ]
+  },
+  {
+   "id": "answer-lost-at-restart",
+   "file": "src/app/crates/melosik-alarm/src/lib.rs",
+   "old": "            owed: Owed::restored(saved.answer.as_ref()),\n",
+   "new": "            owed: Owed::restored(saved.answer.as_ref().filter(|_| false)),\n",
+   "why": "A Stop given while the server is away is forgotten by a restart: the server goes on with the alarm at its return.",
+   "expect": [
+    "a_stop_given_before_a_restart_is_told_at_the_return_of_the_server",
+    "the_failures_of_an_answer_count_across_a_restart"
+   ]
+  }
+ ]
+}

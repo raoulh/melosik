@@ -63,6 +63,10 @@ pub enum LmsAction {
         id: String,
         spec: AlarmSpec,
     },
+    /// Turns the alarm off, whatever else it has become since it was read.
+    AlarmTurnOff {
+        id: String,
+    },
     AlarmDelete {
         id: String,
     },

@@ -4,6 +4,13 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-64 — A one-shot alarm rung here is turned off on the server (2026-12-31): decided
+When the server is away at the due time, the device rings a one-shot alarm by itself; at the return
+of the server it turns that alarm off there, as LMS does when it rings one. Reason: without it the
+alarm set "Once" rang again at the next checked day. Only the alarm that rang is concerned,
+unchanged since, and within 12 h: later somebody may count on it for the next day, and an alarm
+must never be missed (D-55).
+
 ## D-63 — The board stays off Wi-Fi 6 (2026-12-29): decided
 The Wi-Fi driver of the Pico Ultra W is loaded with `he_on=0`: the link is Wi-Fi 4, 65 to 78 Mbit/s
 instead of 114. Reason: in Wi-Fi 6 the firmware of the chip sometimes sends a frame again with a

@@ -11,6 +11,7 @@ use tokio::task::JoinHandle;
 
 use super::*;
 
+mod turn_off;
 mod usual_server;
 
 /// Wednesday 2026-12-16, 06:59:50 UTC: ten seconds before the test alarm.
@@ -205,9 +206,10 @@ async fn rig_full(
         turns: tell.turns.clone(),
         owner: owner_tx,
         tell: Arc::new(move |ip, what| {
-            told.lock().unwrap().push((ip, what));
+            told.lock().unwrap().push((ip, what.clone()));
             tell_server(ip, what)
         }),
+        news: tell.clone(),
         start_timeout: START_TIMEOUT,
         sound_timeout: START_TIMEOUT,
         snoozed: snoozed_tx,
@@ -1657,6 +1659,7 @@ async fn what_an_alarm_does_here_reaches_the_server_as_player_commands() {
     let end = r#"["jivealarm","stop:1"]"#;
     let stop = r#"["stop"]"#;
     let pause = r#"["pause","1"]"#;
+    let off = r#"["alarm","update","id:a1","enabled:0"]"#;
     let status = r#"["status","-","2","#;
     for (told, exchange) in [
         (Told::Snoozed, vec![(r#"["jivealarm","snooze:1"]"#, snooze)]),
@@ -1667,11 +1670,15 @@ async fn what_an_alarm_does_here_reaches_the_server_as_player_commands() {
             Told::Pause,
             vec![(pause, DONE[0]), (status, PLAYING), (stop, DONE[2])],
         ),
+        (
+            Told::TurnedOff("a1".into()),
+            vec![(off, r#"{"id":1,"result":{"id":"a1"}}"#)],
+        ),
     ] {
         // One reply more than expected, so that a request too many would be seen.
         let bodies = exchange.iter().map(|(_, body)| *body);
         let (port, mut requests) = serve(bodies.chain([DONE[0]]).collect()).await;
-        tell_at(port, told, NEVER).await.unwrap();
+        tell_at(port, told.clone(), NEVER).await.unwrap();
         for (args, _) in exchange {
             let request = requests.recv().await.unwrap();
             assert!(request.contains(args), "{told:?}: {request}");
@@ -2621,7 +2628,7 @@ async fn an_answer_given_with_the_server_away_is_told_once_at_its_return() {
             r.news.send(state).unwrap();
             tokio::time::sleep(TICK).await;
         }
-        assert_eq!(whats(&r), [what], "{what:?}");
+        assert_eq!(whats(&r), std::slice::from_ref(&what), "{what:?}");
         let cut = if what == Told::Stopped {
             vec![PlayerCommand::Stop]
         } else {
@@ -2643,7 +2650,7 @@ async fn a_snooze_the_server_refused_is_told_again_while_it_still_rings() {
         let state = told(ServerAlarmState::Ringing, cfg().snooze);
         r.news.send(state).unwrap();
         tokio::time::sleep(TICK * 4).await;
-        assert_eq!(whats(&r), [Told::Snoozed; 2]);
+        assert_eq!(whats(&r), vec![Told::Snoozed; 2]);
     }
     assert!(r.snoozed.borrow().is_some(), "and here it goes on");
     r.task.abort();
@@ -2676,7 +2683,7 @@ async fn an_answer_the_server_always_refuses_is_given_up() {
         r.news.send(state).unwrap();
     }
     tokio::time::sleep(TICK * 2).await;
-    assert_eq!(whats(&r), [Told::Stopped; 5]);
+    assert_eq!(whats(&r), vec![Told::Stopped; 5]);
     r.task.abort();
 }
 
@@ -2692,7 +2699,7 @@ async fn an_answer_with_no_reply_is_told_again_after_its_time_limit() {
     tokio::time::sleep(TICK).await;
     assert_eq!(whats(&r), [Told::Snoozed]);
     tokio::time::sleep(TELL_TIMEOUT).await;
-    assert_eq!(whats(&r), [Told::Snoozed; 2]);
+    assert_eq!(whats(&r), vec![Told::Snoozed; 2]);
     r.task.abort();
 }
 
@@ -2983,6 +2990,7 @@ fn stuck_setup(path: PathBuf, sound: Option<PathBuf>) -> (Setup, watch::Receiver
         turns: Arc::default(),
         owner: watch::channel(AlarmsOwner::Unread).0,
         tell: Arc::new(|_, _| Box::pin(async { Ok(()) })),
+        news: server_news().0,
         start_timeout: NEVER,
         sound_timeout: NEVER,
     };
@@ -3256,8 +3264,8 @@ async fn a_stop_from_the_clock_ends_the_snooze_wherever_its_server_is() {
     let snoozed = (same, Told::Snoozed);
     let stopped = (same, Told::SnoozeStopped);
     for (rang, then, expected) in [
-        (Some(same), Some(same), vec![snoozed, stopped]),
-        (Some(same), None, vec![snoozed]),
+        (Some(same), Some(same), vec![snoozed.clone(), stopped]),
+        (Some(same), None, vec![snoozed.clone()]),
         (Some(same), Some(OTHER), vec![snoozed]),
         (None, None, vec![]),
         // This copy names no usual server: the first one joined is it, and is owed the answer.

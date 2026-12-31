@@ -683,6 +683,20 @@ fn a_notch_taken_just_after_the_volume_of_a_ring_is_the_one_of_the_music_after_i
 }
 
 #[test]
+fn a_notch_taken_just_before_a_ring_outlives_a_cut_with_the_same_server() {
+    for here_first in [false, true] {
+        let mut s = rings_after_an_untold_notch();
+        let cut = at(6, 59, 59) + SEC / 4;
+        s.on_input(Server { connected: false }, cut);
+        s.on_input(AlarmInput::ServerAlarm(None), cut);
+        s.on_input(Server { connected: true }, cut + SEC / 4);
+        begins_at(&mut s, ALARM, here_first);
+        let out = tell(&mut s, Idle, false, ALARM, at(7, 0, 42));
+        assert_eq!(volumes(&out), [ServerVolume { volume: 42 }]);
+    }
+}
+
+#[test]
 fn a_volume_told_between_a_notch_and_the_ring_is_the_one_of_the_music_after_it() {
     let mut s = rings_after_an_untold_notch();
     tell(&mut s, Idle, false, 50, at(6, 59, 59) + SEC / 2);

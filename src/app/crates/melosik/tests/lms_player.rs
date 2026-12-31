@@ -633,6 +633,20 @@ async fn a_seek_inside_an_mp3_plays_on_from_there() {
     a_seek_plays_on(19, "/music/seek/01.mp3", "Seek MP3").await;
 }
 
+/// After a seek inside an MP4, LMS sends the header of the file rebuilt from the seek point,
+/// whose chunks lie further than its boxes put them.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_seek_inside_an_aac_in_mp4_plays_on_from_there() {
+    a_seek_plays_on(21, "/music/m4a/01.m4a", "Seek AAC").await;
+}
+
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_seek_inside_an_alac_plays_on_from_there() {
+    a_seek_plays_on(22, "/music/m4a/02.m4a", "Seek ALAC").await;
+}
+
 #[tokio::test]
 #[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
 async fn playback_resumes_after_an_lms_restart_without_restarting_the_player() {
@@ -1345,6 +1359,59 @@ async fn two_tracks_of_one_format_play_without_a_gap_like_the_reference() {
     assert_eq!(tone_len(&a), tone_len(&b), "melosik and reference lengths");
 }
 
+/// The two halves of the cut tone in AAC.
+const AAC_1: &str = "/music/m4a/03.m4a";
+const AAC_2: &str = "/music/m4a/04.m4a";
+
+/// Phase of the tone at the first frame of `mono`, in frames, measured over `from..from + 2205`:
+/// 22 whole periods at 44.1 kHz, so the level of the tone does not move it.
+fn tone_phase(mono: &[i32], from: usize) -> f64 {
+    let w = std::f64::consts::TAU * TONE_HZ / f64::from(RATE);
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, s) in mono.iter().enumerate().skip(from).take(2205) {
+        let (sin, cos) = (w * i as f64).sin_cos();
+        re += f64::from(*s) * sin;
+        im += f64::from(*s) * cos;
+    }
+    im.atan2(re) / w
+}
+
+/// AAC is lossy, more so at the ends of a file: the frames at the cut are not those of the
+/// tone. A lost or added frame moves the phase of what follows, a multiple of the period
+/// shows in the length, and a hole in the level.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn two_aac_tracks_play_without_a_gap() {
+    let bench = bench();
+    let own = Player::start(&bench, 23);
+    let c = client(&bench, own.mac);
+    seen(&c).await;
+    full_volume(&c).await;
+    request(&c, &["playlist", "play", AAC_1]).await;
+    request(&c, &["playlist", "add", AAC_2]).await;
+    let mono = tone_captured("melosik", TONE_FRAMES, || Some(own_capture(&own))).await;
+    let len = tone_len(&mono);
+    let before = tone_phase(&mono, CUT_AT - 4410);
+    let after = tone_phase(&mono, CUT_AT + 2205);
+    let whole = level(&mono[CUT_AT - 22_050..CUT_AT - 11_025]);
+    let lowest = mono[CUT_AT - 4410..CUT_AT + 4410]
+        .windows(TONE_PERIOD)
+        .map(level)
+        .fold(f64::MAX, f64::min);
+    eprintln!(
+        "melosik, AAC: tone {len} frames, phase {before:.3} then {after:.3} frames, level of \
+         the weakest period around the cut {:.3}",
+        lowest / whole
+    );
+    assert!(len.abs_diff(TONE_FRAMES) <= 64, "{len} tone frames");
+    assert!(
+        (after - before).abs() < 0.5,
+        "the tone moves by {:.3} frames at the cut",
+        after - before
+    );
+    assert!(lowest > whole * 0.8, "the tone drops at the cut");
+}
+
 const SECOND_44100: &str = "/music/signals/04.flac";
 const SECOND_48000: &str = "/music/signals/05.flac";
 
@@ -1582,10 +1649,10 @@ async fn a_fade_out_ends_the_next_track_like_the_reference() {
 
 /// The decoder fixtures of `melosik-player`, copied into the bench library: 0.25 s of a
 /// 440 Hz / 660 Hz stereo sine at half scale. Path, container and codec the player must
-/// report, and the frames it decodes: AAC keeps its 1024 priming frames and the padding of
-/// its last frame.
+/// report, and the frames it plays: an ADTS file does not say how much priming and padding it
+/// holds, so they are played, an MP4 does and they are not.
 const CODECS: [(&str, &str, &str, usize); 4] = [
-    ("/music/codecs/sine-aac.m4a", "isomp4", "aac", 12 * 1024),
+    ("/music/codecs/sine-aac.m4a", "isomp4", "aac", SINE_FRAMES),
     ("/music/codecs/sine.aac", "aac", "aac", 12 * 1024),
     ("/music/codecs/sine-alac.m4a", "isomp4", "alac", SINE_FRAMES),
     ("/music/codecs/sine.ogg", "ogg", "vorbis", SINE_FRAMES),
@@ -1709,7 +1776,7 @@ async fn play_sine(
     assert_eq!(cap.frames(), frames, "{path}: frames decoded");
     let mono = cap.mono();
     let onset = pcm::onset(&mono, SINE_PEAK / 2).unwrap();
-    let priming = if codec == "aac" { AAC_PRIMING } else { 0 };
+    let priming = if container == "aac" { AAC_PRIMING } else { 0 };
     assert!(
         (priming..priming + 64).contains(&onset),
         "{path}: the sine starts at {onset}, after {priming} priming frames"
@@ -5428,6 +5495,93 @@ async fn an_alarm_stopped_with_the_server_away_stops_there_at_its_return() {
         () = feed => {}
         () = script => {}
     }
+}
+
+/// A one-shot alarm comes due while neither the player nor the app has the server: it rings here,
+/// and once they are back the server has it off, and will not ring it the day after. Takes up to
+/// 4 minutes: LMS sets alarms to the minute, and the minute of the ring must be over.
+#[tokio::test]
+#[ignore = "needs the LMS bench: bin/test <worktree> lms_bench"]
+async fn a_one_shot_alarm_rung_with_the_server_away_is_turned_off_there_at_its_return() {
+    const FOLLOWED: Duration = Duration::from_secs(5);
+    const TOLD: Duration = Duration::from_secs(90);
+    /// Whether LMS has a ring of this player to come.
+    async fn due_there(c: &Client<HyperTransport>) -> bool {
+        state_of(c).await.next.is_some()
+    }
+    async fn state_of(c: &Client<HyperTransport>) -> ServerAlarm {
+        let args = ["status", "0", "1", "alarmData:1"].map(String::from);
+        let status = c.player_request(args.to_vec()).await.unwrap();
+        melosik_lms::server_alarm_from_status(&status)
+    }
+    let copied =
+        |on: bool| move |l: &Vec<melosik_alarm::LocalAlarm>| l.len() == 1 && l[0].enabled == on;
+
+    let bench = bench();
+    let player = ReferencePlayer::start(&bench, reference_mac(84), PLAYER_TIMEOUT).unwrap();
+    let mac = player.mac();
+    let c = client(&bench, mac);
+    seen(&c).await;
+    delete_alarms(&c).await;
+    let mut own = OwnAlarm::start(&bench, mac);
+    let alarm = &mut own.handle;
+    let address = *own.server.borrow();
+    let add = LmsAction::AlarmAdd(AlarmSpec {
+        time: Duration::from_secs(next_minute()),
+        days: (0..7).collect(),
+        enabled: true,
+        repeat: false,
+        volume: Some(40),
+        url: Some("file:///music/album/02.flac".into()),
+        shuffle: None,
+        picked: None,
+    });
+    assert!(matches!(c.perform(&add).await, Ok(Reply::AlarmId(_))));
+    let before = alarms(&c).await.remove(0);
+    assert!(before.spec.enabled && !before.spec.repeat, "{before:?}");
+    own.tell.resync();
+    becomes(&mut alarm.alarms, "copy", FOLLOWED, copied(true)).await;
+
+    own.server.send_replace(None);
+    drop(player);
+    // LMS sounds the alarm of a player gone for less than 300 s, and turns it off by itself.
+    forget(&c).await;
+    assert!(alarm.ringing.borrow().is_none(), "forgotten too late");
+    let ring = Duration::from_secs(90);
+    becomes(&mut alarm.ringing, "ring", ring, Option::is_some).await;
+    alarm.inputs.send(AlarmInput::Stop).await.unwrap();
+    becomes(&mut alarm.ringing, "stop", FOLLOWED, Option::is_none).await;
+    becomes(&mut alarm.alarms, "copy off", FOLLOWED, copied(false)).await;
+
+    // A player back within the minute of its alarm gets no next ring from LMS.
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    let _player = ReferencePlayer::start(&bench, mac, PLAYER_TIMEOUT).unwrap();
+    seen(&c).await;
+    let mut there = alarms(&c).await.remove(0);
+    assert_eq!(there, before, "LMS changed it by itself");
+    assert!(due_there(&c).await, "LMS would not have rung it again");
+
+    // Given before the first list, so that the copy never shows as on: until then nothing says
+    // whether LMS is still to ring it.
+    let state = state_of(&c).await;
+    own.server.send_replace(address);
+    own.tell.server_alarm(Some(state));
+    let deadline = Instant::now() + TOLD;
+    while there.spec.enabled {
+        assert!(Instant::now() < deadline, "still on there after {TOLD:?}");
+        tokio::time::sleep(POLL).await;
+        there = alarms(&c).await.remove(0);
+        assert!(copied(false)(&alarm.alarms.borrow()), "on again here");
+    }
+    there.spec.enabled = true;
+    assert_eq!(there, before, "more than the switch was changed");
+    assert!(!due_there(&c).await, "due again there");
+    // Time for the app to read the list again.
+    tokio::time::sleep(FOLLOWED).await;
+    assert!(copied(false)(&alarm.alarms.borrow()), "on again here");
+    assert!(alarm.upcoming.borrow().is_none(), "due again here");
+    assert!(alarm.ringing.borrow().is_none(), "rang again");
+    delete_alarms(&c).await;
 }
 
 /// An alarm played by LMS and turned with the knob gives its volume back to the music. Takes up to

@@ -295,6 +295,10 @@ BUTTON_WIRES = dict(d=1.5, bend=8.0, x0=184.0, x1=200.0, y0=60.0, y1=108.0, z0=9
 # pulled by this much to plug them.
 LIGHT_WIRES = dict(d=1.5, bend=6.0, x0=122.0, x1=183.0, y0=76.0, y1=94.0, z0=97.0, z1=112.0,
                    drop=104.5, length=150.0, free=60.0, out=56.0)
+# Wire soldered between the pads of ADDR and GND on the chip side of the light sensor board, behind the
+# joints of SCL and SDA. d: largest height over the bare board, wire and joints. u: its axis from the pin
+# edge; `on`: ranks of the pins it joins, VCC being 0.
+LIGHT_ADDR = dict(d=0.8, u=2.65, on=(1, 4))
 # Its two halves along X, in this room. w: across the four contacts; the housings are those of
 # BUTTON_PLUG.
 LIGHT_PLUG = dict(x=166.0, y=85.0, z=99.5, w=10.16, t=2.54)

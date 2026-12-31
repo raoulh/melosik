@@ -409,6 +409,7 @@ fn run(
         let post = bridge.clone();
         tasks.spawn(settings::run(user, changes, known, move |u| post.post(u)));
         let post = bridge.clone();
+        let player_link = search_again.clone();
         let to_server = screen.is_some().then(|| {
             let (to_server, choices) = mpsc::channel(SERVER_QUEUE);
             let links = server::Links {
@@ -476,7 +477,8 @@ fn run(
         .with_preview(to_preview)
         .with_server(to_server)
         .with_power(power)
-        .with_searches(to_searches);
+        .with_searches(to_searches)
+        .with_player_link(player_link);
         tasks.spawn(ui::next_alarm_card(
             handle.upcoming,
             bridge.clone(),

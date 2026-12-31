@@ -485,6 +485,11 @@ fn at_rest() -> Vec<Scene> {
         model.alarm_locked(T);
         model
     };
+    let four = || {
+        let mut all = list();
+        all.push(local_alarm("4", 5, 50, &[1, 3, 5], "France Inter"));
+        all
+    };
     let six = || {
         let mut all = list();
         all.extend([
@@ -1085,6 +1090,12 @@ fn at_rest() -> Vec<Scene> {
                 None,
             )
         },
+        scene(
+            "alarms-four-network-down",
+            Alarms,
+            alarms(Lang::En, four(), UiUpdate::Network(false)),
+            Some(Art::Warm),
+        ),
         scene(
             "alarms-six",
             Alarms,

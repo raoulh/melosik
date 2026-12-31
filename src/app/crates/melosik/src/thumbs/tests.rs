@@ -429,6 +429,30 @@ async fn a_scroll_waits_for_the_deadline_while_the_server_is_silent() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_cover_of_the_disk_is_shown_while_the_server_is_silent() {
+    let mut rig = rig(CACHE_BYTES);
+    let mut rx = std::mem::replace(&mut rig.delivered, unbounded_channel().1);
+    let kept = key("kept");
+    let fetched = rig.cache.fetch(&rig.server, &kept.cover, kept.side()).await;
+    assert!(fetched.is_ok());
+    let start = Instant::now();
+    rig.serving(async {
+        rig.server.fail("/", connect());
+        rig.thumbs.want([key("a")]);
+        assert_eq!(next(&mut rx).await, (key("a"), None));
+        rig.thumbs.want([key("a"), key("b"), kept.clone()]);
+        // The clock stands still here: this comes before the end of the delay.
+        assert_eq!(next(&mut rx).await, (kept.clone(), Some(72)));
+        elapse(16).await;
+    })
+    .await;
+    assert_eq!(rig.server.asked("kept"), 1, "the fetch before the silence");
+    // The delays go on as if the disk had not been read.
+    assert_eq!(rig.server.seconds("b", start), [5]);
+    assert_eq!(rig.server.seconds("a", start), [0, 15]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_scroll_that_drops_the_try_of_a_silent_server_waits_again() {
     let rig = rig(CACHE_BYTES);
     let start = Instant::now();

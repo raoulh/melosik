@@ -1098,6 +1098,71 @@ fn an_unreadable_default_volume_is_logged_once_and_never_holds_the_alarms() {
     assert_eq!(count("default alarm volume readable again"), 1, "{log}");
 }
 
+/// What `sync` logs over the connections `steps`, each with its server and whether the read
+/// works. `whole`: all of it fails, else only the default volume.
+fn sync_log(steps: &[(Ipv4Addr, bool)], whole: bool) -> String {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    let ((), log) = crate::tests::logged(|| {
+        rt.block_on(async {
+            let (server, rx) = watch::channel(None);
+            let (tell, _got) = tell_all();
+            let readable = std::cell::Cell::new(true);
+            let fetch = |_| {
+                let ok = readable.get();
+                std::future::ready(if whole && !ok {
+                    Err("timeout".into())
+                } else {
+                    Ok(ServerAlarms {
+                        default_volume: ok.then_some(35),
+                        default_volume_error: (!ok).then(|| "timeout".into()),
+                        ..all(vec![lms("x")])
+                    })
+                })
+            };
+            let known = watch::channel(Vec::new()).1;
+            let connections = async {
+                for &(ip, ok) in steps {
+                    readable.set(ok);
+                    server.send_replace(None);
+                    tokio::time::sleep(TICK).await;
+                    server.send_replace(Some(ip));
+                    tokio::time::sleep(TICK).await;
+                }
+            };
+            tokio::select! {
+                () = sync(rx, fetch, no_names, known, tell) => panic!("sync ended"),
+                () = connections => {}
+            }
+        });
+    });
+    log
+}
+
+#[test]
+fn a_failure_of_one_server_is_neither_held_against_the_next_nor_ended_by_it() {
+    let same = Ipv4Addr::LOCALHOST;
+    // How many failures are told, then how many returns.
+    let cases = [
+        ([(same, false), (OTHER, false)], (2, 0)),
+        ([(same, false), (OTHER, true)], (1, 0)),
+        ([(same, false), (same, false)], (1, 0)),
+        ([(same, false), (same, true)], (1, 1)),
+    ];
+    for (steps, told) in cases {
+        for (whole, read) in [(true, "server alarms"), (false, "default alarm volume")] {
+            let log = sync_log(&steps, whole);
+            let count = |text: String| log.matches(&text).count();
+            let failures = count(format!("cannot read the {read}"));
+            let returns = count(format!("{read} readable again"));
+            assert_eq!((failures, returns), told, "{steps:?}: {log}");
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn sync_reads_at_each_connection_and_every_period() {
     let (server, rx) = watch::channel(None);

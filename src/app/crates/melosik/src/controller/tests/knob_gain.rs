@@ -385,6 +385,64 @@ fn chosen(news: &mut crate::alarm::ServerNews) -> Vec<u8> {
         .collect()
 }
 
+/// A ring of LMS that follows it needs to know when, whether a volume was owed or not.
+#[tokio::test(start_paused = true)]
+async fn each_volume_chosen_for_the_music_is_told_to_the_alarm_but_none_of_a_ring() {
+    use AlarmInput::{Chosen, VolumeChosen};
+    let cases = [
+        (
+            KnobOf::Music,
+            None,
+            vec![VolumeChosen(42), VolumeChosen(44)],
+        ),
+        (KnobOf::Music, Some(20), vec![Chosen(22), Chosen(24)]),
+        (KnobOf::ServerRing, None, vec![]),
+        (KnobOf::Ring, None, vec![]),
+    ];
+    for (of, owed, expected) in cases {
+        let (tell, mut news) = crate::alarm::server_news();
+        news.knob.send_replace(of);
+        news.volume_owed.send_replace(owed);
+        ringing_at(40, tell, async |j, _| j.turn(&[1, 1]).await).await;
+        let told: Vec<_> = std::iter::from_fn(|| news.inputs.try_recv().ok())
+            .map(|told| told.input)
+            .filter(|input| matches!(input, Chosen(_) | VolumeChosen(_)))
+            .collect();
+        assert_eq!(told, expected, "{of:?}, {owed:?}");
+    }
+}
+
+/// Its order leaves long after its notch, maybe during the first seconds of a ring.
+#[tokio::test(start_paused = true)]
+async fn a_volume_kept_without_a_connection_is_told_to_the_alarm_again_when_it_leaves() {
+    use AlarmInput::{Chosen, VolumeChosen};
+    let cases = [
+        (KnobOf::Music, None, vec![VolumeChosen(56)]),
+        (KnobOf::Music, Some(60), vec![Chosen(56)]),
+        (KnobOf::ServerRing, None, vec![]),
+    ];
+    for (of, owed, expected) in cases {
+        let (tell, mut news) = crate::alarm::server_news();
+        ringing_at(60, tell, async |j, sound| {
+            j.cut().await;
+            j.turn(&[-1, -1]).await;
+            j.after(Duration::from_secs(50)).await;
+            while news.inputs.try_recv().is_ok() {}
+            news.volume_owed.send_replace(owed);
+            news.knob.send_replace(of);
+            sound.lms(60, 0);
+            j.back().await;
+            j.after(KNOB_HOLD).await;
+        })
+        .await;
+        let told: Vec<_> = std::iter::from_fn(|| news.inputs.try_recv().ok())
+            .map(|told| told.input)
+            .filter(|input| matches!(input, Chosen(_) | VolumeChosen(_)))
+            .collect();
+        assert_eq!(told, expected, "{of:?}, {owed:?}");
+    }
+}
+
 /// A ring at 80 was just stopped, over a music at 40: LMS has not told a volume since.
 #[tokio::test(start_paused = true)]
 async fn a_notch_right_after_a_ring_counts_from_the_volume_owed_to_the_music() {

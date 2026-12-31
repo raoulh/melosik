@@ -30,7 +30,9 @@ not answer with a JSON error: LMS closes the socket with an empty reply.
   and LMS forgets a client that sends no `connect` for 180 s. An unknown `clientId` answers
   `successful: false` with `advice.reconnect: handshake`; the subscriptions are then lost and
   must be sent again. A `status … subscribe:0` subscription answers with the full state at
-  once and on every change; `serverstatus … subscribe:60` gives the server version.
+  once and on every change; `serverstatus 0 0 subscribe:60` gives the server version. Asked for no
+  player, LMS leaves out their list and answers at the same moments (`serverstatusQuery`,
+  `Slim/Control/Queries.pm`, 9.1.2).
 - No maintained Cometd library is picked: `melosik-lms` has a minimal client (handshake,
   connect, subscribe, reconnect). The [LMS bench](tests.md#lms-bench) proves it against LMS
   9.1.2: connection, state and volume events, and reconnection after an LMS restart.

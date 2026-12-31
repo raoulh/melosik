@@ -202,6 +202,17 @@ content, not by the letter: the letter only says which formats LMS may send.
   a missing one. If setting a gain fails halfway (one channel set, not the other), the
   control given up is put back to unity before falling back to software, so the two gains do
   not stack.
+- Mixer, under the built-in alarm sound: a control that fails keeps its level, the one of the music
+  or of a card just plugged in, and could leave the ring too low to wake anybody. It is therefore
+  attached and set to 0 dB again every second, counted from the end of the last try, for as long as
+  that sound plays: one `WARN` at the first failure, one line each time it is taken, both with the
+  time the try took (`took`). A try runs on the audio thread: one longer than the buffer of the
+  output (`alsa_buffer_ms`) cuts the sound. One that fails after more than 200 ms is therefore the
+  last one until the output opens again, or another alarm sound starts, and its `WARN` says so: a
+  ring too low is better than a ring silent most of the time. An output without a hardware volume
+  says so, which is no failure, and is not asked again. A control given up for the music is tried
+  again as soon as the sound starts. If it still refuses when the sound stops, the music goes on in
+  software until the next `open`.
 - `null` and `file:`: paced by a clock, with a virtual buffer of `alsa_buffer_ms`, so that a
   track lasts its duration. ALSA's own `null` PCM does not pace writes.
 - `file:` is a test tool, not a recorder. The file is rewritten at each `open`, including the
@@ -690,7 +701,10 @@ CPU. Tool and coefficient format to be studied.
 - On the board the player sets it on the bridge's `PCM` control (`audio.mixer`), in dB: the
   bridge maps it to the amp's digital volume, which keeps the resolution of the samples at
   low levels. Gain 0 sets the control's mute switch.
-- The local alarm sound, without a server, sets its own volume ([alarm.md](alarm.md)).
+- The local alarm sound, without a server, sets its own volume in the samples
+  ([alarm.md](alarm.md#volume-of-a-ring)), with the hardware volume at 0 dB. A hardware volume that
+  refuses is tried again while that sound plays ([Outputs](#outputs), Mixer), never for the music:
+  raised while samples at full scale wait in the card, it would give a burst.
 
 ## Options
 

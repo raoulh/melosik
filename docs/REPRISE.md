@@ -335,6 +335,9 @@ State as of 2026-12-30.
   The two checks that a slow machine turned red without a defect are corrected (SQ-216): the control
   of the group test is judged on the mean of 11 or 21 passes, against 1.5 ms:
   [software/tests.md](software/tests.md#control-run).
+  An alarm is no longer left at the volume of the music by a sound card that refuses its volume, nor
+  by a notch given just before it rings (SQ-217):
+  [software/alarm.md](software/alarm.md#volume-of-a-ring).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -572,6 +575,7 @@ State as of 2026-12-30.
   contains it.
 - SQ-213: the trials of `scratch/SQ-213/notes.md`, with an image that contains it.
 - SQ-178: assemble the new drawer, `scratch/SQ-118/montage-tiroir.md`.
+- SQ-217: the trials of `scratch/SQ-217/notes.md`, with an image that contains it.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -722,12 +726,12 @@ State as of 2026-12-30.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, next: an image of `main` to compare with `0.2547.0` on the board (start, memory, frame
-  rate), then what its trials by the human ask. The guards of a gathered branch wait for the
-  answer to P-18. The light sensor received is checked against its printed slot and its wiring is
-  written (SQ-172): a dry fit comes first. The cells of the battery module are held by the acrylic
-  plate delivered with it, as the human asked, and the 12.6 V jack by a slide (SQ-178): to be
-  assembled.
+- Code, next: an alarm set "Once" that the device rang by itself, the server being away, rings
+  again another day (SQ-218). An image of `main` is to be compared with `0.2547.0` on the board
+  (start, memory, frame rate). The guards of a gathered branch wait for the answer to P-18. The
+  light sensor received is checked against its printed slot and its wiring is written (SQ-172): a
+  dry fit comes first. The cells of the battery module are held by the acrylic plate delivered
+  with it, as the human asked, and the 12.6 V jack by a slide (SQ-178): to be assembled.
 - Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) and of the 1280×400 strip of
   [SPEC-strip.md](design/ui/SPEC-strip.md) is done. The wide Clock (SQ-151) was validated by the
   human on the PC on 2026-12-28; the other pages are to be seen there, the strip included.

@@ -321,6 +321,11 @@ impl TellAlarm {
         self.tell(AlarmInput::Chosen(volume));
     }
 
+    /// This volume was chosen here for the music, which was owed none.
+    pub fn volume_chosen(&self, volume: u8) {
+        self.tell(AlarmInput::VolumeChosen(volume));
+    }
+
     /// The knob set this volume for the alarm the server rings.
     pub fn turned(&self, volume: u8) {
         self.tell(AlarmInput::Turned(volume));
@@ -799,7 +804,8 @@ pub struct ServerAlarms {
 /// URL that neither the read nor the `known` copy names is looked up with `names`, once per
 /// connection when LMS does not list it; the alarms are sent before that lookup, which only
 /// renames them, so a slow one never holds the alarms back. Logs only when the reads, the
-/// default volume or the lookups start failing, and when the first two work again.
+/// default volume or the lookups start failing, and when the first two work again, on the same
+/// server.
 pub async fn sync<F, Fut, N, NFut>(
     mut server: watch::Receiver<Option<Ipv4Addr>>,
     fetch: F,
@@ -816,11 +822,17 @@ pub async fn sync<F, Fut, N, NFut>(
     let mut default_failing = false;
     let mut names_failing = false;
     let mut unlisted = HashSet::new();
+    let mut last = None;
     loop {
         let Ok(ip) = server.wait_for(Option::is_some).await.map(|ip| *ip) else {
             return;
         };
         let Some(ip) = ip else { continue };
+        // A connection to the same server does not end its failure.
+        if last.replace(ip).is_some_and(|last| last != ip) {
+            failing = false;
+            default_failing = false;
+        }
         let tell = tell.of(ip);
         let begun = *tell.changes();
         let read = fetch(ip).await;

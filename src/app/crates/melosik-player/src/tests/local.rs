@@ -1,13 +1,15 @@
 use super::*;
 use std::sync::atomic::Ordering::Relaxed;
 
-use melosik_core::LocalSound;
+use melosik_core::{Clock, LocalSound};
 use melosik_hal::OutputFormat;
 
-use super::sync::clocked;
+use super::boundaries::{Line, about, logged};
+use super::sync::{clocked, clocked_with};
 use crate::decode_sound;
 use melosik_testkit::clock::FakeClock;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
+use tracing::Level;
 
 const HALF: Gain = Gain {
     left: 0x8000,
@@ -973,4 +975,194 @@ fn an_equal_volume_is_written_again_only_after_a_failure() {
         r.out.with(|o| o.volumes.clone()),
         [both(7), both(8), both(8)]
     );
+}
+
+const SECOND: Duration = Duration::from_secs(1);
+const SPLIT: Duration = Duration::from_millis(100);
+
+/// Music at volume 7, then an alarm sound whose hardware volume refuses `failing` times.
+fn ring_refused(failing: usize) -> (Rig, Arc<FakeClock>) {
+    let mut out = MemoryOutput::new();
+    out.hw_volume = true;
+    let (mut r, clock) = clocked_with(EngineConfig::default(), out);
+    r.cmd(PlayerCommand::Volume(both(7)));
+    r.out.with(|o| o.failing_volumes = failing);
+    r.cmd(PlayerCommand::PlayLocal(dc(1000)));
+    r.engine.step();
+    (r, clock)
+}
+
+/// Plays for `time`; returns when the hardware volume was asked for, from the call.
+fn asked_during(r: &mut Rig, clock: &FakeClock, time: Duration) -> Vec<Duration> {
+    let count = |r: &Rig| r.out.with(|o| o.volumes.len());
+    let mut asked = Vec::new();
+    let mut at = Duration::ZERO;
+    while at < time {
+        let (volumes, samples) = (count(r), r.out.samples().len());
+        r.engine.step();
+        assert!(r.out.samples().len() > samples, "silent at {at:?}");
+        asked.extend(vec![at; count(r) - volumes]);
+        clock.advance(SPLIT);
+        at += SPLIT;
+    }
+    asked
+}
+
+fn told(lines: &[Line]) -> Vec<Level> {
+    let lines = about(lines, "hardware volume");
+    lines.iter().map(|l| l.level).collect()
+}
+
+#[test]
+fn a_hardware_volume_that_refuses_is_tried_again_while_the_alarm_sound_plays() {
+    let (_, lines) = logged(|| {
+        // Refused at the start, at the open and once more.
+        let (mut r, clock) = ring_refused(3);
+        assert_eq!(
+            asked_during(&mut r, &clock, 5 * SECOND),
+            [SECOND, 2 * SECOND]
+        );
+        assert_eq!(last_volume(&r), Gain::UNITY);
+        assert_eq!(r.out.with(|o| (o.opens, o.closes)), (1, 0));
+        let s = r.out.samples();
+        assert!(s.iter().all(|&v| v == LEVEL / 2), "above its own level");
+        r.cmd(PlayerCommand::StopLocal);
+        assert_eq!(last_volume(&r), both(7));
+        assert!(!r.out.with(|o| o.volume_failed), "the music has no mixer");
+    });
+    assert_eq!(told(&lines), [Level::WARN, Level::INFO]);
+}
+
+#[test]
+fn a_hardware_volume_that_always_refuses_is_told_once_and_tried_once_a_second() {
+    let (_, lines) = logged(|| {
+        let (mut r, clock) = ring_refused(usize::MAX);
+        let asked = asked_during(&mut r, &clock, 10 * SECOND);
+        assert_eq!(asked, (1..10).map(|n| n * SECOND).collect::<Vec<_>>());
+        // Another sound over this one.
+        r.cmd(PlayerCommand::PlayLocal(dc(500)));
+        let asked = asked_during(&mut r, &clock, 2 * SECOND);
+        assert_eq!(asked, [SECOND]);
+    });
+    assert_eq!(told(&lines), [Level::WARN]);
+}
+
+/// The time of `clock`, and of the hardware volumes asked of `out`: each takes the next of
+/// `took`, then the last one.
+struct SlowMixer {
+    clock: Arc<FakeClock>,
+    out: MemoryOutput,
+    took: Vec<Duration>,
+}
+
+impl Clock for SlowMixer {
+    fn now(&self) -> SystemTime {
+        self.clock.now()
+    }
+
+    fn monotonic(&self) -> Instant {
+        let asked = self.out.with(|o| o.volumes.len());
+        let last = self.took.iter().rev().take(1).cycle();
+        let took = self.took.iter().chain(last).take(asked);
+        self.clock.monotonic() + took.sum::<Duration>()
+    }
+}
+
+/// An alarm sound alone, whose hardware volume always refuses.
+fn ring_refused_in(took: &[Duration]) -> (Rig, Arc<FakeClock>) {
+    let mut out = MemoryOutput::new();
+    out.hw_volume = true;
+    out.with(|o| o.failing_volumes = usize::MAX);
+    let (mut r, clock) = clocked_with(EngineConfig::default(), out);
+    r.engine = r.engine.with_clock(Arc::new(SlowMixer {
+        clock: clock.clone(),
+        out: r.out.clone(),
+        took: took.to_vec(),
+    }));
+    r.cmd(PlayerCommand::PlayLocal(dc(1000)));
+    r.engine.step();
+    (r, clock)
+}
+
+#[test]
+fn a_hardware_volume_slow_to_refuse_does_not_cut_the_alarm_sound_again() {
+    let (_, lines) = logged(|| {
+        let (mut r, clock) = ring_refused_in(&[10 * SECOND]);
+        let start = r.out.with(|o| o.volumes.len());
+        assert_eq!(start, 2, "at the start and at the open");
+        let asked = asked_during(&mut r, &clock, 60 * SECOND);
+        assert!(asked.is_empty(), "{} more tries in a minute", asked.len());
+        // The output opened again may have another mixer.
+        r.out.with(|o| {
+            o.failing_writes = 1;
+            o.failing_volumes = 0;
+        });
+        r.engine.step();
+        clock.advance(60 * SECOND);
+        asked_during(&mut r, &clock, SECOND);
+        assert_eq!(r.out.with(|o| (o.opens, o.volumes.len())), (2, start + 1));
+    });
+    assert_eq!(told(&lines), [Level::WARN, Level::WARN, Level::INFO]);
+    let lines = about(&lines, "hardware volume");
+    assert_eq!(lines[0].field("took"), Some("10s"));
+    assert!(lines[0].message.contains("not asked again"));
+}
+
+#[test]
+fn a_hardware_volume_is_asked_again_up_to_its_first_slow_refusal() {
+    let fast = Duration::from_millis(200);
+    let slow = fast + Duration::from_millis(1);
+    let (_, lines) = logged(|| {
+        let (mut r, clock) = ring_refused_in(&[fast, fast, fast, slow]);
+        let asked = asked_during(&mut r, &clock, 10 * SECOND);
+        assert_eq!(asked.len(), 2, "{asked:?}");
+    });
+    assert_eq!(told(&lines), [Level::WARN, Level::WARN]);
+    let lines = about(&lines, "hardware volume");
+    assert!(!lines[0].message.contains("not asked again"));
+    assert!(lines[1].message.contains("not asked again"));
+}
+
+#[test]
+fn an_output_without_a_hardware_volume_is_not_asked_again() {
+    let (_, lines) = logged(|| {
+        let (mut r, clock) = clocked(0);
+        r.cmd(PlayerCommand::PlayLocal(dc(1000)));
+        r.engine.step();
+        assert!(asked_during(&mut r, &clock, 5 * SECOND).is_empty());
+    });
+    assert!(told(&lines).is_empty());
+}
+
+#[test]
+fn an_alarm_sound_stopped_while_its_hardware_volume_refuses_leaves_the_music_in_software() {
+    let (_, lines) = logged(|| {
+        let (mut r, clock) = ring_refused(usize::MAX);
+        asked_during(&mut r, &clock, 3 * SECOND);
+        r.cmd(PlayerCommand::StopLocal);
+        assert_eq!(last_volume(&r), both(7));
+        assert!(r.out.with(|o| o.volume_failed));
+        let asked = r.out.with(|o| o.volumes.len());
+        for _ in 0..50 {
+            r.engine.step();
+            clock.advance(SPLIT);
+        }
+        assert_eq!(r.out.with(|o| o.volumes.len()), asked);
+    });
+    assert_eq!(told(&lines), [Level::WARN]);
+}
+
+#[test]
+fn a_hardware_volume_given_up_for_the_music_is_tried_again_for_the_alarm_sound() {
+    let mut r = mixer_rig();
+    r.cmd(PlayerCommand::PlayLocal(dc(1000)));
+    r.engine.step();
+    r.cmd(PlayerCommand::StopLocal);
+    r.out.with(|o| o.failing_volumes = 1);
+    r.cmd(PlayerCommand::Volume(both(7)));
+    assert!(r.out.with(|o| o.volume_failed));
+    // In the format already open: no open tries the volume again.
+    r.cmd(PlayerCommand::PlayLocal(dc(1000)));
+    assert!(!r.out.with(|o| o.volume_failed));
+    assert_eq!(last_volume(&r), Gain::UNITY);
 }

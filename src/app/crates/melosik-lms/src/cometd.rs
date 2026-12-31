@@ -129,7 +129,7 @@ impl CometdSession {
             {
                 "channel": "/slim/subscribe", "clientId": cid, "id": 1,
                 "data": {
-                    "request": ["", ["serverstatus", "0", "50", "subscribe:60"]],
+                    "request": ["", ["serverstatus", "0", "0", "subscribe:60"]],
                     "response": format!("/{cid}/slim/serverstatus"),
                 },
             },
@@ -450,6 +450,8 @@ mod tests {
         let body = parse(&session().subscribe().unwrap());
         assert_eq!(body[0]["channel"], "/meta/connect");
         assert_eq!(body[1]["data"]["request"][0], "");
+        let no_player = json!(["serverstatus", "0", "0", "subscribe:60"]);
+        assert_eq!(body[1]["data"]["request"][1], no_player);
         assert_eq!(body[1]["data"]["response"], "/b4cd6ad8/slim/serverstatus");
         assert_eq!(body[2]["data"]["request"][0], "02:00:00:00:00:01");
         assert_eq!(body[2]["data"]["request"][1][4], "subscribe:0");

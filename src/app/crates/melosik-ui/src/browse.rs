@@ -423,8 +423,10 @@ impl Browse {
     }
 
     fn abandon(&mut self) {
-        if let Some((ticket, Want::Fetch(_))) = self.pending.take() {
+        if let Some((ticket, Want::Fetch(fetch))) = self.pending.take() {
             self.left = Some(ticket);
+            // Every other page is asked again by the level that lacks it.
+            self.count_due |= matches!(fetch, Fetch::Count);
         }
     }
 

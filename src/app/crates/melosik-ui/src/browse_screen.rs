@@ -529,6 +529,14 @@ impl BrowseScreen {
         self.set_shown(ui, true);
     }
 
+    /// The source of the alarm edited changed while the picker was open.
+    pub(crate) fn alarm_plays(&mut self, ui: &AppWindow, current: Option<(String, String)>) {
+        if self.current != current {
+            self.current = current;
+            self.show(ui);
+        }
+    }
+
     /// What the entry of the picker's home stands for; None opens it.
     fn home_choice(&self, index: i32) -> Option<Choice> {
         let home = self.browse.home();
@@ -599,7 +607,11 @@ impl BrowseScreen {
             return false;
         }
         self.failed = None;
-        self.send(UiCommand::Searched(words.clone()));
+        // Only a note for the last searches: `send` would tell its loss as a failure of
+        // whatever is awaited.
+        if self.sink.send(UiCommand::Searched(words.clone())).is_err() {
+            tracing::debug!("no room to note a search");
+        }
         let places = self.browse.depth() - under;
         self.places.truncate(places);
         if self.places.len() < places {
@@ -1263,10 +1275,7 @@ pub fn wire_picker(
             if !model.editor_can_pick() {
                 return;
             }
-            model
-                .editor_url()
-                .zip(model.editor_source_name())
-                .map(|(url, name)| (url.to_owned(), name.to_owned()))
+            model.editor_plays()
         };
         w(&|s, ui| {
             s.pick_for(ui, current.clone());

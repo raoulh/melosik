@@ -692,6 +692,23 @@ fn a_failed_count_leaves_the_subtitle_empty() {
 }
 
 #[test]
+fn a_count_given_up_for_the_keyboard_is_asked_again() {
+    let mut b = Browse::new(Lang::En);
+    b.enter();
+    let cmd = b.next_command().unwrap();
+    menu_answer(&mut b, &cmd, root(7));
+    let count = b.next_command().unwrap();
+    b.set_typing(true);
+    assert_eq!(b.take_left(), Some(UiCommand::Drop(ticket(&count))));
+    assert_eq!(b.next_command(), None);
+    b.set_typing(false);
+    let again = b.next_command().expect("the count");
+    assert_eq!(asked(&again), ("favorites".into(), 0, 1));
+    menu_answer(&mut b, &again, page(0, 4));
+    assert!(!b.home()[2].subtitle.is_empty());
+}
+
+#[test]
 fn a_full_queue_is_a_busy_failure() {
     let mut b = at_home(3);
     b.open_home(HomeEntry::Radios).unwrap();

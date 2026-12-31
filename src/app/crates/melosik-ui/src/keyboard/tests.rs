@@ -614,3 +614,103 @@ fn a_search_is_sent_once_long_enough_and_without_the_spaces_around_it() {
     let sent = search(3, " \u{e9}t\u{e9} \"x\" ").press(Key::Send);
     assert_eq!(sent.as_deref(), Some("\u{e9}t\u{e9} \"x\""));
 }
+
+/// The two lines of a name six characters wide, the cursor at its end.
+fn broken(text: &str) -> [String; 2] {
+    let lines = Keyboard::new(FieldKind::Name, text).lines(60.0, &tens);
+    lines.shown.clone()
+}
+
+#[test]
+fn a_name_is_broken_between_its_words() {
+    assert_eq!(broken("abc de"), ["abc de", ""], "exactly the width");
+    assert_eq!(broken("abc def"), ["abc ", "def"]);
+    assert_eq!(
+        broken("abcdef ghi"),
+        ["abcdef", "ghi"],
+        "a space at the break"
+    );
+    assert_eq!(broken("abcd   ef"), ["abcd  ", "ef"], "several spaces");
+    assert_eq!(broken("abcdefghi"), ["abcdef", "ghi"], "a word too long");
+    let mut long = Keyboard::new(FieldKind::Name, "ab cdefghi");
+    long.field.place(0);
+    assert_eq!(long.lines(60.0, &tens).shown, ["ab ", "cdefgh"]);
+    let accented = Keyboard::new(FieldKind::Name, "\u{c9}lodie M\u{e9}tier").lines(80.0, &tens);
+    assert_eq!(accented.shown, ["\u{c9}lodie ", "M\u{e9}tier"]);
+}
+
+#[test]
+fn a_touch_gives_back_each_place_of_a_broken_text() {
+    for text in [
+        "abc def",
+        "abcdef ghi",
+        "abcd    ef",
+        "ab cdefghijklm no",
+        "  abcdefgh  ",
+    ] {
+        let mut keyboard = Keyboard::new(FieldKind::Name, text);
+        for place in 0..=text.chars().count() {
+            keyboard.field.place(place);
+            let drawn = keyboard.lines(60.0, &tens);
+            assert!(drawn.caret_x <= 60.0, "{text:?} at {place}");
+            keyboard.touch((drawn.caret_line, drawn.caret_x), 60.0, &tens);
+            let again = keyboard.lines(60.0, &tens);
+            assert_eq!(again, drawn, "{text:?} at {place}");
+            // The spaces past the edge are all drawn at the edge: a touch there gives the
+            // first of them.
+            let back = keyboard.field().cursor();
+            let past_the_edge = drawn.caret_x == 60.0
+                && text
+                    .get(back..place)
+                    .is_some_and(|between| between.bytes().all(|byte| byte == b' '));
+            assert!(
+                back == place || past_the_edge,
+                "{text:?}: {place} to {back}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_touch_past_the_first_line_stays_on_it() {
+    for (text, place) in [("abc def", 3), ("abcd   ef", 6), ("abcdefghi", 5)] {
+        let mut keyboard = Keyboard::new(FieldKind::Name, text);
+        keyboard.touch((0, 1000.0), 60.0, &tens);
+        assert_eq!(keyboard.field().cursor(), place, "{text:?}");
+        assert_eq!(keyboard.lines(60.0, &tens).caret_line, 0, "{text:?}");
+    }
+}
+
+/// Where the cursor ends after as many touches at the end of the second line as there are
+/// characters, from the start of a text of more than two lines.
+fn touched_down(kind: FieldKind, text: &str) -> usize {
+    let mut keyboard = Keyboard::new(kind, text);
+    keyboard.field.place(0);
+    for _ in 0..text.len() {
+        keyboard.touch((1, 1000.0), 60.0, &tens);
+    }
+    keyboard.field().cursor()
+}
+
+#[test]
+fn touches_alone_go_down_to_the_end_of_a_long_name() {
+    assert_eq!(touched_down(FieldKind::Name, "abc def ghi jkl mno"), 19);
+}
+
+#[test]
+fn touches_alone_go_down_to_the_end_of_a_long_password() {
+    assert_eq!(touched_down(FieldKind::Password, "abc def ghi jkl mno"), 19);
+}
+
+#[test]
+fn the_break_of_a_password_tells_nothing_of_its_spaces() {
+    for revealed in [false, true] {
+        let mut keyboard = Keyboard::new(FieldKind::Password, "abc def");
+        if revealed {
+            keyboard.toggle_reveal();
+        }
+        let lines = keyboard.lines(50.0, &tens);
+        let counts = lines.shown.each_ref().map(|line| line.chars().count());
+        assert_eq!(counts, [5, 2], "revealed: {revealed}");
+    }
+}

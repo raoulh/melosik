@@ -257,54 +257,35 @@ async fn an_answer_older_than_a_play_does_not_make_it_wait_for_a_minute() {
     assert_eq!(bed.pauses(), [25]);
 }
 
-#[derive(Clone, Default)]
-struct Journal(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Journal {
-    fn write(&mut self, line: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().write(line)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Journal {
-    fn count(&self, what: &str) -> usize {
-        let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
-        text.lines().filter(|l| l.contains(what)).count()
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn an_absence_is_told_once_in_the_journal_whatever_its_length() {
+#[test]
+fn an_absence_is_told_once_in_the_journal_whatever_its_length() {
     const LINES: [&str; 3] = [
         "no server to silence",
         "the server is not silenced: no answer",
         "the group plays on",
     ];
-    let journal = Journal::default();
-    let writer = journal.clone();
-    let _logs = tracing::subscriber::set_default(
-        tracing_subscriber::fmt()
-            .with_writer(move || writer.clone())
-            .with_ansi(false)
-            .finish(),
-    );
-    let bed = Bed::new();
-    for absence in 1..=2 {
-        bed.server.send_replace(None);
-        sleep(S(100)).await;
-        bed.server.send_replace(Some(SERVER));
-        *bed.grouped.lock().unwrap() = Err("no answer".into());
-        sleep(S(100)).await;
-        *bed.grouped.lock().unwrap() = Ok(true);
-        sleep(S(600)).await;
-        assert_eq!(LINES.map(|l| journal.count(l)), [absence; 3]);
-        bed.status.output_missing.store(false, Relaxed);
-        sleep(LOOK * 2).await;
-        bed.status.output_missing.store(true, Relaxed);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    let bed = rt.block_on(async { Bed::new() });
+    for _absence in 1..=2 {
+        let absence = async {
+            bed.server.send_replace(None);
+            sleep(S(100)).await;
+            bed.server.send_replace(Some(SERVER));
+            *bed.grouped.lock().unwrap() = Err("no answer".into());
+            sleep(S(100)).await;
+            *bed.grouped.lock().unwrap() = Ok(true);
+            sleep(S(600)).await;
+            bed.status.output_missing.store(false, Relaxed);
+            sleep(LOOK * 2).await;
+            bed.status.output_missing.store(true, Relaxed);
+        };
+        let ((), log) = crate::tests::logged(|| rt.block_on(absence));
+        let told = LINES.map(|what| log.lines().filter(|l| l.contains(what)).count());
+        assert_eq!(told, [1; 3], "{log}");
     }
 }
 

@@ -533,9 +533,10 @@ The rules and their limits: [audio.md](audio.md#a-sound-output-that-goes-away).
 - A JSON-RPC or Cometd reply over 4 MiB is an error: the transport stops reading at the
   bound.
 - The knob sends the volume the banner shows, never a step: see [Knob volume](#knob-volume).
-- Screen commands go through `Client::perform`, one at a time and in order, the durations of a
-  list and the menu of an item excepted; while
-  the connection is down they are answered `NotConnected` at once. `perform` returns
+- Screen commands go through `Client::perform`. Orders run one at a time and in order. The pages of
+  the lists (one per screen), the durations of a list and the menu of an item are sent after the
+  order before them, then run beside the next ones. While the connection is down, all are answered
+  `NotConnected` at once. `perform` returns
   `melosik_core::LmsReply`, re-exported as `melosik_lms::Reply`, so the answer reaches the
   screen unchanged ([ui.md](ui.md#command-path)).
 - The alarms read from the server are copied to the local alarm ([alarm.md](alarm.md)).

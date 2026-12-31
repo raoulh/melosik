@@ -24,6 +24,7 @@ use crate::waveforms::{Timing, WaveformThread};
 
 mod kept_pause;
 mod knob_gain;
+mod pages;
 mod standby;
 
 const MAC: Mac = Mac([0, 4, 32, 1, 2, 3]);
@@ -46,7 +47,7 @@ struct Lms {
     no_alarms: Rc<Cell<bool>>,
     /// The one command that gets an error.
     refused: Rc<Cell<Option<&'static str>>>,
-    /// The one command that waits for its answer.
+    /// The one command that waits for its answer, by its first words.
     held: Rc<watch::Sender<Option<&'static str>>>,
     /// The volume, or its absence, of the next `status` answer only: an answer computed
     /// before the latest change.
@@ -162,7 +163,8 @@ impl Transport for Lms {
             me.sent.borrow_mut().push(cmd.clone());
             me.gate.acquire().await.unwrap().forget();
             let mut held = me.held.subscribe();
-            held.wait_for(|h| *h != Some(cmd[0].as_str()))
+            let words = cmd.join(" ") + " ";
+            held.wait_for(|h| h.is_none_or(|h| !words.starts_with(&format!("{h} "))))
                 .await
                 .unwrap();
             if me.refused.get() == Some(cmd[0].as_str()) {

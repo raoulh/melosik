@@ -107,11 +107,11 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-221](tasks/SQ-221.md) | a one-shot alarm rung by a wrong clock rings at its real time | in progress | — | implementer | reviewer, embedded-reviewer | 🔨 | also two at the same minute, and a failed write of the alarm file |
+| [SQ-221](tasks/SQ-221.md) | a one-shot alarm rung by a wrong clock rings at its real time | merged (PR #179) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-221/notes.md` (13 min, by day), with the test LMS |
 | [SQ-220](tasks/SQ-220.md) | M4A files: long ones play, a seek plays, no gap between tracks | merged (PR #177) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-220/notes.md` |
 | [SQ-218](tasks/SQ-218.md) | A one-shot alarm rings once, with or without the server | merged (PR #176) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-218/notes.md` (11 min), with the test LMS |
 | [SQ-217](tasks/SQ-217.md) | A ring is never left at the volume of the music | merged (PR #174) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-217/notes.md` (10 min), to be done with the one of SQ-213 |
-| [SQ-178](tasks/SQ-178.md) | Drawer: a plate over the cells, the 12.6 V jack in a slide | merged (PR #171) | — | hw-designer | hw-reviewer | ⏸ | human: print the drawer (`scratch/SQ-178/print/1-tiroir.3mf`), shorten four screws, cut the notch of the rear cap, then the assembly page `scratch/SQ-118/montage-tiroir.md` |
+| [SQ-178](tasks/SQ-178.md) | Drawer: a plate over the cells, the 12.6 V jack in a slide | merged (PR #171) | — | hw-designer | hw-reviewer | ⏸ | drawer printed, its jack holds well (2026-12-31); human: shorten four screws, try the module and its plate in their slits, cut the notch of the rear cap, then the assembly page `scratch/SQ-118/montage-tiroir.md` |
 | [SQ-213](tasks/SQ-213.md) | Right volume after a replugged card and in a ring that follows a notch | merged (PR #167) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the bridge unplugged then plugged back, `scratch/SQ-213/notes.md` |
 | [SQ-164](tasks/SQ-164.md) | The percentage of the battery follows a discharge curve | merged (PR #166) | SQ-137, SQ-148 | implementer | reviewer, embedded-reviewer | ⏸ | human: loud music on battery and starts on mains, `scratch/SQ-164/notes.md` |
 | [SQ-198](tasks/SQ-198.md) | The volume of the knob is heard at once | merged (PR #163) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the volume at once, with and without Wi-Fi, `scratch/SQ-198/notes.md` |
@@ -1193,8 +1193,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Keyboard, both forms: holding a letter offers no accents, the popup only repeats it (new feature).
 - Rings, left out of SQ-186 (reviews in `scratch/SQ-186/`):
   - the first seconds of the built-in sound at a volume of 10 are not measured on the board;
-  - a clock set back by more than `alarm.catch_up_max_min`, followed by a restart, can still miss an
-    alarm: closing it means saving more state.
 - Measurements of the app, left out of SQ-190 (reviews in `scratch/SQ-190/`):
   - no frame of a real display was measured, nor the cost of the measurement on the board;
   - no host test covers where the calls stand in the copied backend: a `wait_mean_ms` of 0 on the
@@ -1276,14 +1274,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   go in, file the back of the key.
 - Built-in sound whose hardware volume refuses until its end: the music stays in software until the
   next opening of the output, thus quieter than asked.
-- One-shot alarms, left out of SQ-218 (reviews in `scratch/SQ-218/review/`):
-  - two "Once" alarms at the same minute without the server: one is turned off, the other rings on
-    another day; `fire_due` could turn off and owe every one-shot alarm due at the same time;
-  - a refused write of the alarm file is not tried again before the next change
-    (`melosik/src/alarm.rs`);
-  - a clock that jumps far ahead during the 30 s of a kept alarm turns it off without a ring;
-  - missed alarm: a clock ahead by more than 10 min rings it early without the server, then the
-    network sets the clock back while the server is still away: nothing rings at its real time.
 - M4A, left out of SQ-220 (limits in `software/audio.md`):
   - ADTS keeps its gap between two tracks; HE-AAC is not decoded: the implicit form plays its LC
     core at half rate, the explicit one is refused. To study: a newer symphonia, or letting LMS
@@ -1293,6 +1283,17 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - opening parses the kept header again at each try, about nine times its size in all when the
     network is slower than the parsing: how long it holds the audio thread is to be measured on the
     board with a header of 750 KB.
+- Alarms and the clock, left out of SQ-221 (reviews in `scratch/SQ-221/review/`):
+  - missed alarm: a clock that lost the time (1970) rings a one-shot alarm on its way, then is set
+    **forward**: the alarm stays off and its real time goes by;
+  - missed alarm: the clock is set back while the app is stopped after an early ring, and the app
+    starts within ten minutes after the real time: closing it means saving more state;
+  - the RTC wake, and the time the RTC keeps without the 5 V, were never tried on the board.
+  - rings once too often: the clock is set back while a one-shot alarm rings early, the app stops
+    and starts again more than ten minutes after the real time: the alarm rings but stays on, and
+    rings again the next day (`use_up_one_shots` is only called by `fire_due`);
+  - a clock set back by 30 min is tested by hand only (`melosik-alarm/tests/early_ring.rs` has 2 h);
+  - the WARN "lose unsaved settings" of a stop does not name the alarms (`melosik/src/ready.rs`).
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

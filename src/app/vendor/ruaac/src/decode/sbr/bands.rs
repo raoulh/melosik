@@ -11,7 +11,7 @@ pub(super) const MAX_BANDS: usize = 48;
 /// Most noise floor bands.
 pub(super) const MAX_NOISE: usize = 5;
 /// Most patches.
-const MAX_PATCHES: usize = 5;
+const MAX_PATCHES: usize = 6;
 
 /// The fields of `sbr_header()` that choose the band tables: a change resets the decoder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

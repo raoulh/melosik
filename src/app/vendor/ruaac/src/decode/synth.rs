@@ -106,30 +106,6 @@ fn only_long_dispatch(
     out: &mut [f32; 1024],
     overlap: &mut [f32; 1024],
 ) {
-    #[cfg(target_arch = "x86_64")]
-    if crate::cpu::has_avx2_fma() {
-        // SAFETY: `has_avx2_fma` checked with CPUID and XGETBV that the CPU and the OS support AVX2,
-        // the only requirement of `only_long_avx2`.
-        #[allow(unsafe_code)]
-        unsafe {
-            only_long_avx2(u, rise, fall, out, overlap)
-        };
-        return;
-    }
-    only_long(u, rise, fall, out, overlap);
-}
-
-/// [`only_long`] compiled with AVX2 enabled (no FMA: the results equal the baseline's).
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
-#[allow(unsafe_code)]
-unsafe fn only_long_avx2(
-    u: &[f32; 1024],
-    rise: &[f32; 1024],
-    fall: &[f32; 1024],
-    out: &mut [f32; 1024],
-    overlap: &mut [f32; 1024],
-) {
     only_long(u, rise, fall, out, overlap);
 }
 

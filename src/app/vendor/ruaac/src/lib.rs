@@ -1,8 +1,8 @@
-//! A pure-Rust AAC-LC and HE-AAC decoder, and AAC-LC encoder, for raw access units (ISO/IEC 14496-3).
+//! A pure-Rust AAC-LC and HE-AAC decoder for raw access units (ISO/IEC 14496-3).
 //!
 //! `ruaac` decodes the access units an MP4 sample or an ADTS frame carries into floating-point
-//! PCM, and encodes PCM into such access units. It knows nothing about containers: the caller
-//! extracts or stores access units and the `AudioSpecificConfig` (or the ADTS header fields).
+//! PCM. It knows nothing about containers: the caller extracts access units and the
+//! `AudioSpecificConfig` (or the ADTS header fields).
 //!
 //! ```
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -20,45 +20,6 @@
 //! assert!(left.iter().chain(right).all(|&s| s == 0.0));
 //! # Ok(()) }
 //! ```
-//!
-//! # Encoding
-//!
-//! [`AacEncoder`] takes planar `f32` frames of 1024 samples per channel and returns one access unit
-//! per frame, with [`AacEncoder::config`] for the container. A decode of its output starts with
-//! [`ENCODER_DELAY`] priming samples and ends with [`AacEncoder::padding`] padding samples; with
-//! both recorded, a write then read returns exactly the samples written.
-//!
-//! ```
-//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! use ruaac::{AacDecoder, AacEncoder, EncoderOptions};
-//!
-//! let mut encoder = AacEncoder::new(&EncoderOptions::new(44_100, 1).bitrate(96_000))?;
-//! let tone: Vec<f32> = (0..4096).map(|n| 0.5 * (n as f32 * 0.05).sin()).collect();
-//! let mut units = Vec::new();
-//! let mut au = Vec::new();
-//! for frame in tone.chunks(1024) {
-//!     if encoder.encode(frame, &mut au)? {
-//!         units.push(au.clone());
-//!     }
-//! }
-//! while encoder.finish(&mut au)? {
-//!     units.push(au.clone());
-//! }
-//! let mut decoder = AacDecoder::new(encoder.config())?;
-//! let mut pcm = vec![0.0f32; 1024];
-//! let mut decoded = Vec::new();
-//! for au in &units {
-//!     decoder.decode(au, &mut pcm)?;
-//!     decoded.extend_from_slice(&pcm);
-//! }
-//! let start = ruaac::ENCODER_DELAY;
-//! let decoded = &decoded[start..start + tone.len()];
-//! assert_eq!(decoded.len() as u64 + start as u64 + encoder.padding(), units.len() as u64 * 1024);
-//! # Ok(()) }
-//! ```
-//!
-//! The encoder needs the default `std` feature, or `libm` without `std`; the decoder needs
-//! neither.
 //!
 //! # What is decoded
 //!
@@ -116,7 +77,7 @@
 //! Access units and configs are untrusted input. Every length, offset, band limit, codebook number,
 //! escape and filter order is checked once while parsing; the dequantiser, TNS filter and IMDCT
 //! then run over ranges proven by those checks. Malformed input returns an error and never panics.
-//! The few `unsafe` blocks are listed in `docs/unsafe.md`.
+//! This copy has no `unsafe` block.
 
 #![cfg_attr(not(any(test, feature = "std")), no_std)]
 
@@ -124,22 +85,13 @@ extern crate alloc;
 
 mod bits;
 mod config;
-mod cpu;
 mod decode;
-#[cfg(any(feature = "std", feature = "libm"))]
-mod encode;
 mod error;
-#[cfg(any(feature = "std", feature = "libm"))]
-mod fmath;
 mod huffman;
 mod mdct;
-#[cfg(target_arch = "x86_64")]
-mod mdct_avx2;
 mod tables;
 mod window;
 
 pub use config::{AudioSpecificConfig, ChannelPosition, FRAME_LENGTH, MAX_CHANNELS, ProgramConfig, SbrSignal};
 pub use decode::{AacDecoder, FrameInfo, SEEK_PREROLL_FRAMES, SbrStatus};
-#[cfg(any(feature = "std", feature = "libm"))]
-pub use encode::{AacEncoder, ENCODER_DELAY, EncoderOptions, RateControl};
-pub use error::{ConfigError, DecodeError, EncodeError, Unsupported};
+pub use error::{ConfigError, DecodeError, Unsupported};

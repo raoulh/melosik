@@ -187,22 +187,21 @@ pub(crate) struct Codebook {
 impl Codebook {
     /// Decodes one codeword and returns its index in the codebook.
     #[inline(always)]
-    #[allow(unsafe_code)]
     pub(crate) fn decode(&self, br: &mut BitReader<'_>) -> u32 {
         let bits = br.peek64();
         let first = (bits >> (64 - FIRST_BITS)) as usize;
-        // SAFETY: `first < 1 << FIRST_BITS`, and every table starts with a first level of
+        // `first < 1 << FIRST_BITS`, and every table starts with a first level of
         // `1 << FIRST_BITS` entries (`table_size` counts it before any second level).
-        let e = unsafe { *self.table.get_unchecked(first) };
+        let e = self.table.get(first).copied().unwrap_or(0);
         if e & LINK == 0 {
             br.skip((e >> 16) as usize);
             return e & 0xFFFF;
         }
         let width = (e >> 16) & 0x1F;
         let index = (e & 0xFFFF) as usize + ((bits << FIRST_BITS) >> (64 - width)) as usize;
-        // SAFETY: `build` places a second-level table of `1 << width` entries at `offset` and counts
+        // `build` places a second-level table of `1 << width` entries at `offset` and counts
         // it in `table_size`; the added index is below `1 << width` because it has `width` bits.
-        let e = unsafe { *self.table.get_unchecked(index) };
+        let e = self.table.get(index).copied().unwrap_or(0);
         br.skip((e >> 16) as usize);
         e & 0xFFFF
     }
@@ -217,19 +216,18 @@ pub(crate) struct SpectralBook {
 impl SpectralBook {
     /// The leaf of the codeword at the top of `bits` (left-aligned, at least 16 valid bits).
     #[inline(always)]
-    #[allow(unsafe_code)]
     pub(crate) fn lookup(&self, bits: u64) -> u32 {
         let first = (bits >> (64 - FIRST_BITS)) as usize;
-        // SAFETY: as in `Codebook::decode`: `first < 1 << FIRST_BITS`, the first level's size.
-        let e = unsafe { *self.table.get_unchecked(first) };
+        // As in `Codebook::decode`: `first < 1 << FIRST_BITS`, the first level's size.
+        let e = self.table.get(first).copied().unwrap_or(0);
         if e & LINK == 0 {
             return e;
         }
         let width = (e >> 16) & 0x1F;
         let index = (e & 0xFFFF) as usize + ((bits << FIRST_BITS) >> (64 - width)) as usize;
-        // SAFETY: as in `Codebook::decode`: a second-level table of `1 << width` entries starts at
+        // As in `Codebook::decode`: a second-level table of `1 << width` entries starts at
         // the link's offset, and the added index has `width` bits.
-        unsafe { *self.table.get_unchecked(index) }
+        self.table.get(index).copied().unwrap_or(0)
     }
 }
 

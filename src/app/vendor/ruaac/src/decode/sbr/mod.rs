@@ -10,29 +10,11 @@
 //! The payload is checked while it is read. One that is malformed gives a frame without a high
 //! band, not an error: the core's samples are still good.
 
-/// Defines `$name`, which runs `$imp`, compiled for AVX2 and FMA where the CPU has them.
+/// Defines `$name`, which runs `$imp`. `$avx` names the published crate's AVX2 version, left out here.
 macro_rules! dispatch {
     ($(#[$doc:meta])* $name:ident, $avx:ident, $imp:ident, ($($arg:ident: $ty:ty),*)) => {
         $(#[$doc])*
         pub(super) fn $name($($arg: $ty),*) {
-            #[cfg(target_arch = "x86_64")]
-            {
-                /// The same code with AVX2 and FMA enabled.
-                #[target_feature(enable = "avx2,fma")]
-                #[allow(unsafe_code)]
-                unsafe fn $avx($($arg: $ty),*) {
-                    $imp($($arg),*);
-                }
-                if crate::cpu::has_avx2_fma() {
-                    // SAFETY: `has_avx2_fma` checked that the CPU and the OS support AVX2 and FMA,
-                    // the only requirement of the function.
-                    #[allow(unsafe_code)]
-                    unsafe {
-                        $avx($($arg),*);
-                    }
-                    return;
-                }
-            }
             $imp($($arg),*);
         }
     };

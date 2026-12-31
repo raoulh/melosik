@@ -30,9 +30,6 @@ const fn bit_reverse_table<const N: usize>(bits: u32) -> [u16; N] {
 
 static BITREV_512: [u16; 512] = bit_reverse_table::<512>(LONG_BITS);
 static BITREV_64: [u16; 64] = bit_reverse_table::<64>(SHORT_BITS);
-/// 3-bit reversal, the chunk order of the 64-point FFT's first pass in the AVX2 kernel.
-#[cfg(target_arch = "x86_64")]
-static REV_3: [u16; 8] = bit_reverse_table::<8>(3);
 
 /// Radix-2 decimation-in-time FFT of `N` points on split arrays. The input is `src_re`/`src_im`
 /// in natural order; the first three stages run as one radix-8 pass with constant twiddles that
@@ -111,22 +108,6 @@ fn fft_body<const N: usize>(src_re: &[f32], src_im: &[f32], bitrev: &[u16; N], r
     }
 }
 
-/// The DCT-IV compiled for AVX (no FMA, so the results are bit-identical to the baseline build).
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx")]
-#[allow(unsafe_code)]
-unsafe fn dct4_avx<const M: usize, const H: usize>(
-    x: &[f32; M],
-    re: &mut [f32; H],
-    im: &mut [f32; H],
-    u: &mut [f32; M],
-    tables: &[&[f32]; 4],
-    bitrev: &[u16; H],
-    scale: f32,
-) {
-    dct4_body::<M, H>(x, re, im, u, tables, bitrev, scale);
-}
-
 /// Runs the DCT-IV with the widest vector unit available.
 #[inline(always)]
 fn dct4<const M: usize, const H: usize>(
@@ -138,27 +119,6 @@ fn dct4<const M: usize, const H: usize>(
     bitrev: &[u16; H],
     scale: f32,
 ) {
-    #[cfg(target_arch = "x86_64")]
-    if crate::cpu::has_avx2_fma() {
-        let chunk_rev: &[u16] = if H == 512 { &BITREV_64 } else { &REV_3 };
-        // SAFETY: `has_avx2_fma` checked with CPUID and XGETBV that the CPU and the OS support AVX2
-        // and FMA, the only requirement of the kernel.
-        #[allow(unsafe_code)]
-        unsafe {
-            crate::mdct_avx2::dct4::<M, H>(x, re, im, u, tables, chunk_rev, scale)
-        };
-        return;
-    }
-    #[cfg(target_arch = "x86_64")]
-    if crate::cpu::has_avx() {
-        // SAFETY: `has_avx` checked with CPUID and XGETBV that the CPU and the OS support AVX, the
-        // only requirement of `dct4_avx`'s `target_feature`.
-        #[allow(unsafe_code)]
-        unsafe {
-            dct4_avx::<M, H>(x, re, im, u, tables, bitrev, scale)
-        };
-        return;
-    }
     dct4_body::<M, H>(x, re, im, u, tables, bitrev, scale);
 }
 
@@ -419,59 +379,6 @@ mod tests {
     }
 
     #[test]
-    fn avx_and_baseline_kernels_agree_bit_for_bit() {
-        #[cfg(target_arch = "x86_64")]
-        if crate::cpu::has_avx() {
-            let x: [f32; 1024] = signal(1024, 7).try_into().unwrap();
-            let tables: [&[f32]; 4] = [&ROT_LONG_RE, &ROT_LONG_IM, &POST_LONG_RE, &POST_LONG_IM];
-            let (mut re, mut im, mut u) = ([0.0; 512], [0.0; 512], [0.0; 1024]);
-            dct4_body::<1024, 512>(&x, &mut re, &mut im, &mut u, &tables, &BITREV_512, 1.0);
-            let base = u;
-            // SAFETY: `has_avx` returned true, the only requirement of `dct4_avx`.
-            #[allow(unsafe_code)]
-            unsafe {
-                dct4_avx::<1024, 512>(&x, &mut re, &mut im, &mut u, &tables, &BITREV_512, 1.0)
-            };
-            assert_eq!(base, u);
-        }
-    }
-
-    /// The AVX2 kernel against the baseline, long and short, to float rounding (FMA rounds once).
-    /// Under Miri it runs when the build enables AVX2 and FMA (`-C target-feature=+avx2,+fma`).
-    #[test]
-    fn avx2_and_baseline_kernels_agree() {
-        #[cfg(target_arch = "x86_64")]
-        if cfg!(all(target_feature = "avx2", target_feature = "fma")) || crate::cpu::has_avx2_fma() {
-            fn check<const M: usize, const H: usize>(tables: [&[f32]; 4], bitrev: &[u16; H], chunk_rev: &[u16]) {
-                for seed in 1..4 {
-                    let x: [f32; M] = signal(M, seed).try_into().unwrap();
-                    let (mut re, mut im, mut u) = ([0.0; H], [0.0; H], [0.0; M]);
-                    dct4_body::<M, H>(&x, &mut re, &mut im, &mut u, &tables, bitrev, 0.5);
-                    let base = u;
-                    // SAFETY: the CPU (or the build, under Miri) supports AVX2 and FMA.
-                    #[allow(unsafe_code)]
-                    unsafe {
-                        crate::mdct_avx2::dct4::<M, H>(&x, &mut re, &mut im, &mut u, &tables, chunk_rev, 0.5)
-                    };
-                    let peak = base.iter().fold(0.0f32, |m, v| m.max(v.abs()));
-                    let err = base.iter().zip(&u).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
-                    assert!(err <= peak * 2e-6, "M = {M}: error {err} for peak {peak}");
-                }
-            }
-            check::<1024, 512>(
-                [&ROT_LONG_RE, &ROT_LONG_IM, &POST_LONG_RE, &POST_LONG_IM],
-                &BITREV_512,
-                &BITREV_64,
-            );
-            check::<128, 64>(
-                [&ROT_SHORT_RE, &ROT_SHORT_IM, &POST_SHORT_RE, &POST_SHORT_IM],
-                &BITREV_64,
-                &REV_3,
-            );
-        }
-    }
-
-    #[test]
     #[cfg_attr(miri, ignore)] // the O(N^2) reference is too slow under Miri
     fn long_matches_direct_formula() {
         let mut im = Imdct::new();
@@ -528,73 +435,4 @@ mod timing {
         std::eprintln!("long imdct x{n}: {:?}", t.elapsed());
     }
 
-    /// The DCT-IV kernels side by side, interleaved over several rounds.
-    /// `cargo test --release --lib timing -- --ignored --nocapture`
-    #[test]
-    #[ignore]
-    #[cfg(target_arch = "x86_64")]
-    #[allow(unsafe_code)]
-    fn dct4_kernels_timing() {
-        let x = [0.01f32; 1024];
-        let tables: [&[f32]; 4] = [&ROT_LONG_RE, &ROT_LONG_IM, &POST_LONG_RE, &POST_LONG_IM];
-        let (mut re, mut im, mut u) = ([0.0; 512], [0.0; 512], [0.0; 1024]);
-        let n = 51_682;
-        let mut times = [Vec::new(), Vec::new(), Vec::new()];
-        for _ in 0..7 {
-            let t = std::time::Instant::now();
-            for _ in 0..n {
-                dct4_body::<1024, 512>(
-                    core::hint::black_box(&x),
-                    &mut re,
-                    &mut im,
-                    &mut u,
-                    &tables,
-                    &BITREV_512,
-                    1.0,
-                );
-            }
-            times[0].push(t.elapsed().as_secs_f64() * 1e3);
-            let t = std::time::Instant::now();
-            for _ in 0..n {
-                // SAFETY: test machine with AVX.
-                unsafe {
-                    dct4_avx::<1024, 512>(
-                        core::hint::black_box(&x),
-                        &mut re,
-                        &mut im,
-                        &mut u,
-                        &tables,
-                        &BITREV_512,
-                        1.0,
-                    )
-                };
-            }
-            times[1].push(t.elapsed().as_secs_f64() * 1e3);
-            let t = std::time::Instant::now();
-            for _ in 0..n {
-                // SAFETY: test machine with AVX2 and FMA.
-                unsafe {
-                    crate::mdct_avx2::dct4::<1024, 512>(
-                        core::hint::black_box(&x),
-                        &mut re,
-                        &mut im,
-                        &mut u,
-                        &tables,
-                        &BITREV_64,
-                        1.0,
-                    )
-                };
-            }
-            times[2].push(t.elapsed().as_secs_f64() * 1e3);
-        }
-        for (name, mut v) in ["baseline", "avx", "avx2+fma"].into_iter().zip(times) {
-            v.sort_by(f64::total_cmp);
-            std::eprintln!(
-                "{name:10} x{n}: median {:.2} ms, min {:.2}, max {:.2}",
-                v[3],
-                v[0],
-                v[6]
-            );
-        }
-    }
 }

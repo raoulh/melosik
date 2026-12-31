@@ -17,13 +17,12 @@ use crate::tables::generated::POW43;
 /// passed in: codebooks 1 to 10 give at most 12, escapes are capped at 8191 in [`read_escape`],
 /// and pulses are checked where they are added.
 #[inline(always)]
-#[allow(unsafe_code)]
 pub(crate) fn dequantise(q: i32, gain: f32) -> f32 {
     let a = q.unsigned_abs() as usize;
     debug_assert!(a < POW43.len());
-    // SAFETY: `a <= 8191 < POW43.len()` by the bound stated above, which every producer of `q`
+    // `a <= 8191 < POW43.len()` by the bound stated above, which every producer of `q`
     // enforces at parse time.
-    let mag = unsafe { *POW43.get_unchecked(a) } * gain;
+    let mag = POW43.get(a).copied().unwrap_or(0.0) * gain;
     // The sign of `q` copied onto the magnitude without a branch (signs are unpredictable).
     f32::from_bits(mag.to_bits() ^ (q as u32 & 0x8000_0000))
 }

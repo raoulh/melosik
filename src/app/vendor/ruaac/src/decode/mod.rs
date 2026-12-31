@@ -790,27 +790,6 @@ mod tests {
         (config.unwrap(), frames)
     }
 
-    /// Decodes real access units (long and short windows, TNS, M/S, PNS), which runs every
-    /// `unsafe` kernel; small enough for Miri.
-    #[test]
-    fn decodes_fixture_frames() {
-        for data in [
-            &include_bytes!("../../tests/fixtures/stereo_44100_nopns.aac")[..],
-            &include_bytes!("../../tests/fixtures/mono_44100_pns.aac")[..],
-        ] {
-            let (config, frames) = fixture_frames(data);
-            let mut dec = AacDecoder::new(&config).unwrap();
-            let mut pcm = vec![0.0f32; dec.channels() * FRAME_LENGTH];
-            let take = if cfg!(miri) { 3 } else { frames.len() };
-            let mut energy = 0.0f64;
-            for f in frames.iter().take(take) {
-                dec.decode(f, &mut pcm).unwrap();
-                energy += pcm.iter().map(|&v| f64::from(v) * f64::from(v)).sum::<f64>();
-            }
-            assert!(energy > 0.0);
-        }
-    }
-
     /// An empty single channel element followed by `count` coupling channel elements with tag 0
     /// (independently switched or not) that target it with an empty spectrum, then END.
     fn sce_with_cce(independent: bool, count: usize) -> Vec<u8> {

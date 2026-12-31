@@ -46,12 +46,9 @@ impl<'a> BitReader<'a> {
     /// The 64 bits from bit position `pos`, MSB first; at least 57 of them are valid. Any `pos` is
     /// allowed: positions past the data read the padding or the last eight bytes.
     #[inline(always)]
-    #[allow(unsafe_code)]
     pub(crate) fn word_at(&self, pos: usize) -> u64 {
         let byte = core::cmp::min(pos >> 3, self.max_byte);
-        // SAFETY: `byte <= max_byte = buf.len() - PADDING` (checked in `new`), so the eight bytes
-        // `byte..byte + 8` lie inside `buf`. `read_unaligned` has no alignment requirement.
-        let word = unsafe { core::ptr::read_unaligned(self.buf.as_ptr().add(byte).cast::<[u8; 8]>()) };
+        let word = self.buf.get(byte..).and_then(|b| b.first_chunk::<8>()).copied().unwrap_or([0; 8]);
         u64::from_be_bytes(word) << (pos & 7)
     }
 
@@ -130,15 +127,6 @@ impl BitWriter {
     /// An empty writer.
     pub(crate) fn new() -> Self {
         Self::default()
-    }
-
-    /// An empty writer with room for `bytes` bytes.
-    #[cfg(any(feature = "std", feature = "libm"))]
-    pub(crate) fn with_capacity(bytes: usize) -> Self {
-        Self {
-            buf: alloc::vec::Vec::with_capacity(bytes),
-            ..Self::default()
-        }
     }
 
     /// Writes the low `n` bits of `value`, `0 <= n <= 32`.

@@ -560,6 +560,11 @@ the server is told to do the same (D-64).
 - The order leaves with a list read at least 30 s after the time of the alarm: a server whose clock
   is a little behind may still ring it by itself. Until then the alarm shows as off here, whatever
   that list says, and the next one, a minute later at most, sends the order.
+- **A server that still announces the alarm** has not come to it: its next alarm is that one, or one
+  before it. The clock here may be the one ahead, so the alarm stays on here and nothing is sent, but
+  the end stays owed: a clock set back by hand makes the alarm ring at its real time, a server that
+  rings it turns it off by itself, and one that went past it is told with the next list. An
+  announcement left from before a cut only puts the order off to a later list.
 - **Nothing is owed** for an alarm that the server rings, even when the built-in sound took its
   place here, nor to another server than [the usual one](#the-usual-server). Choosing another server
   by hand drops what was owed to the one left.
@@ -580,6 +585,9 @@ When in doubt the alarm stays on (D-55), so these cases may ring once too often:
 - an alarm whose entry could not be read in the list counts as no longer owed;
 - of two one-shot alarms due at the same minute without the server, one rings and is turned off, the
   other stays on.
+
+Limit of the announcement: a list handled between the return of the server and its first state is
+judged without it. A clock ahead at that very moment has the alarm turned off before its real time.
 
 One case turns off an alarm that may be wanted: within these 12 h, someone who looks at the server
 from another controller, finds the alarm still on and leaves it as it is for the next day. Nothing

@@ -286,6 +286,80 @@ fn a_server_back_at_once_is_told_when_its_own_ring_is_behind() {
     }
 }
 
+fn announced(s: &mut Scheduler, next: u64, now: SystemTime) {
+    let there = ServerAlarm {
+        next: Some(next),
+        ..silent()
+    };
+    s.on_input(AlarmInput::ServerAlarm(Some(there)), now);
+}
+
+/// Rung and stopped by a clock five minutes ahead of the one of the server, which is there and
+/// has `next` to ring.
+fn rung_early(next: u64) -> Scheduler {
+    let mut s = started(copy(), due() - MIN);
+    s.on_input(Server { connected: true }, due() - MIN);
+    announced(&mut s, next, due() - MIN);
+    s.on_input(Tick, due());
+    assert!(s.is_ringing());
+    s.on_input(Stop, due() + 10 * SEC);
+    s
+}
+
+#[test]
+fn a_one_shot_still_to_come_on_the_server_rings_once_the_clock_is_set_back() {
+    // Its own time, or the one of another alarm before it.
+    for next in [DUE, DUE - 120] {
+        let mut s = rung_early(next);
+        for after in [30, 31, 60, 120, 240] {
+            let now = due() + after * SEC;
+            let out = list(&mut s, vec![one_shot()], now);
+            assert_eq!(orders(&out), [""; 0], "{next}, {after}");
+            assert_eq!(s.alarms(), [one_shot()], "{next}, {after}");
+        }
+        s.jump(ClockSet { by_hand: true }, due() - MIN);
+        assert!(!s.is_ringing());
+        s.on_input(Tick, due());
+        assert!(s.is_ringing(), "{next}");
+    }
+}
+
+#[test]
+fn a_clock_corrected_by_the_network_leaves_the_one_shot_to_the_server() {
+    // By less than a missed alarm is caught up, then by more.
+    for (by, owed) in [(5 * MIN, 1), (HOUR, 0)] {
+        let mut s = rung_early(DUE);
+        list(&mut s, vec![one_shot()], due() + MIN);
+        let now = due() + 2 * MIN - by;
+        s.jump(ClockSet { by_hand: false }, now);
+        let out = list(&mut s, vec![one_shot()], now + SEC);
+        assert_eq!(orders(&out), [""; 0], "{by:?}");
+        assert_eq!(s.alarms(), [one_shot()], "{by:?}");
+        assert_eq!(s.saved().rung.len(), owed, "{by:?}");
+        // The server rings it at the real time, and turns it off by itself.
+        let ringing = ServerAlarm {
+            state: Some(ServerAlarmState::Ringing),
+            next: Some(DUE + 86_400),
+            ..silent()
+        };
+        s.on_input(AlarmInput::ServerAlarm(Some(ringing)), due() + SEC);
+        assert_eq!(s.saved().rung, [], "{by:?}");
+    }
+}
+
+#[test]
+fn a_one_shot_the_server_went_past_is_turned_off_there_at_the_next_list() {
+    let mut s = rung_early(DUE);
+    let late = due() + 5 * MIN;
+    assert_eq!(orders(&list(&mut s, vec![one_shot()], late)), [""; 0]);
+    // What was announced before the server was lost says nothing once it is back.
+    s.on_input(AlarmInput::ServerAlarm(None), late + SEC);
+    announced(&mut s, DUE + 86_400, late + 2 * SEC);
+    let out = list(&mut s, vec![one_shot()], late + 3 * SEC);
+    assert_eq!(orders(&out), ["once"]);
+    assert!(is_off(&s, late + 3 * SEC));
+}
+
 #[test]
 fn an_alarm_the_server_started_owes_it_nothing() {
     let rings = |s: &mut Scheduler, next: u64, now: SystemTime| {

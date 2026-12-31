@@ -190,7 +190,8 @@ impl Scheduler {
     }
 
     /// Turns off in `alarms`, just read from the server, those rung here that did not change
-    /// since. The server is told once its own clock cannot ring them any more.
+    /// since. One the server has not come to yet stays on: this clock may be the one ahead, and
+    /// would then ring it again once set back.
     pub(super) fn turn_off_rung(
         &mut self,
         alarms: &mut [LocalAlarm],
@@ -205,7 +206,12 @@ impl Scheduler {
                 .zip(rang)
                 .is_some_and(|(there, rang)| is_unchanged(there, rang))
         });
+        // A state older than the ring only puts this off to a later list.
+        let next = self.told.and_then(|t| t.next);
         for r in &mut self.one_shots.rung {
+            if next.is_some_and(|next| next <= r.due + SAME_ALARM) {
+                continue;
+            }
             for a in alarms.iter_mut().filter(|a| a.id == r.id) {
                 a.enabled = false;
             }

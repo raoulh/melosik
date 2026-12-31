@@ -171,13 +171,16 @@ twice the sound, plus a read buffer of at most 4 MiB. A sound to convert is firs
 fills the bound at the new rate (an 8 kHz mono file of 120 s keeps 20 s at 48 kHz); while it
 is converted the decoded and the converted samples are both held, at most 7.7 MB.
 
-Nothing on disk delays the sound: the state is written after the sound and the screen are
-asked for, by a background writer that keeps only the latest state; a write that takes more
-than 5 s is logged at WARN and still awaited; past 50 s it is logged at ERROR, since no alarm
-change is saved behind it. At start the reads of `alarms.toml` and of the sound are bounded
-to 5 s each, and the alarm task's heartbeat keeps moving while they run: past that, the app
-runs with the built-in sound, or without saved alarms and without saving them until the next
-start.
+Nothing on disk delays the sound: the state is written after the sound and the screen are asked for,
+by a background writer that keeps only the latest state; a write that takes more than 5 s is logged
+at WARN and still awaited; past 50 s it is logged at ERROR, since no alarm change is saved behind
+it. A write that failed is tried again by itself, with the state wanted by then, after 5 s, then
+twice as long at each failure, a minute at most: one WARN at the first failure, one INFO once the
+file is saved again. A change made meanwhile waits for the next try, a minute at most, so that a
+broken disk is not written at the pace of the changes; a power cut before it leaves the file as it
+was, whole. At start the reads of `alarms.toml` and of the sound are bounded to 5 s each, and the
+alarm task's heartbeat keeps moving while they run: past that, the app runs with the built-in sound,
+or without saved alarms and without saving them until the next start.
 
 ### A deleted alarm
 
@@ -560,10 +563,18 @@ the server is told to do the same (D-64).
 - The order leaves with a list handled at least 30 s after the time of the alarm: a server whose
   clock is a little behind may still ring it by itself. Until then the alarm shows as off here,
   whatever that list says, and the next one, a minute later at most, sends the order.
+- **A ring uses up every one-shot alarm it covers**: those due at the same minute, and those that
+  one catch-up brings back together. Each is turned off here and owed on its own. A repeating alarm
+  among them stays as it is, and so does an alarm that a jump of the clock left further behind.
+- **A clock set back after the ring**, by more than `alarm.catch_up_max_min`, or from the screen by
+  whatever gap, was wrong at the ring: the alarm is on again here, the RTC wake is armed for it,
+  nothing is owed any more, a WARN says so, and it rings at its real time. That holds after an
+  answer as well, and only while the alarm is still the one that rang: changed, turned off or
+  deleted since, on the screen or in a list of the server, it stays as it was made.
 - **A server that still announces the alarm** has not come to it: its next alarm is that one, or one
   before it. The clock here may be the one ahead, so the alarm stays on here and nothing is sent,
-  but the end stays owed: a clock set back by hand makes the alarm ring at its real time, a server
-  that rings it turns it off by itself, and one that went past it is told with the next list. An
+  but the end stays owed: a clock set back makes the alarm ring at its real time, a server that
+  rings it turns it off by itself, and one that went past it is told with the next list. An
   announcement left from before a cut only puts the order off to a later list. Before the first
   state of the server on a connection, nothing says where it is: the same holds, and that state has
   the list read again, about 2 s later at most.
@@ -580,7 +591,7 @@ the server is told to do the same (D-64).
 - 12 h after the time of the ring, nothing is told any more and the alarm follows the server.
   Someone who sees it still on there that late may count on it.
 - A restart keeps what is owed, with its time. When the clock is behind that time, the age of the
-  ring is unknown: nothing is told, a WARN says why, and the alarm follows the server.
+  ring is unknown: the alarm is on again as above, unless its ring or its snooze is still to go on.
 - An older app reads the file and ignores what is owed: a one-shot alarm rung here then follows the
   server, as it always did there.
 - What is owed never costs the alarms: an entry of the file that cannot be read, written by another
@@ -590,18 +601,28 @@ the server is told to do the same (D-64).
 When in doubt the alarm stays on (D-55), so these cases may ring once too often:
 
 - an alarm whose entry could not be read in the list counts as no longer owed;
-- of two one-shot alarms due at the same minute without the server, one rings and is turned off, the
-  other stays on;
+- after a small correction of the clock, an app that starts again in the minutes before the time of
+  an alarm already answered cannot tell it from a wrong clock: the alarm rings once more;
+- an alarm rung without any server, whose end stays owed, is on again after a start with a clock
+  that lost the time, however old that ring is;
 - a server lost again before its first state, and still away at that time the day after, or one
   whose state is not understood, is told nothing and the alarm stays on.
 
-Two cases turn off an alarm that may be wanted:
+These cases turn off an alarm that may be wanted:
 
 - within these 12 h, someone leaves the alarm on for the next day from another controller: they find
   it still on and keep it as it is, or turn it off and on again on purpose. When the list shows the
   same alarm, on, nothing tells it from one nobody touched;
 - the board has a wrong time zone: an alarm rung here hours early, without the server, is turned off
-  there too, and does not ring at its real time.
+  there too, and does not ring at its real time. The clock itself was right: nothing tells the ring
+  was early;
+- the clock is set back so late that the real time of the alarm is already `alarm.catch_up_max_min`
+  behind: the early ring counts as its ring;
+- the app restarts between the early ring and the correction, with a clock still wrong and already
+  past the alarm: once restarted, it only knows of a ring still to come;
+- the clock that lost the time rings the alarm on its way, then is set forward: the alarm is off;
+- the server was left for another by hand between the early ring and the correction: the alarms of
+  the one left are not turned on again.
 
 ### The usual server
 
@@ -788,11 +809,12 @@ rings only when both are on.
   is another one. When it is not known, the answer may still count.
 - When the app starts or the clock jumps forward, an alarm missed by less than
   `alarm.catch_up_max_min` (10 min) still rings, once. One that a jump of the clock left further
-  behind does not ring, and a WARN says so.
+  behind does not ring, and a WARN says so. A one-shot alarm kept on for the last 30 s before its
+  time (below) goes off with a WARN of its own, since its server already turned it off.
 - **What the screen announces rings**: that is the aim, and an alarm may ring once too many rather
-  than be missed. One known case still misses one, without a warning: the clock goes back by more
-  than `alarm.catch_up_max_min`, other than from the screen, and the app restarts while the clock
-  reads less than that before the last ring. An alarm due up to the time of that ring does not ring.
+  than be missed. One known case still misses one, without a warning: the app stops after a ring,
+  the clock goes back, and the app starts again only once the clock is past that ring. An alarm due
+  while it was stopped, up to the time of that ring, is not caught up.
 
   When the clock goes back before the last ring:
   - set by hand from the app, the last ring is forgotten, by whatever gap, and the file says so: an
@@ -806,12 +828,16 @@ rings only when both are on.
     restarts forgets it. The app reads the state of the device every 5 s meanwhile, every minute
     after 5 minutes without a time: an alarm that rang before the correction, and whose time comes
     again before that reading, does not ring again;
-  - moved by anything else (network, a command typed over SSH, the RTC), the last ring still counts
-    up to `alarm.catch_up_max_min` ahead of the clock: a small correction does not ring twice an
-    alarm just answered, and the next alarm shown is the one after it. Further ahead it no longer
-    counts, and the alarms up to there ring.
+  - moved by anything else (network, a command typed over SSH, the RTC), what counts is how far the
+    clock was set back since the ring, not how far ahead of it the ring is. Up to
+    `alarm.catch_up_max_min`, the last ring still counts: a small correction does not ring twice an
+    alarm just answered, and the next alarm shown is the one after it. Further, the last ring no
+    longer counts, and the alarms from there on ring at their time. After a restart that distance is
+    not known, and only a last ring still to come is judged.
 
-  The ring that is sounding does not start again, and a one-shot alarm that rang stays off.
+  In each of these cases a one-shot alarm that rang is [on
+  again](#one-shot-alarm-rung-without-the-server) with the others. The ring that is sounding does
+  not start again.
 - The end of a snooze is a time of the clock: a clock set forward past it rings at once. A clock set
   back never makes a snooze longer than its duration, counted from the new time.
 - **The longest ring is real time**, `alarm.ring_max_min` counted on a clock nobody sets: whatever
@@ -819,20 +845,20 @@ rings only when both are on.
   and the local sound is not held, whoever plays. A ring started before its time by a clock set
   forward, then set back, lasts its whole length from the time of the alarm. The ring saved in the
   file follows the clock, so that a restart goes on with what was left.
-- The server disables a one-shot alarm when it starts to ring it. A list that disables a
-  one-shot up to 30 s before its local time does not silence the local alarm: it rings at that time,
-  and is off from then on, rung or not, without waiting for a read that a lost server would not
-  give. So a one-shot disabled by hand in those 30 s still rings once. One
-  disabled by hand while it rings looks the same: only the end of the ring on the server, or
-  Arrêter, ends it.
+- The server disables a one-shot alarm when it starts to ring it. A list that disables a one-shot up
+  to 30 s before its local time does not silence the local alarm: it rings at that time, and is off
+  from then on, rung or not, without waiting for a read that a lost server would not give. A clock
+  that jumps past the catch-up window during those 30 s turns it off without a ring. So a one-shot
+  disabled by hand in those 30 s still rings once. One disabled by hand while it rings looks the
+  same: only the end of the ring on the server, or Arrêter, ends it.
 - With a server clock more than 30 s ahead, the local backup of a one-shot alarm is lost if the
   list is read earlier than 30 s before the local time.
 - A last ring more than `alarm.catch_up_max_min` ahead of the clock is ignored with a WARN, so that
   it does not hold the next occurrences back, but it stays in the file. If the clock had lost the
   time, it counts again once the clock is set: an alarm already answered does not ring twice. If it
   was stamped by a clock that was ahead, it is dropped when the clock runs to within
-  `alarm.catch_up_max_min` of it. An app that starts again just then misses this: an alarm due up to
-  that stamp, `alarm.catch_up_max_min` away at most, does not ring, and is not announced.
+  `alarm.catch_up_max_min` of it. An app that starts again just then drops it too, and the alarms
+  from there on ring.
 - With `rtc.wake`, the RTC is armed with the next due time (alarm or snooze) at start and at
   each change; a refused wake is logged and tried again a minute later, or at once if the clock
   went back. Without an RTC or with
@@ -864,15 +890,15 @@ sensor, or by the time without a sensor: [ui.md](ui.md#night-mode).
 
 ## Tests
 
-- In CI: alarm logic with a simulated clock (time change, daylight saving, alarm missed at
-  reboot, ring and snooze taken up after a restart, server list changes, each state the server
-  tells, answers told at its return, another server joined during a ring, the usual server lost,
-  back, moved to a new address or replaced by hand, a one-shot alarm rung without the server and
-  what became of it there since, the file of the alarms read by an older app, the volume of a ring
-  at its bounds, across its snoozes, its sounds and a restart), the app's alarm task on a paused
-  clock with a fake engine and a fake RTC, the alarm sound mixed by the engine at its own volume
-  with the playback volume at zero, and turned while it plays without a step larger than the one of
-  the music.
+- In CI: alarm logic with a simulated clock (time change, daylight saving, alarm missed at reboot,
+  ring and snooze taken up after a restart, server list changes, each state the server tells,
+  answers told at its return, another server joined during a ring, the usual server lost, back,
+  moved to a new address or replaced by hand, a one-shot alarm rung without the server and what
+  became of it there since, or rung early by a wrong clock, the file of the alarms read by an older
+  app, the volume of a ring at its bounds, across its snoozes, its sounds and a restart), the app's
+  alarm task on a paused clock with a fake engine and a fake RTC, the alarm sound mixed by the
+  engine at its own volume with the playback volume at zero, and turned while it plays without a
+  step larger than the one of the music.
 - On the [LMS bench](tests.md#lms-bench): another client adds an alarm of a real LMS,
   switches all the player's alarms off, turns this one on, snoozes and stops it, and the local
   alarm follows

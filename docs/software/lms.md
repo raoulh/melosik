@@ -787,7 +787,8 @@ pauses or stops the stream first, and the output is then silent.
   `cometd_handshake.json`.
 - `alarms` gives an alarm's sound as a URL only. Its name comes from `alarm playlists <start>
   <count>` (player command, a flat `item_loop` of `category`, `title` and `url`), read by
-  pages of 100, ten at most; an entry without a URL ("Use Current Playlist") is skipped.
+  pages of 100, ten at most; an entry without a URL ("Use Current Playlist") is skipped. When it
+  is read, and which name wins: [alarm.md](alarm.md#sources-of-truth).
   Each page is bounded like every reply, at 4 MiB (`MAX_REPLY`, `melosik-net/src/transport.rs`).
   An alarm URL longer than 4096 bytes is not kept in the local copy, with a WARN: such an alarm
   still rings, and the editor shows "Current playlist" for it. An edit that does not pick a source

@@ -811,7 +811,8 @@ decoding stops as soon as it is exceeded.
 so:
 
 - an MP4 whose header is at its end, or one made of fragments;
-- an MP4 whose sample tables exceed 256 KiB: about 25 minutes of AAC;
+- an MP4 whose sample tables exceed 2 MiB, the default size of the stream buffer: about 3 hours
+  of AAC at 44.1 kHz. With that buffer the track does not play either;
 - a FLAC with blocks over 64 Ki samples, an MP4 sample or an Ogg packet over 128 KiB.
 
 **When it runs**: on the `melosik-waves` thread, nice 19, below the covers.
@@ -831,7 +832,8 @@ so:
   longer read.
 - A panic of the decoder ends that analysis only, and counts as a file that cannot be decoded.
 
-**Memory**: encoded bytes and samples hold in 1 MiB, whatever the track. The network side is
+**Memory**: encoded bytes and samples hold in 1 MiB, whatever the track; the sample tables of an
+MP4 come on top, 3.2 MiB at worst. The network side is
 counted for 128 KiB: the 64 KiB above, held by construction, and 64 KiB assumed, not measured, in
 the HTTP client. The rest is bounded at 896 KiB by `melosik-player/tests/levels_memory.rs`. Peak
 heap of the decoding, measured there:
@@ -844,6 +846,8 @@ heap of the decoding, measured there:
 | MP3 with a 3 MiB picture | 431 KiB |
 | AAC, in ADTS or MP4 | 158 KiB |
 | AAC in MP4, tables of 25 minutes | 736 KiB |
+| AAC in MP4, tables of 90 minutes | 1182 KiB |
+| MP4, one table of 2 MiB | 2206 to 3230 KiB |
 | Ogg Vorbis | 1876 KiB |
 
 Pictures and tags are skipped as they arrive. Vorbis is over the sum because of its codebooks,

@@ -1295,6 +1295,9 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - another controller changed the queue just before an order from here: between the answer to the
     order and its push, an edit works on the rows of before it (already so before SQ-228);
   - "Shuffle" of a whole list may still hold the edits of the queue for 3 s.
+- Inserts of the top (SQ-227): say in `hardware/enclosure-a.md` which way worked, once the human
+  has set the six of them; measure the iron, the key, and the back of the sensor to the top of its
+  wire.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

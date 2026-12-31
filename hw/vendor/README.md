@@ -63,6 +63,9 @@ The dimensions taken from them are copied, with their source, into
 | ISO 7380-1 button head screws, dimensions and length tolerance (fastener vendor's table, read 2026-12-31) | https://westfieldfasteners.co.uk/Standards/ScrewBolt_SHBtn_M.html |
 | DIN 912 cap screws, close to ISO 4762, length tolerance (same vendor, read 2026-12-31) | https://westfieldfasteners.co.uk/Standards/ScrewBolt_SHCap_M.html |
 | Depth of a blind insert hole (printer maker's guide, read 2026-12-22) | https://qidi3d.com/blogs/guides/heat-set-inserts-3d-prints |
+| Hexagon keys, arm lengths after DIN ISO 2936 (fastener site's table, read 2026-12-31) | https://fasten.it/en/Norms/Norm/DIN%20ISO%202936 |
+| Pinecil soldering iron, length with its tip (maker's page, read 2026-12-31) | https://pine64.org/documentation/Pinecil/Further_information/Specifications/ |
+| Solid 30 AWG wire-wrap wire, outside diameter 0.02 in (vendor page, read 2026-12-31) | https://www.mcmaster.com/product/3113N6/ |
 | Waveshare RP2040-Zero, dimension drawing (read 2026-12-23) | https://www.waveshare.com/w/upload/f/f4/900px-RP2040-Zero-details-size.jpg |
 | Waveshare RP2040-Zero, pinout (read 2026-12-23) | https://www.waveshare.com/w/upload/1/1f/900px-RP2040-Zero-details-7.jpg |
 | Waveshare RP2040-Zero, STEP model (read 2026-12-23) | https://files.waveshare.com/upload/f/f7/RP2040_Zero_stp.zip |

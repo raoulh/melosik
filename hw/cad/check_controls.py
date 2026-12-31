@@ -20,6 +20,8 @@ STOP_AREA = 50  # mm2, smallest contact of the pressed pad with the frame
 FLUSH = 0.05  # mm, largest step of the standby cap under the lowest edge of its hole
 TURN = 10  # degrees, largest turn of the body of the encoder with its knob
 PROBE = 12  # mm, looked at above the mouth of an insert hole
+TOOL = 6.0  # mm, width looked at under a screw of the top, down to the floor
+KEY = 87.5  # mm, long arm of a long 2.5 mm hexagon key, ISO 2936: the extra long one, 114.5, is too tall
 LIGHT_WINDOW = 0.4  # mm, seen at least on each side of the centre of the BH1750: its datasheet
 LIGHT_STOP = 0.01  # mm, largest step between the light sensor board and its front stop
 # What the pad slides in or rests on, and what it only comes close to when it is pressed.
@@ -158,7 +160,7 @@ def check_cap(report, parts, bought):
 
 
 def check_control_screws(report, parts, bought):
-    """Thread in the inserts, and the bottom of their holes probed on the body."""
+    """Thread in the inserts, bottom of their holes probed on the body, height left under them for a tool."""
     for name, places, mouth in (
             ("snooze", snooze.ANCHORS, snooze.levels(hull())["boss"]),
             ("standby", STANDBY_BOARD["screws"], bought["standby-circuit"].bounding_box().max.Z)):
@@ -167,6 +169,30 @@ def check_control_screws(report, parts, bought):
         bottom = min(PROBE * (1 - overlap(probe, parts["body"]) / probe.volume) for probe in probes)
         report.add(MIN_THREAD <= tip < bottom, f"{name} screws: {tip:.1f} mm in the insert hole "
                                                f"(minimum {MIN_THREAD:g}, bottom at {bottom:.1f})")
+        head = bought[f"{name}-screws"].bounding_box().min.Z
+        floors = [(parts["body"] & cyl_z(x, y, TOOL, d.FORM["z0"] - 20, head)).bounding_box().max.Z
+                  for x, y in places]
+        report.add(head - max(floors) >= KEY,
+                   f"{name}, bare body: {mouth - max(floors):.1f} to {mouth - min(floors):.1f} mm from the floor "
+                   f"to the insert holes, {head - max(floors):.1f} mm at least under the heads "
+                   f"(key of {KEY:g} mm)")
+
+
+def check_addr(report, slot):
+    """The wire from ADDR to GND, under the roof as printed: only the way of the regulator is sanded."""
+    b, w = d.LIGHT_BOARD, LIGHT_ADDR
+    left = slot.size.Z - b["pcb"] - w["d"]
+    report.add(left >= LIGHT_RELIEF["room"] - 1e-6,
+               f"wire from ADDR to GND, {w['d']:g} mm high: {left:.2f} mm under the roof as printed "
+               f"(minimum {LIGHT_RELIEF['room']:g})")
+    joints = w["u"] - w["d"] / 2 - b["pin"][0] - b["pad"] / 2
+    regulator = b["regulator"][0] - b["photo"] - w["u"] - w["d"] / 2
+    report.add(min(joints, regulator) >= 0,
+               f"wire from ADDR to GND: {joints:.2f} mm to the pads of SCL and SDA, {regulator:.2f} mm to the "
+               f"regulator, {b['photo']:g} mm of doubt counted")
+    x, _ = light_at(0, b["pin"][1] + w["on"][1] * b["pitch"])
+    report.info(f"hole of ADDR {d.DIV_X[1] - x + b['pin_d'] / 2:+.2f} mm over the wall of the chamber: "
+                f"nothing may stand out below it")
 
 
 def check_light(report, parts, bought):
@@ -186,6 +212,7 @@ def check_light(report, parts, bought):
     report.add(left >= relief["room"] - 1e-6,
                f"slot of the light sensor, sanded by {relief['depth']:g} mm: {left:+.2f} mm "
                f"over its board of {b['t']:g} mm (minimum {relief['room']:g})")
+    check_addr(report, slot)
     side = (slot.size.X - b["w"]) / 2
     report.add(side > 0, f"light sensor board in its grooves: {side:.2f} mm on each side")
     u0, u1, v0, v1 = b["regulator"]

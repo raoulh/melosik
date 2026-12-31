@@ -581,6 +581,9 @@ the server is told to do the same (D-64).
   ring is unknown: nothing is told, and the alarm follows the server.
 - An older app reads the file and ignores what is owed: a one-shot alarm rung here then follows the
   server, as it always did there.
+- What is owed never costs the alarms: an entry of the file that cannot be read, written by another
+  version or by hand, is dropped alone with a WARN, the answer to the server included. The alarms and
+  the other entries are read.
 
 When in doubt the alarm stays on (D-55), so these cases may ring once too often:
 

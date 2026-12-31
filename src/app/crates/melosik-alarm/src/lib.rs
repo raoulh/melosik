@@ -15,6 +15,7 @@ use melosik_core::{
 use serde::{Deserialize, Serialize};
 
 mod clock_step;
+mod lenient;
 mod mixer;
 mod one_shot;
 mod owed;
@@ -204,12 +205,24 @@ pub struct Saved {
     #[serde(default)]
     pub usual: Option<KnownServer>,
     /// Still to be told to the server.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient::one"
+    )]
     pub answer: Option<SavedAnswer>,
     /// Still to be turned off on the server.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "lenient::list"
+    )]
     pub rung: Vec<SavedRung>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "lenient::list"
+    )]
     pub held: Vec<SavedHeld>,
 }
 

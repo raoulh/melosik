@@ -55,11 +55,16 @@ fn off() -> LocalAlarm {
     }
 }
 
-fn started(saved: Saved, now: SystemTime) -> Scheduler {
+fn count_warnings() {
     // One subscriber for all the tests, before the first of them logs: a scoped one misses a
     // line that another thread was the first to reach.
     static LOG: Once = Once::new();
     LOG.call_once(|| tracing::subscriber::set_global_default(Log).unwrap());
+    WARNINGS.set(0);
+}
+
+fn started(saved: Saved, now: SystemTime) -> Scheduler {
+    count_warnings();
     let cfg = AlarmConfig {
         fallback_delay: 30 * SEC,
         catch_up_max: 10 * MIN,
@@ -656,6 +661,97 @@ fn the_file_is_read_by_the_version_before_and_the_one_of_that_version_here() {
     // Nothing owed, nothing more in the file.
     let text = toml::to_string(&without).unwrap();
     assert_eq!(text, toml::to_string(&previous).unwrap());
+}
+
+#[test]
+fn a_debt_that_cannot_be_read_is_dropped_alone() {
+    let saved = Saved {
+        last_fired: Some(DUE),
+        answer: Some(SavedAnswer {
+            answer: Answer::Stopped,
+            due: DUE,
+            at: DUE + 5,
+            built_in: false,
+            tries: 0,
+            next: None,
+        }),
+        rung: ["once", "other"]
+            .map(|id| SavedRung {
+                id: id.into(),
+                due: DUE,
+                tries: 0,
+            })
+            .into(),
+        held: ["one", "two"]
+            .map(|id| SavedHeld {
+                id: id.into(),
+                due: DUE,
+            })
+            .into(),
+        ..copy()
+    };
+    let whole = toml::Table::try_from(&saved).unwrap();
+    let read = |file: toml::Table| {
+        count_warnings();
+        let read: Saved = toml::from_str(&file.to_string()).unwrap();
+        assert_eq!(read.alarms, saved.alarms);
+        (read, WARNINGS.get())
+    };
+    assert_eq!(read(whole.clone()), (saved.clone(), 0));
+
+    let no_answer = Saved {
+        answer: None,
+        ..saved.clone()
+    };
+    for (field, value) in [
+        ("answer", Some("postponed".into())),
+        ("due", Some("seven".into())),
+        ("at", None),
+    ] {
+        let mut file = whole.clone();
+        change(file["answer"].as_table_mut().unwrap(), field, value);
+        assert_eq!(read(file), (no_answer.clone(), 1), "answer.{field}");
+    }
+    let mut last_rung = saved.clone();
+    last_rung.rung.remove(0);
+    let mut last_held = saved.clone();
+    last_held.held.remove(0);
+    for (list, left) in [("rung", last_rung), ("held", last_held)] {
+        for (field, value) in [
+            ("id", None),
+            ("id", Some(7.into())),
+            ("due", None),
+            ("due", Some((-1).into())),
+        ] {
+            let mut file = whole.clone();
+            change(file[list][0].as_table_mut().unwrap(), field, value);
+            assert_eq!(read(file), (left.clone(), 1), "{list}.{field}");
+        }
+    }
+    let mut file = whole;
+    for field in ["answer", "rung", "held"] {
+        file.insert(field.into(), 3.into());
+    }
+    assert_eq!(
+        read(file),
+        (
+            Saved {
+                rung: Vec::new(),
+                held: Vec::new(),
+                ..no_answer
+            },
+            3
+        )
+    );
+}
+
+/// Without a value, the field is missing.
+fn change(entry: &mut toml::Table, field: &str, value: Option<toml::Value>) {
+    let was = match value {
+        Some(value) => entry.insert(field.into(), value),
+        None => entry.remove(field),
+    };
+    assert!(was.is_some(), "{field}");
 }
 
 #[test]

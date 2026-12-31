@@ -89,8 +89,10 @@ fn main() -> ExitCode {
     milestones.reach(milestones::CONFIG_LOADED);
     let ready = Arc::new(ReadyFile::new(launch.ready_file.clone()));
     let saved = Arc::new(settings::Opened::new());
-    let ended = run(*launch, milestones, started, &ready, &saved);
+    let last_save = Arc::new(alarm::LastSave::new());
+    let ended = run(*launch, milestones, started, &ready, &saved, &last_save);
     ready.end();
+    alarm::before_exit(&last_save);
     settings::before_exit(&saved);
     match ended {
         Ok(()) => ExitCode::SUCCESS,
@@ -123,6 +125,7 @@ fn run(
     started: Instant,
     ready: &Arc<ReadyFile>,
     saved: &Arc<settings::Opened>,
+    last_save: &Arc<alarm::LastSave>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let Launch {
         config, cli_name, ..
@@ -171,8 +174,9 @@ fn run(
             }
         })?;
     ready.clear();
-    let to_save = saved.clone();
+    let (to_save, alarm_save) = (saved.clone(), last_save.clone());
     ready::on_stop_signal(ready, move || {
+        alarm::before_exit(&alarm_save);
         settings::before_exit(&to_save);
         stop(0)
     });
@@ -305,6 +309,7 @@ fn run(
             zone: zone.clone(),
         };
         let handle = alarm::spawn(&mut tasks, &config, who.mac, hw.rtc.take(), link);
+        let _ = last_save.set(handle.last_save.clone());
         let http = config.server.http_port;
         let (grouped_at, pause_at) = (target.clone(), target.clone());
         let missing = bridge.clone();

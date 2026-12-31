@@ -11,6 +11,7 @@ use tokio::task::JoinHandle;
 
 use super::*;
 
+mod saving;
 mod turn_off;
 mod usual_server;
 
@@ -182,7 +183,7 @@ async fn rig_full(
     let tells = Arc::new(Mutex::new(Vec::new()));
     let told = tells.clone();
     let (saves, wanted) = watch::channel(None);
-    tokio::spawn(writer(wanted, path.clone(), save));
+    tokio::spawn(writer(wanted, mpsc::channel(1).1, path.clone(), save));
     let setup = Setup {
         path,
         sound: None,
@@ -2346,7 +2347,12 @@ async fn saves_during_a_slow_write_keep_only_the_latest() {
             Ok(())
         })
     });
-    let task = tokio::spawn(writer(rx, PathBuf::from("unused"), save));
+    let task = tokio::spawn(writer(
+        rx,
+        mpsc::channel(1).1,
+        PathBuf::from("unused"),
+        save,
+    ));
     let state = |n| {
         Some(Saved {
             last_fired: Some(n),

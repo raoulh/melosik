@@ -12,8 +12,9 @@ State as of 2026-12-30.
   `bin/build <worktree> --target cad` exports the parts to print; the body is printed since
   2026-12-25, in matt white for this prototype, and every other part since 2026-12-27, the
   drawer included, redrawn on the measured boards (SQ-118). The rear cap whose edge prints flat
-  (SQ-156) is printed since 2026-12-30, and kept. The drawer is being printed again with its new
-  holds (SQ-178), then the whole is to be assembled. The speaker ring is to be printed again: the
+  (SQ-156) is printed since 2026-12-30, and kept. The drawer is printed again with its new
+  holds (SQ-178): the 12.6 V jack holds well in it, the module and its plate are being tried, then
+  the whole is to be assembled. The speaker ring is to be printed again: the
   first one tore in front of the screw heads, its wall there is 1.4 mm now (SQ-170).
   The first printed face did not take the glass: its corners are square, the model follows (SQ-126).
 - Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
@@ -343,6 +344,11 @@ State as of 2026-12-30.
   [software/alarm.md](software/alarm.md#one-shot-alarm-rung-without-the-server).
   M4A files are finished (SQ-220): long ones have their waveform, a seek plays, and AAC tracks
   follow without a gap: [software/audio.md](software/audio.md).
+  A freeze of the PC at the start of the group test runs it again instead of blaming Melosik
+  (SQ-222): [software/tests.md](software/tests.md#group-offset).
+  An alarm set "Once" rung early by a wrong clock rings again at its real time, one ring turns off
+  every such alarm it covers, and a failed write of the alarm file is tried again (SQ-221):
+  [software/alarm.md](software/alarm.md#time-and-rtc).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -582,6 +588,7 @@ State as of 2026-12-30.
 - SQ-178: assemble the new drawer, `scratch/SQ-118/montage-tiroir.md`.
 - SQ-217: the trials of `scratch/SQ-217/notes.md`, with an image that contains it.
 - SQ-218: the trial of `scratch/SQ-218/notes.md`, with an image that contains it and the test LMS.
+- SQ-221: the trial of `scratch/SQ-221/notes.md`, with an image that contains it and the test LMS.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -732,8 +739,7 @@ State as of 2026-12-30.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, next: a "Once" alarm rung by a wrong clock rings at its real time (SQ-221), the bench
-  tells a stall of the PC from a defect of the player (SQ-222), then the radios in HE-AAC
+- Code, next: four small defects with the alarm editor (SQ-224), then the radios in HE-AAC
   (SQ-223). An image of `main` is to be compared with `0.2547.0` on the board (start, memory,
   frame rate). The guards of a gathered branch wait for the answer to P-18. The light sensor
   received is checked against its printed slot and its wiring is written (SQ-172): a dry fit comes

@@ -1,14 +1,15 @@
 //! The LMS controller: follows the server, keeps a Cometd session with it, and feeds the screen
 //! with the connection, Now Playing and the cover; the volume the knob sets goes to the banner
-//! and to LMS, and the screens' commands are performed one at a time.
+//! and to LMS, and the screens' orders are performed one at a time, their pages beside them.
 
 use std::future::pending;
 use std::net::Ipv4Addr;
 use std::pin::pin;
 use std::time::Duration;
 
-use futures_util::FutureExt;
-use futures_util::future::{Fuse, FusedFuture, join};
+use futures_util::future::{Fuse, FusedFuture, abortable, join};
+use futures_util::stream::FuturesUnordered;
+use futures_util::{FutureExt, StreamExt};
 use melosik_alarm::{Accepted, KnobOf, LocalAlarm, MIN_RING_VOLUME};
 use melosik_core::{
     AlarmSpec, CURRENT_PLAYLIST, ConnectionState, CoverImages, CoverRef, ItemMenu, Lane, LmsAction,
@@ -30,6 +31,7 @@ use crate::commands::{Dropped, ToLms};
 use crate::item_menus::{Asked, ItemMenus};
 use crate::kept_pause::{Heard, KeptPause};
 use crate::knob::{KNOB_HOLD, KNOB_STEP, Knob};
+use crate::pages::Pages;
 use crate::power::{AlarmPhase, POWER_HOLD, PowerOrder, Standby};
 use crate::thumbs::Thumbs;
 use crate::waveforms::{Source, Waveforms};
@@ -120,7 +122,7 @@ pub struct Screen<C, P> {
     pub knob: Knob,
 }
 
-/// The screens' requests, and the one being performed: whoever drops the session answers it.
+/// The screens' requests, and those LMS works on: whoever drops the session answers these.
 pub struct Commands {
     rx: mpsc::Receiver<ToLms>,
     in_flight: Option<Ticket>,
@@ -128,6 +130,7 @@ pub struct Commands {
     durations: Option<Ticket>,
     /// The item menu being read, beside the others too: LMS can take a minute to give one.
     menus: ItemMenus,
+    pages: Pages,
     dropped: watch::Receiver<Dropped>,
     /// A request queued longer than this is answered `Expired` instead of performed: taps
     /// made while LMS was stalled would otherwise all replay once it answers again.
@@ -141,6 +144,7 @@ impl Commands {
             in_flight: None,
             durations: None,
             menus: ItemMenus::default(),
+            pages: Pages::default(),
             dropped: watch::channel(Dropped::default()).1,
             expiry,
         }
@@ -153,15 +157,16 @@ impl Commands {
 
     /// Only what reads for a screen: a command asked before the screen was left still counts.
     fn is_dropped(&self, request: &LmsRequest) -> bool {
-        let reads = match &request.action {
-            LmsAction::ItemMenu(_)
-            | LmsAction::RootMenu { .. }
-            | LmsAction::Found { .. }
-            | LmsAction::QueuePage { .. } => true,
-            LmsAction::Menu { command, .. } => command.paged,
-            _ => false,
-        };
-        reads && is_left(&self.dropped.borrow(), request.ticket)
+        (is_page(&request.action) || matches!(request.action, LmsAction::ItemMenu(_)))
+            && is_left(&self.dropped.borrow(), request.ticket)
+    }
+
+    /// Gives up what a screen left no longer waits for. To call before an answer is posted as
+    /// well: it may be ready in the same turn of the loop as the news that its screen was left.
+    fn leave(&mut self) {
+        let dropped = self.dropped.borrow_and_update();
+        self.menus.leave(|ticket| is_left(&dropped, ticket));
+        self.pages.leave(|ticket| is_left(&dropped, ticket));
     }
 
     /// Answers at once a request that cannot reach LMS; a reconnect has nothing to cut short.
@@ -175,7 +180,9 @@ impl Commands {
 
     /// Answers the command in flight, which LMS may have performed, and returns its ticket.
     fn abandon(&mut self, post: &impl Fn(UiUpdate)) -> Option<Ticket> {
-        for ticket in self.durations.take().into_iter().chain(self.menus.clear()) {
+        self.leave();
+        let reads = self.durations.take().into_iter().chain(self.menus.clear());
+        for ticket in reads.chain(self.pages.clear()) {
             post(not_connected(ticket));
         }
         let ticket = self.in_flight.take()?;
@@ -187,6 +194,15 @@ impl Commands {
 
 /// Why the command in flight failed when its session was given up.
 const CUT: &str = "the connection was given up before LMS answered";
+
+/// A page of a list, which changes nothing in LMS: no order waits for it.
+fn is_page(action: &LmsAction) -> bool {
+    match action {
+        LmsAction::RootMenu { .. } | LmsAction::Found { .. } | LmsAction::QueuePage { .. } => true,
+        LmsAction::Menu { command, .. } => command.paged,
+        _ => false,
+    }
+}
 
 fn is_left(dropped: &Dropped, ticket: Ticket) -> bool {
     dropped
@@ -442,10 +458,11 @@ where
     let mut read = pin!(Fuse::terminated());
     let mut again = pin!(Fuse::terminated());
     let mut retries = Backoff::new(REREAD.0, REREAD.1);
-    // One request at a time keeps them in the order they were asked.
+    // One order at a time keeps them in the order they were asked.
     let mut perform = pin!(Fuse::terminated());
     let mut durations = pin!(Fuse::terminated());
     let mut menu = pin!(Fuse::terminated());
+    let mut pages = FuturesUnordered::new();
     let mut cover = pin!(Fuse::terminated());
     let mut ahead = pin!(Fuse::terminated());
     let mut volume = pin!(Fuse::terminated());
@@ -785,13 +802,26 @@ where
                 }
                 None
             }
+            Some(page) = pages.next() => {
+                commands.leave();
+                // One given up ends too, without a result.
+                if let Ok((ticket, _, result)) = page
+                    && commands.pages.answered(ticket)
+                {
+                    if let Err(e) = &result {
+                        tracing::warn!(?ticket, "lms: page: {e}");
+                    }
+                    post(UiUpdate::Answer(LmsAnswer { ticket, result }));
+                }
+                None
+            }
             Ok(()) = commands.dropped.changed() => {
-                let dropped = commands.dropped.borrow_and_update();
-                commands.menus.leave(|ticket| is_left(&dropped, ticket));
+                commands.leave();
                 None
             }
             // Not connected, the queue is drained and answered at once rather than kept. Whether
-            // LMS took a pause is known before the next command: the answer to `Play` depends on it.
+            // LMS took a pause is known before the next command: the answer to `Play` depends on
+            // it. A page waits for the order before it too, whose effect it must show.
             Some(command) = commands.rx.recv(), if (waking.is_terminated()
                 && perform.is_terminated()
                 && powering.is_terminated()
@@ -836,6 +866,15 @@ where
                             if let Some(request) = send {
                                 menu.set(run(&rpc, request, asked, Ok(())).fuse());
                             }
+                        } else if is_page(&request.action) {
+                            tracing::debug!(ticket = ?request.ticket, action = logged(&request.action), "lms: page");
+                            let ticket = request.ticket;
+                            let (page, handle) = abortable(run(&rpc, request, asked, Ok(())));
+                            commands.leave();
+                            if let Some(left) = commands.pages.sent(ticket, handle) {
+                                post(failed(left, LmsFailure::Expired));
+                            }
+                            pages.push(page);
                         } else if request.action == LmsAction::Pause {
                             kept.asked(request.ticket, Instant::now());
                         } else if request.action == LmsAction::Play

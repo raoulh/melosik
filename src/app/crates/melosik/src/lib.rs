@@ -29,6 +29,7 @@ pub mod milestones;
 pub mod network;
 pub mod night;
 pub mod output;
+pub mod pages;
 pub mod player;
 pub mod power;
 pub mod process;

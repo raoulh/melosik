@@ -230,3 +230,38 @@ async fn a_change_on_the_screen_waits_for_the_order_on_its_way() {
     drop(turn);
     r.task.abort();
 }
+
+/// Two orders leave together: the end of the first one asks for a new list, that must not cost
+/// the second.
+#[tokio::test(start_paused = true)]
+async fn the_server_is_told_of_every_one_shot_alarm_the_ring_covers() {
+    let alarms: Vec<LocalAlarm> = [("a", false), ("b", false), ("c", true)]
+        .map(|(id, repeat)| LocalAlarm {
+            id: id.into(),
+            repeat,
+            ..seven(None)
+        })
+        .into();
+    let r = rig_full(
+        Some(&toml_of(&saved(alarms.clone()))),
+        None,
+        8,
+        Arc::new(|path, saved| Box::pin(save_file(path, saved))),
+        Arc::new(|_, _| Box::pin(async { Ok(()) })),
+        |_| {},
+    )
+    .await;
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+    r.inputs.send(AlarmInput::Stop).await.unwrap();
+    tokio::time::sleep(TICK * 60).await;
+    come_back(&r);
+    for _ in 0..5 {
+        r.news.send(AlarmInput::Synced(alarms.clone())).unwrap();
+        tokio::time::sleep(TICK).await;
+    }
+    let mut told = whats(&r);
+    told.sort_by_key(|t| format!("{t:?}"));
+    assert_eq!(told, ["a", "b"].map(|id| Told::TurnedOff(id.into())));
+    assert_eq!(owed(&r), 0);
+    r.task.abort();
+}

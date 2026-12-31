@@ -53,6 +53,8 @@ pub(super) struct Rung {
     /// When the last order left, on the clock of `uptime`. Counted from its failure, up to 3 s
     /// later, the list read a minute after would come too soon.
     tried: Option<Duration>,
+    /// `Scheduler::clock_zero` when it rang; `None` read from the file ahead of the clock.
+    zero: Option<SystemTime>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -76,6 +78,7 @@ impl OneShots {
                 tries: r.tries.min(MAX_TRIES),
                 sent: false,
                 tried: None,
+                zero: None,
             })
         });
         let held = held.into_iter().filter_map(|h| {
@@ -112,6 +115,10 @@ impl OneShots {
         self.rung.clear();
     }
 
+    pub(super) fn holds(&self, id: &str) -> bool {
+        self.held.iter().any(|h| h.id == id)
+    }
+
     fn keep_rung(&mut self, keep: impl FnMut(&Rung) -> bool) -> bool {
         let before = self.rung.len();
         self.rung.retain(keep);
@@ -133,11 +140,11 @@ fn is_unchanged(there: &LocalAlarm, rang: &LocalAlarm) -> bool {
         && there.shuffle == rang.shuffle
 }
 
-fn log_ahead(id: &str) {
+fn log_early(id: &str) {
     tracing::warn!(
         id,
-        "alarm: the clock is behind the ring of a one-shot alarm, its age is unknown: not turned \
-         off on the server"
+        "alarm: the clock is behind the ring of a one-shot alarm, its age is unknown: the alarm \
+         is on again"
     );
 }
 
@@ -145,8 +152,10 @@ impl Scheduler {
     /// The one-shot alarm `id` just rang here for `due`. One the server said it rings, or
     /// already turned off, is not owed.
     pub(super) fn owe_turn_off(&mut self, id: &str, due: SystemTime, now: SystemTime) {
-        let held = self.one_shots.held.iter().any(|h| h.id == id);
-        if held || self.others.iter().any(|o| o == id) || self.server_rings(due, now) {
+        if self.one_shots.holds(id)
+            || self.others.iter().any(|o| o == id)
+            || self.server_rings(due, now)
+        {
             return;
         }
         self.one_shots.rung.retain(|r| r.id != id);
@@ -156,6 +165,7 @@ impl Scheduler {
             tries: 0,
             sent: false,
             tried: None,
+            zero: self.clock_zero(now),
         });
     }
 
@@ -172,36 +182,43 @@ impl Scheduler {
         self.one_shots.rung = rung;
     }
 
-    /// Read from the file, or once the clock was set by hand, a time ahead of the clock says
-    /// nothing of the age of the ring.
-    pub(super) fn forget_rungs_ahead(&mut self, now: SystemTime) {
-        self.dirty |= self.one_shots.keep_rung(|r| {
-            let keep = r.due <= now;
-            if !keep {
-                log_ahead(&r.id);
+    /// A one-shot alarm rung by a clock since set back is on again for its real time, and nobody
+    /// is told that it rang. Set by hand, any ring still to come is taken back. A ring kept here
+    /// proves that its alarm did not change since.
+    pub(super) fn take_back_early(&mut self, by_hand: bool, now: SystemTime) {
+        let zero = self.clock_zero(now);
+        for r in self.one_shots.rung.iter_mut().filter(|r| r.due <= now) {
+            r.zero = r.zero.or(zero);
+        }
+        let mut rung = std::mem::take(&mut self.one_shots.rung);
+        rung.retain(|r| {
+            let early = by_hand && r.due > now || self.rang_early(r.due, r.zero, now);
+            if early {
+                log_early(&r.id);
+                for a in self.alarms.iter_mut().filter(|a| a.id == r.id) {
+                    a.enabled = true;
+                }
+                self.dirty = true;
             }
-            keep
+            !early
         });
+        self.one_shots.rung = rung;
     }
 
-    pub(super) fn forget_old_rungs(&mut self, now: SystemTime) {
-        let ahead = now + self.cfg.catch_up_max;
-        self.dirty |= self.one_shots.keep_rung(|r| {
-            let age = now.duration_since(r.due).unwrap_or_default();
-            if r.due > ahead {
-                log_ahead(&r.id);
-                return false;
-            }
-            let keep = age < TURN_OFF_WINDOW;
-            if !keep {
-                let id = &r.id;
-                tracing::info!(
-                    id,
-                    "alarm: one-shot alarm not turned off on the server in time"
-                );
-            }
-            keep
-        });
+    /// Every one-shot alarm due in `(from, at]` is used up by the ring of `at`, which covers them
+    /// all.
+    pub(super) fn use_up_one_shots(&mut self, from: SystemTime, at: SystemTime, now: SystemTime) {
+        let covered = |a: &LocalAlarm| {
+            let due = self.next_after(a, from).filter(|due| *due <= at)?;
+            (self.rings(a) && !a.repeat).then_some(due)
+        };
+        let covered: Vec<_> = self.alarms.iter().map(covered).collect();
+        for (i, due) in covered.into_iter().enumerate() {
+            let Some(due) = due else { continue };
+            self.alarms[i].enabled = false;
+            let id = self.alarms[i].id.clone();
+            self.owe_turn_off(&id, due, now);
+        }
     }
 
     /// The alarm is changed from this device, or about to be: what is on there is wanted.
@@ -226,6 +243,15 @@ impl Scheduler {
     ) {
         let known = &self.alarms;
         self.dirty |= self.one_shots.keep_rung(|r| {
+            let age = now.duration_since(r.due).unwrap_or_default();
+            if age >= TURN_OFF_WINDOW {
+                let id = &r.id;
+                tracing::info!(
+                    id,
+                    "alarm: one-shot alarm not turned off on the server in time"
+                );
+                return false;
+            }
             let there = alarms.iter().find(|a| a.id == r.id);
             let rang = known.iter().find(|a| a.id == r.id);
             there
@@ -298,12 +324,20 @@ impl Scheduler {
 
     /// An alarm held on for a time now behind, rung or not, would ring on another day.
     pub(super) fn release_held(&mut self, now: SystemTime) {
-        let alarms = &mut self.alarms;
+        let (alarms, armed) = (&mut self.alarms, self.alarms_on);
         let before = self.one_shots.held.len();
         self.one_shots.held.retain(|h| {
             let behind = h.due <= now;
             if behind && let Some(a) = alarms.iter_mut().find(|a| a.id == h.id) {
-                a.enabled = false;
+                let missed = std::mem::replace(&mut a.enabled, false) && armed;
+                if missed {
+                    let (id, due) = (&h.id, h.due);
+                    tracing::warn!(
+                        id,
+                        ?due,
+                        "alarm: kept on for this time only, now behind: not rung"
+                    );
+                }
             }
             !behind
         });

@@ -85,10 +85,13 @@ pub fn touched(
     (line, x): (usize, f32),
 ) -> usize {
     let lines = split(field, masked, width, measure);
-    let line = (first_shown(caret(&lines, field.cursor()).line) + line).min(lines.len() - 1);
+    let first = first_shown(caret(&lines, field.cursor()).line);
+    let line = (first + line).min(lines.len() - 1);
     let before: usize = lines[..line].iter().map(Vec::len).sum();
-    // The place after the last character of a broken line is drawn on the next one.
-    let last = lines[line].len() - usize::from(line < lines.len() - 1);
+    // The place after a broken line is drawn on the next one. When that one is hidden, going
+    // there is the only way down by touch.
+    let next_shown = line + 1 < lines.len().min(first + SHOWN);
+    let last = lines[line].len() - usize::from(next_shown);
     let mut left = 0.0;
     let col = lines[line].iter().position(|c| {
         let char = measure(c);

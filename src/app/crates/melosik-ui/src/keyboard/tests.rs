@@ -656,6 +656,17 @@ fn a_touch_gives_back_each_place_of_a_broken_text() {
             keyboard.touch((drawn.caret_line, drawn.caret_x), 60.0, &tens);
             let again = keyboard.lines(60.0, &tens);
             assert_eq!(again, drawn, "{text:?} at {place}");
+            // The spaces past the edge are all drawn at the edge: a touch there gives the
+            // first of them.
+            let back = keyboard.field().cursor();
+            let past_the_edge = drawn.caret_x == 60.0
+                && text
+                    .get(back..place)
+                    .is_some_and(|between| between.bytes().all(|byte| byte == b' '));
+            assert!(
+                back == place || past_the_edge,
+                "{text:?}: {place} to {back}"
+            );
         }
     }
 }
@@ -668,6 +679,27 @@ fn a_touch_past_the_first_line_stays_on_it() {
         assert_eq!(keyboard.field().cursor(), place, "{text:?}");
         assert_eq!(keyboard.lines(60.0, &tens).caret_line, 0, "{text:?}");
     }
+}
+
+/// Where the cursor ends after as many touches at the end of the second line as there are
+/// characters, from the start of a text of more than two lines.
+fn touched_down(kind: FieldKind, text: &str) -> usize {
+    let mut keyboard = Keyboard::new(kind, text);
+    keyboard.field.place(0);
+    for _ in 0..text.len() {
+        keyboard.touch((1, 1000.0), 60.0, &tens);
+    }
+    keyboard.field().cursor()
+}
+
+#[test]
+fn touches_alone_go_down_to_the_end_of_a_long_name() {
+    assert_eq!(touched_down(FieldKind::Name, "abc def ghi jkl mno"), 19);
+}
+
+#[test]
+fn touches_alone_go_down_to_the_end_of_a_long_password() {
+    assert_eq!(touched_down(FieldKind::Password, "abc def ghi jkl mno"), 19);
 }
 
 #[test]

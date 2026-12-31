@@ -117,7 +117,9 @@ An alarm on the [built-in sound](#built-in-sound-as-a-source) starts at step 3 i
 3. Server or network unreachable at the time: the alarm sound starts at once.
 
 No double sound: the local sound gives way as soon as a server stream plays, and starts again
-if the stream then stays silent for `alarm.fallback_delay_s`. A ring nobody answers ends
+if the stream then stays silent for `alarm.fallback_delay_s`. A stream that ran dry plays again
+once `restart_ms` of it is queued, or its end when it is shorter, whether the local sound has the
+output or not; the music goes on where it stopped. A ring nobody answers ends
 `alarm.ring_max_min` (60 min) after the time of the alarm, or after the end of the snooze it
 comes from.
 

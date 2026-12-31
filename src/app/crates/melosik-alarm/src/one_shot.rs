@@ -224,8 +224,10 @@ impl Scheduler {
                 .zip(rang)
                 .is_some_and(|(there, rang)| is_unchanged(there, rang))
         });
+        // Before its first state on a connection, nothing says whether the server has come to it.
         // A state older than the ring only puts this off to a later list.
-        let next = self.told.and_then(|t| t.next);
+        let Some(told) = self.told else { return };
+        let next = told.next;
         for r in &mut self.one_shots.rung {
             if next.is_some_and(|next| next <= r.due + SAME_ALARM) {
                 continue;

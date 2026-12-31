@@ -68,7 +68,19 @@ fn owed(r: &Rig) -> usize {
 }
 
 fn is_on(r: &Rig) -> bool {
-    r.alarms.borrow()[0].enabled
+    r.alarms.borrow().first().is_some_and(|a| a.enabled)
+}
+
+fn come_back(r: &Rig) {
+    r.server.send_replace(Some(SERVER));
+    say_idle(r);
+}
+
+fn say_idle(r: &Rig) {
+    r.tell.server_alarm(Some(ServerAlarm {
+        state: Some(ServerAlarmState::Idle),
+        ..ServerAlarm::default()
+    }));
 }
 
 /// The server as the app reads it: the alarm stays on there for as long as `on` says so.
@@ -95,7 +107,7 @@ async fn a_one_shot_rung_without_the_server_is_turned_off_there_once() {
     let on = Arc::new(AtomicBool::new(true));
     let r = rig_rung(Takes::Yes).await;
     let lists = read_server(&r, on.clone());
-    r.server.send_replace(Some(SERVER));
+    come_back(&r);
     r.until("told", |r| !r.tells().is_empty()).await;
     assert!(!is_on(&r));
     on.store(false, Relaxed);
@@ -107,12 +119,31 @@ async fn a_one_shot_rung_without_the_server_is_turned_off_there_once() {
     r.task.abort();
 }
 
+/// The list and the state come over two connections, in either order.
+#[tokio::test(start_paused = true)]
+async fn a_list_before_the_first_state_is_read_again_at_that_state() {
+    let r = rig_rung(Takes::Yes).await;
+    let lists = read_server(&r, Arc::new(AtomicBool::new(true)));
+    r.server.send_replace(Some(SERVER));
+    r.until("list", is_on).await;
+    tokio::time::sleep(SYNC_GAP * 2).await;
+    assert_eq!(whats(&r), []);
+    assert_eq!(owed(&r), 1);
+    let begun = tokio::time::Instant::now();
+    say_idle(&r);
+    r.until("told", |r| !r.tells().is_empty()).await;
+    assert!(begun.elapsed() <= SYNC_GAP, "{:?}", begun.elapsed());
+    assert!(!is_on(&r));
+    lists.abort();
+    r.task.abort();
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_server_that_does_not_take_it_is_told_a_few_times_then_followed() {
     for takes in [Takes::Refuses, Takes::Never] {
         let r = rig_rung(takes).await;
         let lists = read_server(&r, Arc::new(AtomicBool::new(true)));
-        r.server.send_replace(Some(SERVER));
+        come_back(&r);
         r.until("told", |r| !r.tells().is_empty()).await;
         assert!(!is_on(&r), "{takes:?}");
         let begun = tokio::time::Instant::now();
@@ -134,11 +165,12 @@ async fn a_server_that_does_not_take_it_is_told_a_few_times_then_followed() {
 async fn without_a_server_to_tell_the_end_of_the_one_shot_stays_owed() {
     let r = rig_rung(Takes::Yes).await;
     // A list given just before the server was lost.
+    say_idle(&r);
     r.news.send(AlarmInput::Synced(vec![once()])).unwrap();
     tokio::time::sleep(TICK * 2).await;
     assert_eq!(whats(&r), []);
     assert_eq!(owed(&r), 1);
-    r.server.send_replace(Some(SERVER));
+    come_back(&r);
     r.news.send(AlarmInput::Synced(vec![once()])).unwrap();
     r.until("told", |r| !r.tells().is_empty()).await;
     r.task.abort();
@@ -149,7 +181,7 @@ async fn without_a_server_to_tell_the_end_of_the_one_shot_stays_owed() {
 #[tokio::test(start_paused = true)]
 async fn an_alarm_being_changed_on_the_screen_is_not_turned_off() {
     let r = rig_rung(Takes::Yes).await;
-    r.server.send_replace(Some(SERVER));
+    come_back(&r);
     tokio::time::sleep(TICK).await;
     let turn = r.tell.edits.turn().await;
     r.news.send(AlarmInput::Synced(vec![once()])).unwrap();
@@ -169,7 +201,7 @@ async fn an_alarm_being_changed_on_the_screen_is_not_turned_off() {
 #[tokio::test(start_paused = true)]
 async fn a_change_on_the_screen_waits_for_the_order_on_its_way() {
     let r = rig_rung(Takes::Slowly).await;
-    r.server.send_replace(Some(SERVER));
+    come_back(&r);
     r.news.send(AlarmInput::Synced(vec![once()])).unwrap();
     r.until("told", |r| !r.tells().is_empty()).await;
     let begun = tokio::time::Instant::now();

@@ -651,6 +651,7 @@ fn rung_away() -> (Scheduler, LocalAlarm) {
 #[test]
 fn a_one_shot_rung_away_from_the_usual_server_is_turned_off_on_it_and_on_no_other() {
     let (mut s, once) = rung_away();
+    s.on_input(says(Idle, false), due() + 2 * MIN);
     // Its alarm of the same id is another one.
     let out = s.on_input(Synced(vec![once.clone()]), due() + 2 * MIN);
     assert_eq!(turned_off(&out), 0);
@@ -658,6 +659,7 @@ fn a_one_shot_rung_away_from_the_usual_server_is_turned_off_on_it_and_on_no_othe
 
     lose(&mut s, due() + 3 * MIN);
     let mut out = join(&mut s, home(), due() + 4 * MIN);
+    out.extend(s.on_input(says(Idle, false), due() + 4 * MIN));
     assert_eq!(turned_off(&out), 0);
     out.extend(s.on_input(Synced(vec![once]), due() + 5 * MIN));
     assert_eq!(turned_off(&out), 1);
@@ -672,6 +674,7 @@ fn a_one_shot_rung_for_a_server_left_for_another_is_told_to_nobody() {
     s.on_input(Server { connected: true }, due() + 4 * MIN);
     identify(&mut s, chosen("two", ELSEWHERE), 1, due() + 4 * MIN);
     assert_eq!(s.saved().rung, []);
+    s.on_input(says(Idle, false), due() + 4 * MIN);
     let out = s.on_input(Synced(vec![once.clone()]), due() + 5 * MIN);
     assert_eq!(turned_off(&out), 0);
     assert_eq!(s.alarms(), [once]);

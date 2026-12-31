@@ -333,6 +333,45 @@ fn a_one_shot_still_to_come_on_the_server_rings_once_the_clock_is_set_back() {
 }
 
 #[test]
+fn a_list_before_the_first_state_of_the_server_turns_nothing_off() {
+    // The first connection, or one after a cut.
+    for cut in [false, true] {
+        let mut s = started(copy(), due() - MIN);
+        if cut {
+            s.on_input(Server { connected: true }, due() - MIN);
+            announced(&mut s, DUE, due() - MIN);
+            s.on_input(Server { connected: false }, due() - 30 * SEC);
+            s.on_input(AlarmInput::ServerAlarm(None), due() - 30 * SEC);
+        }
+        s.on_input(Tick, due());
+        s.on_input(Stop, due() + 10 * SEC);
+        s.on_input(Server { connected: true }, due() + 2 * MIN);
+        let out = list(&mut s, vec![one_shot()], due() + 2 * MIN);
+        let owed = s.saved().rung.len();
+        s.jump(ClockSet { by_hand: true }, due() - MIN);
+        s.on_input(Tick, due());
+        assert!(s.is_ringing(), "missed at its real time, {cut}");
+        assert_eq!((orders(&out), owed), (vec![], 1), "{cut}");
+    }
+}
+
+#[test]
+fn a_one_shot_kept_on_for_the_first_state_does_not_ring_twice() {
+    let mut s = rung_alone();
+    let back = due() + 2 * MIN;
+    s.on_input(Server { connected: true }, back);
+    list(&mut s, vec![one_shot()], back);
+    for after in 1..60 {
+        s.on_input(Tick, back + after * SEC);
+        assert!(!s.is_ringing(), "{after}");
+    }
+    announced(&mut s, DUE + 86_400, back + MIN);
+    let out = list(&mut s, vec![one_shot()], back + MIN);
+    assert_eq!(orders(&out), ["once"]);
+    assert!(is_off(&s, back + MIN));
+}
+
+#[test]
 fn a_clock_corrected_by_the_network_leaves_the_one_shot_to_the_server() {
     // By less than a missed alarm is caught up, then by more.
     for (by, owed) in [(5 * MIN, 1), (HOUR, 0)] {

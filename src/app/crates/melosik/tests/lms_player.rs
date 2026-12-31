@@ -5262,9 +5262,12 @@ async fn a_one_shot_alarm_rung_with_the_server_away_is_turned_off_there_at_its_r
     const TOLD: Duration = Duration::from_secs(90);
     /// Whether LMS has a ring of this player to come.
     async fn due_there(c: &Client<HyperTransport>) -> bool {
+        state_of(c).await.next.is_some()
+    }
+    async fn state_of(c: &Client<HyperTransport>) -> ServerAlarm {
         let args = ["status", "0", "1", "alarmData:1"].map(String::from);
         let status = c.player_request(args.to_vec()).await.unwrap();
-        !status["alarm_next2"].is_null()
+        melosik_lms::server_alarm_from_status(&status)
     }
     let copied =
         |on: bool| move |l: &Vec<melosik_alarm::LocalAlarm>| l.len() == 1 && l[0].enabled == on;
@@ -5313,7 +5316,11 @@ async fn a_one_shot_alarm_rung_with_the_server_away_is_turned_off_there_at_its_r
     assert_eq!(there, before, "LMS changed it by itself");
     assert!(due_there(&c).await, "LMS would not have rung it again");
 
+    // Given before the first list, so that the copy never shows as on: until then nothing says
+    // whether LMS is still to ring it.
+    let state = state_of(&c).await;
     own.server.send_replace(address);
+    own.tell.server_alarm(Some(state));
     let deadline = Instant::now() + TOLD;
     while there.spec.enabled {
         assert!(Instant::now() < deadline, "still on there after {TOLD:?}");

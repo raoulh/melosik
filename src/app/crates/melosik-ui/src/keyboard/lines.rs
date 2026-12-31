@@ -40,8 +40,7 @@ impl Drop for Lines {
 }
 
 impl Lines {
-    /// Breaks between any two characters: a password has no words. `measure` gives the width of
-    /// a text as drawn.
+    /// `measure` gives the width of a text as drawn.
     pub fn new(field: &Field, masked: bool, width: f32, measure: &dyn Fn(&str) -> f32) -> Self {
         let lines = split(field, masked, width, measure);
         let caret = caret(&lines, field.cursor());
@@ -49,9 +48,14 @@ impl Lines {
         let mut shown: [String; SHOWN] = Default::default();
         for (to, line) in shown.iter_mut().zip(&lines[first..]) {
             *to = line.concat();
+            // The spaces that hang past the edge are not part of what is drawn.
+            while to.ends_with(' ') && measure(to) > width {
+                to.pop();
+            }
         }
         let before = lines[caret.line][..caret.col].concat();
-        let caret_x = measure(&before);
+        // The spaces left at the end of a line may reach past the field.
+        let caret_x = measure(&before).min(width);
         wiped(before);
         Self {
             shown,
@@ -81,8 +85,13 @@ pub fn touched(
     (line, x): (usize, f32),
 ) -> usize {
     let lines = split(field, masked, width, measure);
-    let line = (first_shown(caret(&lines, field.cursor()).line) + line).min(lines.len() - 1);
+    let first = first_shown(caret(&lines, field.cursor()).line);
+    let line = (first + line).min(lines.len() - 1);
     let before: usize = lines[..line].iter().map(Vec::len).sum();
+    // The place after a broken line is drawn on the next one. When that one is hidden, going
+    // there is the only way down by touch.
+    let next_shown = line + 1 < lines.len().min(first + SHOWN);
+    let last = lines[line].len() - usize::from(next_shown);
     let mut left = 0.0;
     let col = lines[line].iter().position(|c| {
         let char = measure(c);
@@ -90,7 +99,7 @@ pub fn touched(
         left += char;
         hit
     });
-    before + col.unwrap_or(lines[line].len())
+    before + col.map_or(last, |col| col.min(last))
 }
 
 struct Caret {
@@ -114,7 +123,9 @@ fn first_shown(caret: usize) -> usize {
     caret.saturating_sub(SHOWN - 1)
 }
 
-/// Always at least one line, empty for an empty field.
+/// Always at least one line, empty for an empty field. A line is cut after a space, or inside a
+/// word longer than it. A password is cut between any two characters, so that the cut tells
+/// nothing of its spaces.
 fn split<'a>(
     field: &'a Field,
     masked: bool,
@@ -123,17 +134,32 @@ fn split<'a>(
 ) -> Vec<Vec<&'a str>> {
     let mut lines = vec![Vec::new()];
     let mut used = 0.0;
+    // How much of the last line stays on it when a word moves to the next one.
+    let mut cut = 0;
     for char in field.chars() {
         let char = if masked { MASK } else { char };
         let char_width = measure(char);
-        let full = used + char_width > width && used > 0.0;
-        if full {
-            lines.push(Vec::new());
-            used = 0.0;
+        let space = !field.secret() && char == " ";
+        // A space stays at the end of its line: one that started the next would indent it.
+        if !space && used + char_width > width && used > 0.0 {
+            let tail = match lines.last_mut() {
+                Some(line) if cut > 0 => line.split_off(cut),
+                _ => Vec::new(),
+            };
+            used = tail.iter().map(|c: &&str| measure(c)).sum();
+            cut = 0;
+            lines.push(tail);
+            if used + char_width > width && used > 0.0 {
+                lines.push(Vec::new());
+                used = 0.0;
+            }
         }
         used += char_width;
         if let Some(line) = lines.last_mut() {
             line.push(char);
+            if space {
+                cut = line.len();
+            }
         }
     }
     lines

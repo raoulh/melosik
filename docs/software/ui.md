@@ -2058,6 +2058,10 @@ name, the server address, the Wi-Fi password, the name of a playlist and a [sear
 - **Field**: the model breaks the text on two lines and places the cursor from the width of
   each character, measured once per scale. A text longer than two lines shows the two lines
   around the cursor. The cursor does not blink.
+- **Line breaks**: a name is broken after a space, and the spaces at the break stay at the end of
+  their line, the cursor held at the edge of the field when they reach past it. A word longer
+  than a line is cut. A password is broken between any two characters, shown or masked: the
+  break must tell nothing of its spaces.
 - **A character is a grapheme**: Delete and the knob never split an accented letter. A name
   set from LMS with letters the keyboard lacks is shown whole and can be edited around them,
   also when it is longer than the limit.

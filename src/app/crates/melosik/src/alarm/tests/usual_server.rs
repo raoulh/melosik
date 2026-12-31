@@ -127,7 +127,7 @@ async fn the_answer_owed_is_told_to_the_usual_server_once_it_is_back() {
             .0
             .of(USUAL)
             .tell(told(ServerAlarmState::Ringing, Duration::from_secs(9 * 60)));
-        r.until("told", |r| r.tells().contains(&(USUAL, told_as)))
+        r.until("told", |r| r.tells().contains(&(USUAL, told_as.clone())))
             .await;
         assert!(
             r.tells().iter().all(|t| t.0 == USUAL || t.1 == Told::Pause),

@@ -42,7 +42,7 @@ impl Searches {
             tracing::error!("{}: unreadable, the last searches are lost", path.display());
         }
         let mut list = Vec::with_capacity(MAX_SEARCHES);
-        for entry in loaded.value.search.iter().take(MAX_SEARCHES).rev() {
+        for entry in loaded.value.search.iter().rev() {
             remember(&mut list, &entry.words, entry.day);
         }
         Self { path, list }
@@ -188,5 +188,20 @@ mod tests {
         let posted = search(path.clone(), &["a"], 3).await;
         assert_eq!(told(&posted[1]), [("a", 3)]);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn refused_entries_take_no_place_among_the_five() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        let long = "x".repeat(300);
+        let text: String = ["a", "", "b", &long, "c", "d", "e"]
+            .map(|words| format!("[[search]]\nwords = \"{words}\"\nday = 1\n"))
+            .concat();
+        fs::write(&path, text).unwrap();
+        assert_eq!(
+            told(&Searches::open(path).list),
+            [("a", 1), ("b", 1), ("c", 1), ("d", 1), ("e", 1)]
+        );
     }
 }

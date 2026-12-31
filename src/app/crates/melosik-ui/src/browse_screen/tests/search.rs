@@ -559,3 +559,35 @@ fn another_list_shown_while_one_is_slow_waits_from_its_own_start() {
     crate::render::advance_clock(SECOND * 2);
     assert_eq!(rig.data().state_sub, "The server is slow to answer");
 }
+
+#[test]
+fn a_search_only_noted_is_dropped_without_a_word() {
+    let s = Search::new();
+    s.ui.invoke_browse_back();
+    s.ui.invoke_end_slide();
+    s.ui.invoke_browse_open_home(RADIOS_ROW);
+    s.settle(3, &|_| with_input(0));
+    s.ui.invoke_browse_open(0);
+    let play = s.last();
+    s.ui.invoke_browse_open(1);
+    s.field();
+    s.sink.no_room_for_notes.set(true);
+    s.typed("daft");
+    s.settle(3, &|_| with_input(0));
+    assert_eq!(s.data().banner_title, "", "no word of the note dropped");
+    s.reply(&play, Ok(LmsReply::Done));
+    assert_eq!(
+        s.ui.get_page(),
+        Page::NowPlaying,
+        "the play is still awaited"
+    );
+}
+
+#[test]
+fn a_search_that_cannot_be_asked_is_told() {
+    let s = Search::new();
+    s.field();
+    s.sink.full.set(true);
+    s.typed("daft");
+    assert_eq!(s.data().state, BrowseState::Error);
+}

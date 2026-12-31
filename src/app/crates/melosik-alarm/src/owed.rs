@@ -5,8 +5,9 @@
 use std::time::{Duration, SystemTime};
 
 use melosik_core::ServerAlarmState;
+use serde::{Deserialize, Serialize};
 
-use super::{AlarmAction, SAME_ALARM, Scheduler, Told};
+use super::{AlarmAction, SAME_ALARM, Scheduler, Told, from_unix, unix};
 
 /// Music LMS starts by itself for a player it had forgotten comes in the first state after the
 /// return: LMS holds a status back 2.5 s after it starts a track. Later, someone started it.
@@ -15,7 +16,8 @@ pub const RETURN_WINDOW: Duration = Duration::from_secs(10);
 pub const MAX_TRIES: u8 = 5;
 
 /// What was answered on this device.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Answer {
     Snoozed,
     /// The alarm is stopped, with what the server plays for it.
@@ -58,6 +60,23 @@ impl Untold {
     }
 }
 
+/// An [`Untold`] that a restart must not lose. Times in unix seconds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedAnswer {
+    pub answer: Answer,
+    pub due: u64,
+    pub at: u64,
+    pub built_in: bool,
+    #[serde(default)]
+    pub tries: u8,
+    /// The next alarm the server had announced.
+    #[serde(default)]
+    pub next: Option<u64>,
+    /// The screen asked the server for music since: what plays there is wanted.
+    #[serde(default)]
+    pub asked: bool,
+}
+
 /// What the server said since the last order left: a failed one need not wait for more.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Stated {
@@ -89,6 +108,25 @@ pub(super) struct Owed {
 }
 
 impl Owed {
+    pub(super) fn restored(saved: Option<&SavedAnswer>) -> Self {
+        let answer = saved.and_then(|s| {
+            Some(Untold {
+                answer: s.answer,
+                due: from_unix(s.due)?,
+                at: from_unix(s.at)?,
+                built_in: s.built_in,
+                tries: s.tries.min(MAX_TRIES),
+            })
+        });
+        let asked = saved.is_some_and(|s| s.asked);
+        Self {
+            answer,
+            asked: answer.filter(|_| asked).map(|a| a.at),
+            next: saved.and_then(|s| s.next).and_then(from_unix),
+            ..Self::default()
+        }
+    }
+
     /// The answer stays owed: what was said and played since is of a server left.
     pub(super) fn leave(&mut self) {
         self.stated = Stated::Nothing;
@@ -260,6 +298,27 @@ impl Scheduler {
         self.owed.answer = None;
         self.owed.stated = Stated::Nothing;
         out.push(AlarmAction::Tell(Untold { answer, ..owed }));
+    }
+
+    pub(super) fn saved_answer(&self) -> Option<SavedAnswer> {
+        let owed = self.owed.answer?;
+        let next = self.told.map_or(self.owed.next, |told| told.next);
+        Some(SavedAnswer {
+            answer: owed.answer,
+            due: unix(owed.due),
+            at: unix(owed.at),
+            built_in: owed.built_in,
+            tries: owed.tries,
+            next: next.map(unix),
+            asked: self.owed.asked_since(&owed),
+        })
+    }
+
+    /// Read from the file, a time ahead of the clock says nothing of the age of the answer.
+    pub(super) fn judge_saved_answer(&mut self, now: SystemTime) {
+        if self.owed.answer.take_if(|o| o.at > now).is_some() {
+            tracing::warn!("alarm: age of the answer owed to the server unknown, given up");
+        }
     }
 
     pub(super) fn forget_old_answer(&mut self, now: SystemTime) {

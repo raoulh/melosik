@@ -624,3 +624,58 @@ fn another_server_is_paused_once_known_in_a_ring_on_the_built_in_sound() {
         assert!(s.is_ringing());
     }
 }
+
+fn turned_off(actions: &[AlarmAction]) -> usize {
+    let order = AlarmAction::TurnOff("a".into());
+    actions.iter().filter(|a| **a == order).count()
+}
+
+/// The one-shot alarm of the usual server rang at 7:00 while the player was with another one.
+fn rung_away() -> (Scheduler, LocalAlarm) {
+    let once = LocalAlarm {
+        repeat: false,
+        ..alarm("a", 7 * 3600, Some(70))
+    };
+    let saved = Saved {
+        alarms: vec![once.clone()],
+        ..copy()
+    };
+    let mut s = started(saved, due() - 5 * MIN);
+    leave(&mut s, due() - 4 * MIN);
+    s.on_input(Tick, due());
+    assert!(s.is_ringing());
+    s.on_input(Stop, due() + MIN);
+    (s, once)
+}
+
+#[test]
+fn a_one_shot_rung_away_from_the_usual_server_is_turned_off_on_it_and_on_no_other() {
+    let (mut s, once) = rung_away();
+    s.on_input(says(Idle, false), due() + 2 * MIN);
+    // Its alarm of the same id is another one.
+    let out = s.on_input(Synced(vec![once.clone()]), due() + 2 * MIN);
+    assert_eq!(turned_off(&out), 0);
+    assert!(!s.alarms()[0].enabled);
+
+    lose(&mut s, due() + 3 * MIN);
+    let mut out = join(&mut s, home(), due() + 4 * MIN);
+    out.extend(s.on_input(says(Idle, false), due() + 4 * MIN));
+    assert_eq!(turned_off(&out), 0);
+    out.extend(s.on_input(Synced(vec![once]), due() + 5 * MIN));
+    assert_eq!(turned_off(&out), 1);
+    assert!(!s.alarms()[0].enabled);
+}
+
+#[test]
+fn a_one_shot_rung_for_a_server_left_for_another_is_told_to_nobody() {
+    let (mut s, once) = rung_away();
+    lose(&mut s, due() + 3 * MIN);
+    s.on_input(Joined(ELSEWHERE), due() + 4 * MIN);
+    s.on_input(Server { connected: true }, due() + 4 * MIN);
+    identify(&mut s, chosen("two", ELSEWHERE), 1, due() + 4 * MIN);
+    assert_eq!(s.saved().rung, []);
+    s.on_input(says(Idle, false), due() + 4 * MIN);
+    let out = s.on_input(Synced(vec![once.clone()]), due() + 5 * MIN);
+    assert_eq!(turned_off(&out), 0);
+    assert_eq!(s.alarms(), [once]);
+}

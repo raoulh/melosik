@@ -1,5 +1,8 @@
 //! The answers given while the server is away, told or dropped at its return.
 
+// Clippy's in-tests exemption does not reach the helpers of an integration test.
+#![allow(clippy::unwrap_used)]
+
 use std::time::{Duration, SystemTime};
 
 use jiff::tz::TimeZone;
@@ -39,20 +42,23 @@ fn alarm(id: &str, time_s: u32, url: Option<&str>) -> LocalAlarm {
     }
 }
 
-/// Ringing since 7:00 here and on the server, which is lost at 7:00:05.
-fn cut(alarms: Vec<LocalAlarm>) -> Scheduler {
-    let cfg = AlarmConfig {
+fn cfg() -> AlarmConfig {
+    AlarmConfig {
         fallback_delay: 30 * SEC,
         catch_up_max: 10 * MIN,
         snooze: 9 * MIN,
         ring_max: RING_MAX,
         volume: 50,
-    };
+    }
+}
+
+/// Ringing since 7:00 here and on the server, which is lost at 7:00:05.
+fn cut(alarms: Vec<LocalAlarm>) -> Scheduler {
     let saved = Saved {
         alarms,
         ..Saved::default()
     };
-    let mut s = Scheduler::new(saved, cfg, TimeZone::UTC);
+    let mut s = Scheduler::new(saved, cfg(), TimeZone::UTC);
     let before = due() - MIN;
     s.on_input(Server { connected: true }, before);
     s.on_input(Boot, before);
@@ -557,4 +563,135 @@ fn nothing_is_owed_without_a_ring_or_a_snooze() {
     let mut s = cut(seven());
     press(&mut s, Stop, due() + 10 * SEC);
     assert_eq!(s.answered(Answer::Stopped, due() + 11 * SEC), None);
+}
+
+/// The app started again at `now` with the file the other one left.
+fn restarted(s: &Scheduler, now: SystemTime) -> Scheduler {
+    let text = toml::to_string(&s.saved()).unwrap();
+    let mut s = Scheduler::new(toml::from_str(&text).unwrap(), cfg(), TimeZone::UTC);
+    s.on_input(Boot, now);
+    s
+}
+
+#[test]
+fn a_stop_given_before_a_restart_is_told_at_the_return_of_the_server() {
+    let mut s = cut(seven());
+    press(&mut s, Stop, due() + 10 * SEC);
+    let mut s = restarted(&s, due() + 40 * SEC);
+    come_back(&mut s, due() + 60 * SEC);
+    let got = state(&mut s, Ringing, true, due() + 61 * SEC);
+    assert_eq!(answers(&got), [Answer::Stopped]);
+    assert_eq!(state(&mut s, Ringing, true, due() + 62 * SEC), []);
+}
+
+#[test]
+fn an_answer_kept_across_a_restart_meets_the_conditions_of_one_that_was_not() {
+    let back = due() + 60 * SEC;
+    for (input, next, now, expected) in [
+        (Stop, DUE, Snoozed, vec![Answer::Stopped]),
+        (Snooze, DUE, Ringing, vec![Answer::Snoozed]),
+        (Snooze, DUE, Snoozed, vec![]),
+        (Stop, DUE, Idle, vec![]),
+        // Another alarm than the one answered was to ring there next.
+        (Stop, DUE + 120, Ringing, vec![Answer::Stopped]),
+        (Stop, DUE + 31, Ringing, vec![]),
+    ] {
+        let mut s = cut(seven());
+        s.on_input(Server { connected: true }, due() + 6 * SEC);
+        state_due(&mut s, Ringing, true, next, due() + 6 * SEC);
+        leave(&mut s, due() + 7 * SEC);
+        press(&mut s, input, due() + 10 * SEC);
+        for again in [false, true] {
+            let mut s = restarted(&s, due() + 40 * SEC);
+            if again {
+                s = restarted(&s, due() + 50 * SEC);
+            }
+            come_back(&mut s, back);
+            let got = state(&mut s, now, now == Ringing, back + SEC);
+            assert_eq!(answers(&got), expected, "{next} {now:?}");
+            assert_eq!(s.saved().answer, None, "{next} {now:?}");
+        }
+    }
+}
+
+#[test]
+fn an_answer_whose_age_is_not_known_at_the_start_is_given_up() {
+    let mut s = cut(seven());
+    press(&mut s, Stop, due() + 10 * SEC);
+    assert!(s.saved().answer.is_some());
+    for (now, kept) in [
+        (SystemTime::UNIX_EPOCH + MIN, false),
+        (due() + 9 * SEC, false),
+        (due() + 10 * SEC, true),
+        (due() + 10 * SEC + RING_MAX, false),
+    ] {
+        let mut s = restarted(&s, now);
+        come_back(&mut s, now);
+        let got = state(&mut s, Ringing, true, now + SEC);
+        assert_eq!(!got.is_empty(), kept, "{now:?}");
+        assert_eq!(s.saved().answer, None, "{now:?}");
+    }
+}
+
+#[test]
+fn the_failures_of_an_answer_count_across_a_restart() {
+    let mut s = cut(seven());
+    press(&mut s, Stop, due() + 10 * SEC);
+    let mut now = due() + 60 * SEC;
+    come_back(&mut s, now);
+    let mut sent = 0;
+    while let [untold] = state(&mut s, Ringing, true, now)[..] {
+        sent += 1;
+        assert!(sent <= MAX_TRIES);
+        failed(&mut s, untold, now);
+        now += SEC;
+        s = restarted(&s, now);
+        come_back(&mut s, now);
+    }
+    assert_eq!(sent, MAX_TRIES);
+}
+
+#[test]
+fn music_asked_since_the_answer_is_left_alone_after_a_restart() {
+    for (asked, running, expected) in [
+        (None, Idle, vec![Answer::Stopped]),
+        (Some(20), Idle, vec![]),
+        (None, Ringing, vec![Answer::Stopped]),
+        (Some(20), Ringing, vec![Answer::SnoozeStopped]),
+    ] {
+        let mut s = cut(seven());
+        press(&mut s, Stop, due() + 10 * SEC);
+        if let Some(asked) = asked {
+            let out = s.on_input(Asked, due() + asked * SEC);
+            assert_eq!(out, [AlarmAction::Persist]);
+            assert_eq!(s.on_input(Asked, due() + 2 * asked * SEC), []);
+        }
+        let s = restarted(&s, due() + 50 * SEC);
+        let mut s = restarted(&s, due() + 55 * SEC);
+        come_back(&mut s, due() + 60 * SEC);
+        let got = state(&mut s, running, true, due() + 61 * SEC);
+        assert_eq!(answers(&got), expected, "{asked:?} {running:?}");
+    }
+}
+
+#[test]
+fn an_answer_told_at_once_writes_nothing_more() {
+    let mut s = cut(seven());
+    come_back(&mut s, due() + 6 * SEC);
+    state(&mut s, Ringing, true, due() + 7 * SEC);
+    let writes = |actions: &[AlarmAction]| {
+        let persist = |a: &&AlarmAction| **a == AlarmAction::Persist;
+        actions.iter().filter(persist).count()
+    };
+    let now = due() + 5 * MIN;
+    s.answered(Answer::Stopped, now).unwrap();
+    // The end of the ring.
+    assert_eq!(writes(&s.on_input(Stop, now)), 1);
+    let idle = AlarmInput::ServerAlarm(Some(ServerAlarm {
+        state: Some(Idle),
+        next: Some(DUE + 86_400),
+        ..ServerAlarm::default()
+    }));
+    assert_eq!(writes(&s.on_input(idle, now + SEC)), 0);
+    assert_eq!(writes(&s.on_input(Tick, now + 2 * SEC)), 0);
 }

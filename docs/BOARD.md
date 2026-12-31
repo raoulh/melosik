@@ -108,6 +108,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-220](tasks/SQ-220.md) | M4A files: long ones play, a seek plays, no gap between tracks | in progress | — | implementer | reviewer, embedded-reviewer | 🔨 | files over 23 minutes refused, seek refused after an empty box, silence between tracks |
+| [SQ-218](tasks/SQ-218.md) | A one-shot alarm rings once, with or without the server | merged (PR #176) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-218/notes.md` (11 min), with the test LMS |
 | [SQ-217](tasks/SQ-217.md) | A ring is never left at the volume of the music | merged (PR #174) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-217/notes.md` (10 min), to be done with the one of SQ-213 |
 | [SQ-178](tasks/SQ-178.md) | Drawer: a plate over the cells, the 12.6 V jack in a slide | merged (PR #171) | — | hw-designer | hw-reviewer | ⏸ | human: print the drawer (`scratch/SQ-178/print/1-tiroir.3mf`), shorten four screws, cut the notch of the rear cap, then the assembly page `scratch/SQ-118/montage-tiroir.md` |
 | [SQ-213](tasks/SQ-213.md) | Right volume after a replugged card and in a ring that follows a notch | merged (PR #167) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the bridge unplugged then plugged back, `scratch/SQ-213/notes.md` |
@@ -470,11 +471,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - two very quick taps on the switch count as one.
 - Local alarm, left out of SQ-78 (reviews in `scratch/SQ-78/`):
   - an HTTP client is opened for each read of the list (`melosik/src/alarm.rs`);
-  - no test of a restart or a clock set back in the 30 s before a one-shot alarm; kept enabled by
-    that rule, then missed with the app off, it can ring at the next matching day;
 - Local alarm, left out of SQ-8 (limits in `software/alarm.md`):
   - no fade on the local stop;
-  - a one-shot alarm caught up locally stays enabled on the server;
   - the fallback beeps are computed on the audio thread: measure the cost on the board;
   - `cargo-mutants` misses: the format dispatch and header arithmetic of `decode_sound` and
     the waveform of `beeps` (`melosik-player/src/sound.rs`, 23), `Scheduler::is_snoozed` and
@@ -616,8 +614,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - `bin/README.md` does not say that `image_check` compares the `[eq]` of the board config with
     the test copy.
 - Supervisor, left out of SQ-75 (reviews in `scratch/SQ-75/`):
-  - a crashed app whose main thread is stuck looks alive to `supervise` as long as its ready file
-    is there;
   - two paths of `supervise` without a test: a pid used again by another process, a second TERM
     ignored;
   - `check_supervise` (`image.py`): one broken case has no red proof of its own;
@@ -682,13 +678,8 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Alarm deletion, left out of SQ-87 (reviews in `scratch/SQ-87/`):
   - a refused deletion clears the wait of a switch still unanswered (`view/delete.rs`, same in
     `alarm_refused` and `editor_refused`);
-  - the Stop told to LMS after a deletion is tried once; none is sent if the app restarted
-    during the snooze, so LMS may play the deleted alarm again;
-  - an alarm disabled by another client while it rings ends the local ring, LMS is not told;
   - offline, the banner of the page shows under the one of the question;
   - some guards were never removed to see their test fail (P-9): list in PR #56;
-  - with the switch for all alarms off in LMS, an alarm already unreadable keeps its local copy
-    enabled and rings here (`fetch_alarms`, `melosik/src/alarm.rs`);
 - Volume banner, Back and Browse, left out of SQ-94 (reviews in `scratch/SQ-94/`):
   - on a desktop, a resized window shifts the places kept in the levels above;
   - Browse left and opened again starts at the top of its first level;
@@ -777,7 +768,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     whole page, without changing the image: bound the painted area before the filter; it takes one
     frame per press, so a shorter flash passes; its failure message forgets `TouchPad`;
 - Alarm across a restart and a server cut, left out of SQ-112 (reviews in `scratch/SQ-112/`):
-  - the answer still to be told is not saved: a restart before the return of the server loses it;
   - after a cut of more than 300 s LMS starts the music again by itself, heard until our `stop`: only
     the player could refuse that stream;
   - a ring that crashes the app rings again at each restart, up to `alarm.ring_max_min`;
@@ -901,8 +891,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     would do (`night.slint`);
   - a Stop refused because the alarm queue is full empties the block without a word: hold it again;
   - two fingers on the screen: no test, how Slint delivers the second one is not known;
-  - the source picker keeps its mark on the old category when the source is changed elsewhere while
-    it is open (`browse_screen.rs`, `pick_for`);
   - nit: the comment on the order of the ring and the snooze in `melosik/src/ui.rs` is hard to read;
 - Change of track, left out of SQ-122 (reviews in `scratch/SQ-122/`):
   - a next cover that fails, or that a resize drops, is not asked again before the change;
@@ -928,8 +916,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     restarts;
   - "Replace" touched just before the screen applies a change of server still goes to the new
     server, as any other command would (`melosik/src/controller.rs`);
-  - a long name beside an error is split on two lines, a word can be cut in its middle
-    (`keyboard_screen.rs`);
 - Repeat and shuffle, left out of SQ-124 (reviews in `scratch/SQ-124/`):
   - a shuffle set by another controller is known 1.3 to 2.5 s later: a command sent in between can
     name the wrong row, and LMS has no guard against it;
@@ -995,8 +981,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - to fix with the About row: the test of the scroll mark "pulled past an end" proves nothing,
     since Slint already stops the list at its ends; two tests and a scene still hold row positions.
 - Spinners, left out of SQ-132 (reviews in `scratch/SQ-132/`):
-  - an opened album and the queue show skeletons without a spinner while they load, against the
-    SPEC;
   - a spinner seen during a slide or behind a dialog stands still.
 - State of the battery, left out of SQ-137 (reviews in `scratch/SQ-137/`):
   - no hysteresis around +50 mA: Charging and Mains may alternate at the end of a charge;
@@ -1053,7 +1037,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Licence notices, left out of SQ-153, before the first published image:
   - the kernel, U-Boot, the Wi-Fi driver and its firmware are built outside Buildroot: `make legal-info`
     does not list them, and it was never run for the rest of the image;
-  - the bridge firmware has no notices file;
   - the Rust standard library, and texts a crate keeps outside its root and `LICENSES/`, are absent;
   - the build covers the whole workspace, the notices only `-p melosik`: a feature enabled by a tool of
     the workspace could link a crate the file does not name, and `--check` would not see it, since it
@@ -1125,17 +1108,11 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     `melosik-net/tests/slimproto.rs`.
 - Search (SQ-121): the last searches cannot be erased from the screen; the source picker of an alarm
   has no search. Left by the reviews:
-  - `Searched` goes through `send`: with a read waiting and the queue full, "Busy" shows for nothing
-    (`melosik-ui/src/browse_screen.rs:711`);
-  - the count of Favorites is dropped when the keyboard opens and is only asked again on the next
-    visit of Browse (`melosik-ui/src/browse.rs:423`);
-  - a `searches.toml` edited by hand can show fewer than five searches: `take(5)` comes before the
-    filter (`melosik/src/searches.rs`);
   - a row of a plugin that says `action: none` and carries its own actions would do nothing: no such
     row seen;
-  - on the screen: a last search on two lines is tight in its row, a long entry is cut in the middle
-    of a word, the magnifier of the keyboard field does nothing; no capture of a search of today nor
-    of a dimmed "More…" row; SPEC lines 133 and 134 still speak of a clear key and of a day.
+  - on the screen: a last search on two lines is tight in its row, the magnifier of the keyboard
+    field does nothing; no capture of a search of today nor of a dimmed "More…" row; SPEC lines 133
+    and 134 still speak of a clear key and of a day.
 - Date and time (SQ-142): the parsed zones stay in memory, 1 to 3 MB by estimate, to be measured on
   the board with the time the list of cities takes to open.
 - Date and time, left out of SQ-142 (`scratch/SQ-142/review-ui-1-3fc6275.md`): a change that failed is
@@ -1305,6 +1282,14 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   go in, file the back of the key.
 - Built-in sound whose hardware volume refuses until its end: the music stays in software until the
   next opening of the output, thus quieter than asked.
+- One-shot alarms, left out of SQ-218 (reviews in `scratch/SQ-218/review/`):
+  - two "Once" alarms at the same minute without the server: one is turned off, the other rings on
+    another day; `fire_due` could turn off and owe every one-shot alarm due at the same time;
+  - a refused write of the alarm file is not tried again before the next change
+    (`melosik/src/alarm.rs`);
+  - a clock that jumps far ahead during the 30 s of a kept alarm turns it off without a ring;
+  - missed alarm: a clock ahead by more than 10 min rings it early without the server, then the
+    network sets the clock back while the server is still away: nothing rings at its real time.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;
@@ -1350,8 +1335,6 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Waveform, left out of SQ-80 (reviews in `scratch/SQ-80/`):
   - its pixels are painted again every second, as the bar's: elapsed and progress are fields of
     `NowData` with the texts; out of it, only a new bar would repaint the area;
-  - a tap is lost if the waveform and the bar swap between press and release: two `SeekArea`
-    (`melosik-ui/ui/now_playing.slint:134`, `:145`);
   - `SeekArea` has no accessible role or label, as the seek bar before it;
   - the bars not played yet are about 2.2:1 on a light cover (`--wave-off`,
     `design/ui/kit/kit.css:35`): a design question, after the look at one metre;

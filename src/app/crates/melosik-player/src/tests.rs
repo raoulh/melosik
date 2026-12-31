@@ -102,7 +102,7 @@ fn raw_le() -> StreamFormat {
 impl Rig {
     /// Opens a stream already holding `bytes`; the producer stays open if returned.
     fn stream(&mut self, s: StreamStart, bytes: &[u8], keep: bool) -> Option<StreamProducer> {
-        let (mut p, c) = stream_ring(256 * 1024);
+        let (mut p, c) = stream_ring(bytes.len().max(256 * 1024));
         p.write_all(bytes).unwrap();
         self.engine.handle(EngineCommand::Stream(s, c));
         keep.then_some(p)

@@ -1,9 +1,10 @@
 use std::io::{Cursor, Read};
+use std::time::Duration;
 
 use super::codecs::{AAC_M4A, on_a_ring};
 use super::levels::{FLAC, M4A, OGG, STEPS, STEPS_MP3, levels, refused};
 use super::mp4::M4a;
-use super::{AIFF, WAV};
+use super::{AIFF, WAV, play_whole};
 use melosik_core::StreamFormat;
 
 use crate::headers::Headers;
@@ -201,10 +202,10 @@ fn an_mp4_of_ninety_minutes_has_its_levels_and_plays() {
     let file = tables_of(90);
     assert!(file.len() > 900_000);
     assert_eq!(filtered(&file).unwrap(), file);
-    assert_eq!(
-        on_a_ring(2 << 20, StreamFormat::Aac, &file).unwrap().rate,
-        44_100
-    );
+    let got = levels(&file, Duration::from_millis(232)).unwrap();
+    assert!(got.levels()[32..].iter().all(|v| *v > 100), "{got:?}");
+    let (out, ev) = play_whole(StreamFormat::Aac, &file);
+    assert_eq!(out.len(), 2 * 10 * 1024, "{ev:?}");
 }
 
 #[test]

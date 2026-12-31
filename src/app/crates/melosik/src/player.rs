@@ -224,7 +224,8 @@ pub struct IoLinks {
     pub rename: watch::Sender<String>,
     /// The last name is not on disk.
     pub name_lost: watch::Receiver<bool>,
-    /// Starts the next search for a server at once.
+    /// Ends the wait of the player link: it searches for a server, or tries its own, at once.
+    /// Nothing happens while it is up or connecting.
     pub search_again: watch::Sender<()>,
     /// The next search of a player that found no server.
     pub next_search: watch::Receiver<Option<NextSearch>>,

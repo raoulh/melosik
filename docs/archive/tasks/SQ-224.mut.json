@@ -1,0 +1,56 @@
+{
+ "task": "SQ-224",
+ "repo": "melosik",
+ "mutants": [
+  {
+   "id": "gone-off-is-sent-off",
+   "file": "src/app/crates/melosik-ui/src/editor.rs",
+   "old": "            enabled: self.base.enabled || (self.seen_on && self.touched.schedule()),\n",
+   "new": "            enabled: self.base.enabled,\n",
+   "why": "A one-shot alarm rings while its owner sets its next time: OK sends it off, and the new time is missed.",
+   "expect": [
+    "an_alarm_gone_off_since_the_opening_is_sent_on_with_a_new_schedule_only"
+   ]
+  },
+  {
+   "id": "list-over-the-time-set-here",
+   "file": "src/app/crates/melosik-ui/src/editor.rs",
+   "old": "        if !self.touched.time {\n",
+   "new": "        if self.id.is_some() {\n",
+   "why": "A list read while the editor is open puts back the old time over the one just set, and OK sends the old one.",
+   "expect": [
+    "ok_sends_what_was_changed_here_over_the_list"
+   ]
+  },
+  {
+   "id": "retry-leaves-the-player-waiting",
+   "file": "src/app/crates/melosik/src/commands.rs",
+   "old": "                self.player_link.send_replace(());\n",
+   "new": "",
+   "why": "Retry brings the controller back while the player stays away for the rest of its delay: the screen works, nothing plays.",
+   "expect": [
+    "retry_wakes_the_player_link_even_when_the_lms_queue_is_full"
+   ]
+  },
+  {
+   "id": "kept-name-wins",
+   "file": "src/app/crates/melosik/src/alarm.rs",
+   "old": "            a.station = said.name(url).cloned().or(own).or_else(kept);\n",
+   "new": "            a.station = own.or_else(kept).or_else(|| said.name(url).cloned());\n",
+   "why": "A favorite renamed in LMS keeps its old name on the alarm for ever.",
+   "expect": [
+    "a_station_renamed_in_lms_takes_its_new_name"
+   ]
+  },
+  {
+   "id": "default-takes-the-old-list",
+   "file": "src/app/crates/melosik-ui/src/view.rs",
+   "old": "                self.alarm_volume.set_default(*volume);\n                self.refresh_editor_volume();\n",
+   "new": "                self.alarm_volume.set_default(*volume);\n                self.refresh_editor();\n",
+   "why": "A new default volume takes a list older than a switch back into the editor: OK turns off the alarm just turned on, and it is missed.",
+   "expect": [
+    "a_new_default_does_not_take_back_a_list_older_than_a_switch"
+   ]
+  }
+ ]
+}

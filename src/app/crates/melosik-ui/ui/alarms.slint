@@ -4,7 +4,7 @@ import { Theme } from "theme.slint";
 import { BigTime, TimeSize, WrittenTime } from "written_time.slint";
 import {
     AddButton, Banner, Button, CloudIcon, DragTap, DragWatch, Header, HeaderLeft, Lines, PlacedList,
-    PressLayer, RevealedKey, Rule, StatePanel, Switch, Tap
+    PressLayer, RevealedKey, Rule, ScrollMark, StatePanel, Switch, Tap
 } from "components.slint";
 
 export struct AlarmRow {
@@ -313,6 +313,12 @@ export component AlarmsPage inherits Rectangle {
         if Theme.strip: ColumnsMark {
             page-w: root.width;
             page-h: parent.height;
+            content: list.viewport-height;
+            above: -list.viewport-y;
+        }
+        // At some scales, a list that just fills its place comes out longer by a rounding.
+        if !Theme.strip && list.viewport-height > list.height + Theme.hairline: ScrollMark {
+            extra: root.width - root.height - parent.x;
             content: list.viewport-height;
             above: -list.viewport-y;
         }

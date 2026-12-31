@@ -45,6 +45,61 @@ fn an_alarm_opens_over_the_whole_row_and_its_switch_is_at_the_right_end() {
     }
 }
 
+/// The mark of the alarms list as (top, height), in canvas units: lighter than the page beside it.
+fn list_mark(ui: &AppWindow, (w, h): (u32, u32)) -> Option<(f32, f32)> {
+    let shot = render_capture(ui, w, h).unwrap();
+    let unit = h as f32 / 720.0;
+    let column = |back: f32| w - (back * unit) as u32;
+    let red = |back, y| i32::from(shot.pixel(column(back), y).r);
+    let lit: Vec<u32> = ((100.0 * unit) as u32..(576.0 * unit) as u32)
+        .filter(|&y| red(8.0, y) - red(3.0, y) > 40)
+        .collect();
+    let (first, last) = (*lit.first()?, *lit.last()?);
+    assert_eq!(lit.len() as u32, last + 1 - first, "one mark");
+    Some((first as f32 / unit, lit.len() as f32 / unit))
+}
+
+#[test]
+fn the_alarms_list_has_a_mark_only_when_longer_than_its_place() {
+    const TOP: f32 = 100.0;
+    let squares = [(720, 720), (480, 480), (1080, 1080)];
+    for size in squares.into_iter().chain(WIDE) {
+        let pitch = if size.0 == size.1 { 124.0 } else { PITCH };
+        for (list, rows, place) in [
+            ("alarms", 3.0, 476.0),
+            // The rows of an absent server just fill their place.
+            ("alarms-absent", 0.0, 300.0),
+            ("alarms-four-network-down", 4.0, 332.0),
+            ("alarms-six", 6.0, 476.0),
+        ] {
+            let ui = offscreen_window().unwrap();
+            show_scene(&ui, &scene_named(list), size.0, size.1).unwrap();
+            let found = list_mark(&ui, size);
+            let content = rows * pitch;
+            if content <= place {
+                assert_eq!(found, None, "{size:?} {list}");
+                continue;
+            }
+            let (top, high) = found.unwrap_or_else(|| panic!("{size:?} {list}: no mark"));
+            let near = |a: f32, b: f32| (a - b).abs() < 4.0;
+            assert!(near(top, TOP), "{size:?} {list}: {top}");
+            assert!(
+                near(high, place * place / content),
+                "{size:?} {list}: {high}"
+            );
+
+            let unit = size.1 as f32 / 720.0;
+            let at = |y: f32| (400.0 * unit, y * unit);
+            finger(&ui, 16, &[at(420.0), at(-80.0)]);
+            let (top, high) = list_mark(&ui, size).unwrap();
+            assert!(
+                near(top + high, TOP + place),
+                "{size:?} {list}: {top} {high}"
+            );
+        }
+    }
+}
+
 #[test]
 fn nothing_answers_between_two_alarms_nor_beside_them() {
     for size in WIDE {

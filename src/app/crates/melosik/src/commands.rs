@@ -49,6 +49,7 @@ pub struct CommandQueue {
     server: Option<mpsc::Sender<ServerCommand>>,
     power: Option<mpsc::Sender<PowerPress>>,
     searches: Option<mpsc::Sender<Words>>,
+    player_link: watch::Sender<()>,
     knob: Arc<AtomicBool>,
     activity: Arc<Activity>,
 }
@@ -76,6 +77,7 @@ impl CommandQueue {
             server: None,
             power: None,
             searches: None,
+            player_link: watch::Sender::default(),
             knob,
             activity,
         }
@@ -123,6 +125,16 @@ impl CommandQueue {
             ..self
         }
     }
+
+    /// Ends the wait of the player link before its next attempt, see
+    /// [`crate::player::IoLinks::search_again`]. Not in the queue of the LMS commands: a server
+    /// that does not answer is what fills it.
+    pub fn with_player_link(self, player_link: watch::Sender<()>) -> Self {
+        Self {
+            player_link,
+            ..self
+        }
+    }
 }
 
 impl CommandSink for CommandQueue {
@@ -150,7 +162,10 @@ impl CommandSink for CommandQueue {
                 self.preview.send_replace(percent);
                 Ok(())
             }
-            UiCommand::Reconnect => offer(&self.lms, ToLms::Reconnect),
+            UiCommand::Reconnect => {
+                self.player_link.send_replace(());
+                offer(&self.lms, ToLms::Reconnect)
+            }
             UiCommand::Setting(change) => offer(&self.settings, change),
             UiCommand::Network(command) => match &self.network {
                 Some(network) => offer(network, command),
@@ -258,6 +273,23 @@ mod tests {
         let queue = none.with_searches(to_searches);
         assert_eq!(queue.send(search()), Ok(()));
         assert_eq!(searches.try_recv(), Ok("jazz".into()));
+    }
+
+    #[test]
+    fn retry_wakes_the_player_link_even_when_the_lms_queue_is_full() {
+        let (queue, mut lms, _alarm) = queue(1);
+        let player_link = watch::Sender::default();
+        let mut link = player_link.subscribe();
+        let queue = queue.with_player_link(player_link);
+        queue.send(UiCommand::Snooze).unwrap();
+        assert!(!link.has_changed().unwrap());
+        assert_eq!(queue.send(UiCommand::Reconnect), Ok(()));
+        assert!(link.has_changed().unwrap());
+        link.mark_unchanged();
+        assert_eq!(queue.send(UiCommand::Reconnect), Err(Busy));
+        assert!(link.has_changed().unwrap());
+        assert_eq!(lms.try_recv(), Ok(ToLms::Reconnect));
+        assert!(lms.try_recv().is_err());
     }
 
     #[test]

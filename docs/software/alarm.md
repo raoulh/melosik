@@ -23,18 +23,20 @@ during a power cut. Task: SQ-8. The local alarm runs in the app (option A, D-22,
   screen shows this copy, kept with each alarm's source URL so that an edit from the screen does not
   reset it, and with the URL's name (`station`), so that the screen names the source without LMS.
   LMS gives the name only in `alarm playlists` ([lms.md](lms.md#alarms)): the scheduler keeps the
-  names of its copy when a sync brings none; a sync sends the alarms, then reads that list only for
-  a URL still unnamed, within the read timeout, and sends only the `(URL, name)` pairs it found,
-  which the scheduler applies to the current alarms of that URL; a URL the list does not hold is not
-  looked up again until the app restarts or the server changes. That list holds the favorites and
+  names of its copy when a sync brings none; a sync sends the alarms, then reads that list within
+  the read timeout, once per connection to the server when an alarm plays a URL, so that a favorite
+  renamed in LMS takes its new name here. The name LMS gives wins over the one kept; without the
+  server, without an answer or for a URL the list does not hold, the kept one stays. A renaming
+  made during a connection is seen at the next one. For a URL still unnamed, the list is asked
+  again at the next sync as long as it has not answered. That list holds the favorites and
   the saved playlists, not an album nor a radio that is not a favorite: a source picked on the
-  screen goes into the copy with the name of its row, once LMS took the alarm. A name is looked up
-  by URL and only when missing: a favorite renamed in LMS keeps its old name here, and rings the
-  same. A file without `station` reads as unnamed. The file also holds the player's switch for all
-  its alarms ([below](#the-players-switch)), the server's snooze duration, its default alarm volume,
-  the last occurrence that rang, so that a restart never rings it twice, the ring or the snooze
-  in progress, which a restart [takes up again](#after-a-restart), and what is still to be told to
-  the server: the [last answer](#answer-given-while-the-server-is-away) and the
+  screen goes into the copy with the name of its row, once LMS took the alarm. The name changes
+  nothing to what rings. A file without `station` reads as unnamed. The file also holds the
+  player's switch for all its alarms ([below](#the-players-switch)), the server's snooze
+  duration, its default alarm volume, the last occurrence that rang, so that a restart never
+  rings it twice, the ring or the snooze in progress, which a restart
+  [takes up again](#after-a-restart), and what is still to be told to the server: the
+  [last answer](#answer-given-while-the-server-is-away) and the
   [one-shot alarms rung without it](#one-shot-alarm-rung-without-the-server). These two are written
   only while they are owed: an answer or a ring that reaches the server at once costs no write.
 - An alarm rings at its own volume, or at the server's default for an alarm without one. LMS
@@ -785,7 +787,8 @@ rings only when both are on.
   when the switch goes off, but not when LMS disables the alarm because it rang. The switch of
   [another server](#ring-kept-when-the-server-changes) ends neither.
 - On the screen every alarm is off, and there is no next alarm. The editor saves the alarm's own
-  state, not the one shown.
+  state, not the one shown. An alarm seen on since the editor opened, then off, is saved on when
+  its time, its days or its repeat were changed there ([ui.md](ui.md#alarms-screen)).
 - An alarm turned on or added from the device turns the player's switch on too, once LMS took
   the alarm: the other alarms whose own state is on come back with it. When LMS takes the alarm
   but not the switch, the alarm shows off, with a banner that says so

@@ -223,10 +223,10 @@ fn a_dead_output_sleeps_until_its_reopen() {
     r.out.with(|o| o.failing_writes = 1);
     r.stream(start(raw_le(), true), RAW, false);
     r.until_match(is_lost);
-    // The rest of the stream is decoded first, without waiting.
+    // The rest of the stream is decoded first, with the shortest wait.
     let wait = (0..100)
         .map(|_| r.engine.step())
-        .find(|s| *s != Step::Idle(Duration::ZERO))
+        .find(|s| *s != Step::Idle(Duration::from_millis(1)))
         .unwrap();
     let Step::Idle(wait) = wait else {
         panic!("the output is closed, got {wait:?}")

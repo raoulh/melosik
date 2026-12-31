@@ -23,6 +23,9 @@ use crate::transition::{fade, mix};
 const PROBE_STEP: usize = 2048;
 const WAITING: Duration = Duration::from_millis(5);
 const IDLE: Duration = Duration::from_millis(500);
+/// Between two steps that write nothing. A wait of zero does not block: the thread would hold the
+/// core for as long as the queue takes to fill, past what `RLIMIT_RTTIME` allows.
+const BUSY: Duration = Duration::from_millis(1);
 /// Between two tries of a missing device that nobody waits for.
 const REST_RETRY: Duration = Duration::from_secs(30);
 /// Between two tries of a hardware volume that refuses 0 dB for the alarm sound.
@@ -46,6 +49,9 @@ const COMMON_FORMATS: [OutputFormat; 2] = [
 const MAX_BOUNDARIES: usize = 8;
 /// Room kept in the queue for one more decoded packet.
 const PACKET: usize = 8192;
+/// Packets a step may decode for no sound. They leave the budget of samples whole, and a damaged
+/// HE-AAC one costs a decoder: a buffered run of them would hold the thread until it is killed.
+const EMPTY_PACKETS: usize = 2;
 pub(crate) const UNITY: i64 = 0x1_0000;
 /// Bound of the 16.16 product of two gains, as in squeezelite: the result stays below 2^31.
 pub(crate) const GAIN_MAX: i64 = 0x7fff_ffff_ffff;
@@ -127,7 +133,7 @@ impl Act {
         match self {
             Self::Idle => IDLE,
             Self::Waiting => WAITING,
-            Self::Busy => Duration::ZERO,
+            Self::Busy => BUSY,
         }
     }
 }
@@ -351,6 +357,11 @@ pub struct Engine<O: AudioOutput> {
     delay_read: bool,
     delay_warned: bool,
     skip_frames: u64,
+    /// The last step dropped frames instead of writing them.
+    skipped: bool,
+    /// Packets the last step decoded for no sound. At `EMPTY_PACKETS`, it stopped before the
+    /// stream ran dry.
+    empty: usize,
     scratch: Vec<i32>,
     /// Output of the rate conversion, swapped with `scratch`: both keep their allocation.
     converted: Vec<i32>,
@@ -437,6 +448,8 @@ impl<O: AudioOutput> Engine<O> {
             delay_read: true,
             delay_warned: false,
             skip_frames: 0,
+            skipped: false,
+            empty: 0,
             scratch: Vec::new(),
             converted: Vec::new(),
             tail: None,
@@ -712,7 +725,15 @@ impl<O: AudioOutput> Engine<O> {
         self.publish();
         let closes_in = self.close_when_idle();
         if wrote > 0 {
-            return Step::Wrote(wrote);
+            // Only a write blocks: not a skip, nor the frames a group is late by without a device.
+            // Packets without sound can take the time of the frames written: the output has room
+            // for the next ones at once.
+            let late = self.fmt.is_none() && self.left_until(self.heard_until).is_none();
+            return if std::mem::take(&mut self.skipped) || late || self.empty > 0 {
+                Step::Idle(BUSY)
+            } else {
+                Step::Wrote(wrote)
+            };
         }
         let mut wait = decoded.wait();
         for left in [closes_in, probes_in].into_iter().flatten() {
@@ -893,6 +914,7 @@ impl<O: AudioOutput> Engine<O> {
     }
 
     fn decode_some(&mut self) -> Act {
+        self.empty = 0;
         let cap = self.cap_samples();
         let Some(t) = self.track.as_mut() else {
             return Act::Idle;
@@ -901,8 +923,15 @@ impl<O: AudioOutput> Engine<O> {
             if t.ring.available() < t.wait_for && !t.ring.ended() {
                 return Act::Waiting;
             }
+            let from = self.clock.monotonic();
             match Decoder::open(t.start.format, &t.src) {
                 Ok(Some(d)) => {
+                    let ms = self
+                        .clock
+                        .monotonic()
+                        .saturating_duration_since(from)
+                        .as_millis();
+                    tracing::debug!(ms, "decoder opened");
                     let f = d.format();
                     let to = target_rate(&self.cfg, f.rate);
                     let ch = usize::from(f.channels);
@@ -1006,7 +1035,10 @@ impl<O: AudioOutput> Engine<O> {
         let queued =
             |q: &VecDeque<i32>, m: &Option<Mix>| q.len() - m.as_ref().map_or(0, Mix::pending);
         let room = t.stage.as_ref().map_or(PACKET, |s| s.bound(PACKET));
-        while budget > 0 && queued(&self.queue, &self.mix) + self.scratch.len().max(room) <= cap {
+        while budget > 0
+            && self.empty < EMPTY_PACKETS
+            && queued(&self.queue, &self.mix) + self.scratch.len().max(room) <= cap
+        {
             let bound = match dec.packet_bound() {
                 Ok(b) => b.min(t.ring.capacity() / 2),
                 Err(e) => {
@@ -1031,7 +1063,12 @@ impl<O: AudioOutput> Engine<O> {
                     budget = budget.saturating_sub(decoded);
                     rise(&mut self.scratch, ch, &mut t.faded, t.fade_in);
                     feed(&mut self.queue, &mut self.mix, &mut self.scratch);
-                    act = Act::Busy;
+                    if decoded > 0 {
+                        act = Act::Busy;
+                    } else {
+                        self.empty += 1;
+                        act = act.max(Act::Waiting);
+                    }
                 }
                 Ok(Progress::Wait) => return act.max(Act::Waiting),
                 Ok(Progress::End) => {
@@ -1328,7 +1365,9 @@ impl<O: AudioOutput> Engine<O> {
         if playable == 0 {
             self.heard_until = None;
             if self.track.is_some() {
-                if self.played && !self.starved && !self.switching() {
+                // Past the bound of packets, the stream is there and the next step goes on.
+                let dry = self.empty < EMPTY_PACKETS;
+                if self.played && !self.starved && !self.switching() && dry {
                     self.starved = true;
                     self.status.starvations.fetch_add(1, Relaxed);
                     tracing::warn!(
@@ -1388,11 +1427,13 @@ impl<O: AudioOutput> Engine<O> {
                 self.emit(PlayerEvent::TrackStarted);
             }
         }
-        let mut n = playable.min(self.cfg.chunk_frames * ch);
-        if let Some(b) = self.boundaries.front() {
-            n = n.min(b.at);
-        }
+        let mut n = self
+            .boundaries
+            .front()
+            .map_or(playable, |b| b.at.min(playable));
         n -= n % ch;
+        // All at once: a wait follows each skip, and the output would run dry over a skip made of
+        // many small ones.
         if self.skip_frames > 0 {
             let left = usize::try_from(self.skip_frames).unwrap_or(usize::MAX);
             let n = n.min(left.saturating_mul(ch));
@@ -1402,8 +1443,10 @@ impl<O: AudioOutput> Engine<O> {
             self.skip_frames -= frames as u64;
             self.timeline.skip(frames as u64);
             self.update_elapsed(want.rate);
+            self.skipped = true;
             return frames;
         }
+        n = n.min(self.cfg.chunk_frames * ch);
         // Taken out of the queue once written only: what the device did not take is played when
         // it is back.
         let mut chunk = std::mem::take(&mut self.chunk);

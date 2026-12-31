@@ -20,6 +20,7 @@ mod failed_seams;
 pub(crate) mod faulty;
 mod gapless;
 mod gaps;
+mod he_aac;
 mod headers;
 mod hostile;
 mod idle;
@@ -60,6 +61,9 @@ const RAW: &[u8] = include_bytes!("../tests/fixtures/sine.raw");
 const MP3: &[u8] = include_bytes!("../tests/fixtures/sine.mp3");
 const MP3_REFERENCE: &[u8] = include_bytes!("../tests/fixtures/sine.mp3.raw");
 const MP3_32K: &[u8] = include_bytes!("../tests/fixtures/sine32.mp3");
+
+/// The most the reader takes from a stream ahead of what it decodes.
+const READ: usize = 2048;
 
 struct Rig {
     engine: Engine<MemoryOutput>,
@@ -123,6 +127,30 @@ impl Rig {
             }
         }
         panic!("the awaited event never came, saw {seen:?}");
+    }
+
+    /// Steps until the stream has `free` bytes of room, taking `most` bytes at a time from it.
+    /// Every step has to write, whether it waits after that or not. Gives the number of steps.
+    #[track_caller]
+    fn feed(&mut self, p: &StreamProducer, free: usize, most: usize) -> usize {
+        for n in 0..10_000 {
+            let before = p.slots();
+            if before >= free {
+                return n;
+            }
+            let written = self.out.with(|o| o.samples.len());
+            let step = self.engine.step();
+            let waits = step == Step::Idle(Duration::from_millis(1));
+            assert!(
+                waits || matches!(step, Step::Wrote(_)),
+                "{step:?} at {before}"
+            );
+            let wrote = self.out.with(|o| o.samples.len()) > written;
+            assert!(wrote, "silent at {before}");
+            let taken = p.slots() - before;
+            assert!(taken <= most, "{taken} bytes taken at {before}");
+        }
+        panic!("the stream is not read any more");
     }
 
     fn cmd(&mut self, c: PlayerCommand) {
@@ -390,14 +418,15 @@ fn the_flac_packet_bound_comes_from_streaminfo() {
     assert_eq!(dec.packet_bound(), Ok(3050 + 1024));
 }
 
-#[test]
-fn a_burst_of_corrupt_packets_on_a_slow_stream_keeps_playing() {
-    // Frames 2 to 9 of sine.mp3 keep valid headers but their side info is a decode error: a
-    // part2_3_length of 0 below scale factors that need bits. A main_data_begin of 0 keeps the
-    // decoder from skipping them silently after the previous one failed.
+/// Where frames 2 to 9 of `MP3` start.
+const MP3_FRAMES: [usize; 8] = [1252, 1879, 2506, 3133, 3760, 4387, 5014, 5641];
+
+/// `MP3` whose frames 2 to 9 are refused. They keep valid headers but their side info is a decode
+/// error: a part2_3_length of 0 below scale factors that need bits. A main_data_begin of 0 keeps
+/// the decoder from skipping them silently after the previous one failed.
+fn corrupt_mp3() -> Vec<u8> {
     let mut bytes = MP3.to_vec();
-    let bad = [1252, 1879, 2506, 3133, 3760, 4387, 5014, 5641];
-    for at in bad {
+    for at in MP3_FRAMES {
         assert_eq!(bytes[at..at + 2], [0xff, 0xfb]);
         let side = at + 4;
         bytes[side] = 0;
@@ -406,6 +435,42 @@ fn a_burst_of_corrupt_packets_on_a_slow_stream_keeps_playing() {
         bytes[side + 3] = 0;
         bytes[side + 6] |= 0x78;
     }
+    bytes
+}
+
+#[test]
+fn a_buffered_burst_of_corrupt_packets_is_skipped_two_per_step() {
+    const RUN: usize = 300;
+    let corrupt = corrupt_mp3();
+    let [from, .., last, to] = MP3_FRAMES;
+    let size = to - last;
+    // Without the first frame, which tells the length of the track.
+    let lead = MP3[from..to].repeat(43);
+    let burst = corrupt[last..to].repeat(RUN);
+    let bytes = [&lead[..], &burst, &MP3[from..to].repeat(2), &MP3[to..]].concat();
+    let mut r = rig(EngineConfig::default(), MemoryOutput::new());
+    let p = r
+        .stream(start(StreamFormat::Mp3, true), &bytes, true)
+        .unwrap();
+    let first = p.slots() + lead.len();
+    let mut ev = r.until(&PlayerEvent::TrackStarted);
+    r.feed(&p, first - READ, usize::MAX);
+    let mut steps = r.feed(&p, first + 2 * READ, usize::MAX);
+    steps += r.feed(&p, first + burst.len() - 2 * size, 2 * size + READ);
+    steps += r.feed(&p, first + burst.len() + READ, usize::MAX);
+    assert!(steps >= RUN / 2, "{steps} steps");
+    drop(p);
+    ev.extend(r.until(&PlayerEvent::PlaybackEnded));
+    assert!(
+        !ev.iter().any(|e| matches!(e, PlayerEvent::DecodeError(_))),
+        "{ev:?}"
+    );
+    assert_eq!(r.status.underruns.load(Relaxed), 0);
+}
+
+#[test]
+fn a_burst_of_corrupt_packets_on_a_slow_stream_keeps_playing() {
+    let bytes = corrupt_mp3();
     let mut r = rig(EngineConfig::default(), MemoryOutput::new());
     let (mut p, c) = stream_ring(256 * 1024);
     let head = StreamStart {
@@ -430,7 +495,9 @@ fn a_burst_of_corrupt_packets_on_a_slow_stream_keeps_playing() {
         "{ev:?}"
     );
     let (whole, _) = play_whole(StreamFormat::Mp3, &bytes);
-    assert!(whole.len() <= play_whole(StreamFormat::Mp3, MP3).0.len() - bad.len() * 1152 * 2);
+    assert!(
+        whole.len() <= play_whole(StreamFormat::Mp3, MP3).0.len() - MP3_FRAMES.len() * 1152 * 2
+    );
     assert_eq!(r.out.samples(), whole);
 }
 

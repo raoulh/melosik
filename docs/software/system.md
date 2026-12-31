@@ -118,8 +118,9 @@ what each file is, and `SHA256SUMS`, written last. It refuses an image built fro
 files, a worktree with modified files, and a container changed since the image.
 
 Each Rust library is compared with its checksum in the `Cargo.lock` of the image. One that the
-image takes from a folder of this repository, such as `src/app/vendor/i-slint-backend-linuxkms`, is
-not in `crates/`: the published one is not the one in the image. `README.txt` names it, with its
+image takes from a folder of this repository, such as `src/app/vendor/i-slint-backend-linuxkms` or
+`src/app/vendor/ruaac`, is not in `crates/`: the published one is not the one in the image.
+`README.txt` names it, with its
 folder in the archive of this repository.
 
 The first publication of an image must join:

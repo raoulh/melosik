@@ -478,6 +478,36 @@ fn a_group_without_its_device_wakes_once_per_block() {
     assert!(wakes <= blocks + 10, "{wakes} wakes for {blocks} blocks");
 }
 
+/// The group went on while the alarm sound was asked for: its track is caught up without a write.
+#[test]
+fn a_group_without_its_device_waits_between_the_steps_that_catch_up() {
+    let (mut r, clock, _) = grouped(usize::MAX, 88_200);
+    run(&mut r, &clock, MS(20), 10);
+    r.cmd(PlayerCommand::PlayLocal(alarm(1 << 20)));
+    run(&mut r, &clock, MS(20), 50);
+    r.cmd(PlayerCommand::StopLocal);
+    let mut busy = 0;
+    let mut caught_up = 0;
+    for _ in 0..200 {
+        match r.engine.step() {
+            Step::Idle(wait) => {
+                assert!(!wait.is_zero());
+                caught_up += usize::from(wait == MS(1));
+                busy = 0;
+                clock.advance(wait);
+            }
+            step => {
+                busy += 1;
+                assert!(busy < 2, "{step:?} without a wait before it");
+            }
+        }
+        if caught_up > 0 && busy > 0 {
+            break;
+        }
+    }
+    assert!(caught_up > 20, "{caught_up} steps to catch up");
+}
+
 #[test]
 fn a_group_runs_through_its_track_without_the_device() {
     let (mut r, clock, _) = grouped(usize::MAX, 44_100);

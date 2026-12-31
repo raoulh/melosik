@@ -845,7 +845,9 @@ by `melosik-player/tests/levels_memory.rs`. Peak heap of the decoding, measured 
 | FLAC 24/192, blocks of 4096 | 460 KiB |
 | FLAC 24/192, blocks of 32768, not compressed | 838 KiB |
 | MP3 with a 3 MiB picture | 431 KiB |
-| AAC, in ADTS or MP4 | 158 KiB |
+| AAC-LC in MP4 | 159 KiB |
+| AAC-LC in ADTS, one more decoder being opened to look for HE-AAC | 320 KiB |
+| HE-AAC v1 and v2, in ADTS or MP4 | 346 to 356 KiB |
 | AAC in MP4, tables of 25 minutes | 736 KiB |
 | AAC in MP4, tables of 90 minutes | 1182 KiB |
 | MP4, one table of 2 MiB | 2206 to 3233 KiB |

@@ -127,8 +127,8 @@ fn what_an_older_image_kept_is_computed_again_in_its_place() {
     cache.put(&a, &Kept::Never);
     let names = dir.names();
     let path = dir.0.join(&names[0]);
-    let levels_before = [&b"MWF1L"[..], &[7; Waveform::LEVELS]].concat();
-    for older in [&b"MWF1N"[..], &levels_before] {
+    let levels_before = [&b"MWF2L"[..], &[7; Waveform::LEVELS]].concat();
+    for older in [&b"MWF2N"[..], &levels_before] {
         std::fs::write(&path, older).unwrap();
         let cache = WaveformCache::new(&dir.0);
         cache.clean();

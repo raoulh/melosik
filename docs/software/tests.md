@@ -33,7 +33,9 @@ green in CI.
   50 KB each: encoded once in the bench image (`sox`, `flac`, `lame`), or with ffmpeg from a
   dated snapshot in its base image for AAC, ALAC and Vorbis, and committed under
   `tests/fixtures/` of `melosik-player`, with the command that regenerates them, so the unit
-  tests need no container. Small captured frames (SlimProto, Cometd, SlimBrowse JSON) are
+  tests need no container. No free encoder at hand makes HE-AAC: a script there (`he_aac.py`) adds
+  the data of the doubled band and of the stereo to an AAC-LC core made by ffmpeg.
+  Small captured frames (SlimProto, Cometd, SlimBrowse JSON) are
   committed under `tests/fixtures/` of their crate.
 
 ## What CI runs, in order

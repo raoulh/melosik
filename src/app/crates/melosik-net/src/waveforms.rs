@@ -12,7 +12,7 @@ pub const MAX_FILES: u64 = 2000;
 
 /// To be changed with the way levels are computed, or when more files can be decoded: what is
 /// kept is then computed again.
-const MAGIC: &[u8; 4] = b"MWF2";
+const MAGIC: &[u8; 4] = b"MWF3";
 const LEVELS: u8 = b'L';
 const NEVER: u8 = b'N';
 const HEADER: usize = MAGIC.len() + 1;

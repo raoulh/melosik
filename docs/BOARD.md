@@ -107,6 +107,7 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
+| [SQ-223](tasks/SQ-223.md) | HE-AAC radios and files play at their full bandwidth | merged (PR #187) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board check in `scratch/SQ-223/notes.md`, about 31 min |
 | [SQ-230](tasks/SQ-230.md) | Short power cuts do not bring an older version back | merged (PR #186) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board check in `scratch/SQ-230/notes.md` (power cuts, serial console) |
 | [SQ-228](tasks/SQ-228.md) | A slow menu page no longer holds the keys | merged (PR #183) | — | implementer | reviewer | ⏸ | human: on-board check in `scratch/SQ-228/notes.md` (4 min), with a slow menu |
 | [SQ-221](tasks/SQ-221.md) | a one-shot alarm rung by a wrong clock rings at its real time | merged (PR #179) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board protocol in `scratch/SQ-221/notes.md` (13 min, by day), with the test LMS |
@@ -1258,9 +1259,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
 - Built-in sound whose hardware volume refuses until its end: the music stays in software until the
   next opening of the output, thus quieter than asked.
 - M4A, left out of SQ-220 (limits in `software/audio.md`):
-  - ADTS keeps its gap between two tracks; HE-AAC is not decoded: the implicit form plays its LC
-    core at half rate, the explicit one is refused. To study: a newer symphonia, or letting LMS
-    transcode it;
+  - ADTS keeps its gap between two tracks;
   - an empty box lost in the middle of a box that others follow is still refused;
   - Ogg Vorbis and Opus have no seek test on the bench;
   - opening parses the kept header again at each try, about nine times its size in all when the
@@ -1306,6 +1305,21 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
     same; the watchdog stops the app afterwards;
   - the read of `confirmed.toml` has no time limit: with a `/data` that no longer answers nothing
     is confirmed, and the guard restarts the board after 5 min.
+- HE-AAC, left out of SQ-223 (reviews in `scratch/SQ-223/`):
+  - the first opening of the decoder on an AAC-LC track took 41 ms on the board, for an output that
+    holds 40: to be measured, first and following tracks, on the `decoder opened` line of the log;
+    if each one is that long, open off the audio thread;
+  - a radio that starts in AAC-LC and turns to HE-AAC without a new stream stays without treble;
+  - an AAC-LC track that cannot be read from its packet 2 to 4 is refused at once, where the first
+    packets used to play;
+  - files with channel configuration 0 are still refused;
+  - packets refused after a full decode in HE-AAC v2, two out of three, cost more than the sound of
+    a step (24 ms for 21, computed): the sound may break, the app goes on; no such file was made;
+  - in a file damaged almost everywhere, a good packet alone may start the 30 s of the alarm again,
+    or stop the built-in sound for a moment: very narrow, and it ends with the file;
+  - the case of the LMS bench waits for P-19 (`scratch/SQ-223/bench-case.patch`).
+- Local alarm, read in the code and not reproduced: a stream that starved and comes back on the same
+  connection while the built-in sound plays does not take over; the alarm rings all the same.
 - Page slides, left out of SQ-97 (reviews in `scratch/SQ-97/`):
   - the levels of Browse do not slide: decided with the frame rates of the board;
   - the alarm editor and the dialogs show at once, without a slide;

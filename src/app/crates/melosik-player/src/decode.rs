@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Read};
 use std::ops::Range;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
@@ -11,13 +12,17 @@ use symphonia::core::codecs::audio::well_known::{
 };
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
 use symphonia::core::codecs::registry::CodecRegistry;
+use symphonia::core::common::Tier;
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::well_known::FORMAT_ID_ADTS;
 use symphonia::core::formats::{FormatOptions, FormatReader, Track, TrackType};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ReadOnlySource};
 use symphonia::core::meta::MetadataOptions;
+use symphonia::core::packet::Packet;
+use symphonia::core::units::TimeBase;
 
+use crate::aac::{self, CORE_FRAME};
 use crate::adts::Frames;
 use crate::contained::{Contained, contain};
 use crate::flac::{self, Scan};
@@ -31,6 +36,11 @@ const MAX_CHANNELS: u16 = 8;
 const READ_CAP: usize = 2048;
 /// Packet size assumed for a codec whose parameters do not bound it.
 const UNKNOWN_PACKET: usize = 64 * 1024;
+/// Units of an AAC track read by the opening, to find what its header does not tell. The data
+/// looked for is in every unit: more than one is for a stream joined on a damaged one.
+const LOOK_UNITS: usize = 4;
+/// Reads for these units, at most: some give a packet of another track or a false syncword.
+const LOOK_READS: usize = 32;
 
 /// A stream consumer that the engine and the decoder both hold: the engine rewinds it when
 /// the stream could not be recognised yet, symphonia reads it through its own buffer.
@@ -215,6 +225,10 @@ pub(crate) enum Chain {
         left: Option<u64>,
         /// What an AAC track of an MP4 holds besides its priming and padding, when it tells.
         music: Option<Range<u64>>,
+        /// Packets read by the opening, still to decode.
+        ahead: VecDeque<Packet>,
+        /// Frames of the output in one unit of the times of the packets.
+        scale: u64,
     },
     Raw {
         src: Shared,
@@ -344,7 +358,7 @@ impl Chain {
             MediaSourceStreamOptions::default(),
         );
         // Every container is told by its first bytes: an extension hint changes nothing.
-        let reader = symphonia::default::get_probe()
+        let mut reader = symphonia::default::get_probe()
             .probe(
                 &Hint::new(),
                 mss,
@@ -352,7 +366,7 @@ impl Chain {
                 MetadataOptions::default(),
             )
             .map_err(|e| e.to_string())?;
-        let (track, params, format) = audio_track(reader.as_ref())?;
+        let (track, params, mut format) = audio_track(reader.as_ref())?;
         let mut bound = packet_bound(params, usize::from(format.channels), format.rate);
         // The MP4 reader also reads the samples of the other tracks, whatever their size; the
         // whole file is on the server, so a large bound costs no delay.
@@ -364,19 +378,39 @@ impl Chain {
         }
         let id = track.id;
         let pre_skip = pre_skip(track, params);
+        let (times, length) = (track.time_base, track.num_frames);
+        let mut params = params.clone();
         let adts = reader.format_info().format == FORMAT_ID_ADTS;
         let told = mp4::taken(&found).filter(|t| t.id == id);
         let left = told.map(|t| t.samples);
+        let mut ahead = VecDeque::new();
+        let (mut frame, mut scale) = (CORE_FRAME, 1);
+        if let Some(mut config) = aac::header(&params) {
+            if aac::untold(&config) {
+                ahead = first_units(reader.as_mut(), id, left, adts)?;
+                config = aac::look(config, &ahead);
+            }
+            if let Some(he) = aac::he(&config) {
+                aac::describe(&mut params, &he);
+                format = checked(he.output_sample_rate(), aac::CHANNELS)?;
+                frame = he.frame_length() as u64;
+                if times == TimeBase::try_from_recip(he.sample_rate()) {
+                    scale = frame / CORE_FRAME;
+                }
+            }
+        }
         let music = told
             .filter(|_| params.codec == CODEC_ID_AAC)
-            .and_then(|t| t.music());
-        let frames = music.as_ref().map(|m| m.end - m.start).or(track.num_frames);
-        let dec = new_decoder(params)?;
+            .and_then(|t| t.music(frame, scale));
+        let length = length.map(|n| n.saturating_mul(scale));
+        let frames = music.as_ref().map(|m| m.end - m.start).or(length);
+        let dec = new_decoder(&params)?;
         // Tells a stream sent as is from one transcoded by the server.
         tracing::info!(
             container = reader.format_info().short_name,
             codec = dec.codec_info().short_name,
             rate = format.rate,
+            channels = format.channels,
             "decoding"
         );
         Ok(Self::Sym {
@@ -393,6 +427,8 @@ impl Chain {
             pre_skip,
             left,
             music,
+            ahead,
+            scale,
         })
     }
 
@@ -441,6 +477,7 @@ impl Chain {
         #[cfg(test)]
         crate::tests::faulty::trip_bound(self.format().rate);
         match self {
+            Self::Sym { ahead, .. } if !ahead.is_empty() => 0,
             Self::Sym {
                 src,
                 bound,
@@ -474,12 +511,17 @@ impl Chain {
                 pre_skip,
                 left,
                 music,
+                ahead,
+                scale,
                 ..
             } => loop {
                 if *left == Some(0) {
                     return drain(src);
                 }
-                let next = reader.next_packet();
+                let next = match ahead.pop_front() {
+                    Some(packet) => Ok(Some(packet)),
+                    None => reader.next_packet(),
+                };
                 // The engine waits for a packet bound of bytes before decoding; a reader that
                 // still runs dry is left mid-packet and cannot resume.
                 if src.with(StreamConsumer::take_blocked) {
@@ -510,6 +552,7 @@ impl Chain {
                     lock(walk).took();
                 }
                 let at = u64::try_from(packet.pts.get()).unwrap_or(0);
+                let at = at.saturating_mul(*scale);
                 *left = left.map(|n| n.saturating_sub(1));
                 // One corrupt packet costs its few milliseconds, not the track. An Opus
                 // track ends on it, as squeezelite does.
@@ -694,6 +737,33 @@ fn alac_frame(cookie: &[u8]) -> Option<usize> {
     Some(verbatim.max(largest))
 }
 
+// A ring found dry here is an error too: the opening starts over once it has filled up.
+fn first_units(
+    reader: &mut dyn FormatReader,
+    track: u32,
+    left: Option<u64>,
+    adts: bool,
+) -> Result<VecDeque<Packet>, String> {
+    let most = left
+        .and_then(|n| usize::try_from(n).ok())
+        .map_or(LOOK_UNITS, |n| n.min(LOOK_UNITS));
+    let mut units = VecDeque::with_capacity(most);
+    for _ in 0..LOOK_READS {
+        if units.len() == most {
+            break;
+        }
+        match reader.next_packet() {
+            Ok(Some(p)) if p.track_id == track => units.push_back(p),
+            Ok(Some(_)) => {}
+            Ok(None) => break,
+            Err(SymError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => break,
+            Err(SymError::DecodeError(_) | SymError::Unsupported(_)) if adts => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Ok(units)
+}
+
 // Checked before any buffer is sized from them: LMS sends whatever its scanner found.
 fn audio_track(
     reader: &dyn FormatReader,
@@ -704,7 +774,9 @@ fn audio_track(
     let Some(CodecParameters::Audio(params)) = &track.codec_params else {
         return Err("no audio track".into());
     };
-    let (Some(rate), Some(ch)) = (params.sample_rate, params.channels.as_ref()) else {
+    // The table of an MP4 file has no room for 96 kHz, and may hold any rate for AAC.
+    let told = aac::header(params).map(|c| c.sample_rate());
+    let (Some(rate), Some(ch)) = (told.or(params.sample_rate), params.channels.as_ref()) else {
         return Err("sample rate or channels unknown".into());
     };
     Ok((track, params, checked(rate, ch.count())?))
@@ -713,6 +785,7 @@ fn audio_track(
 pub(crate) static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
     let mut codecs = CodecRegistry::new();
     symphonia::default::register_enabled_codecs(&mut codecs);
+    codecs.register_audio_decoder_at_tier::<aac::HeAac>(Tier::Preferred);
     #[cfg(feature = "opus")]
     codecs.register_audio_decoder::<symphonia_opus::OpusDecoder>();
     #[cfg(test)]

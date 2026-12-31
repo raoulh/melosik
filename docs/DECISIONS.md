@@ -4,6 +4,17 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-66 — HE-AAC is decoded by our own copy of ruaac (2026-12-31): decided
+symphonia keeps AAC-LC. HE-AAC v1 and v2 go to a copy of the crate `ruaac` 0.2.0 (MIT) kept in
+`src/app/vendor/`, whose six `unsafe` blocks are replaced by checked accesses. Reasons: compared
+with ffmpeg on six web radios, it differs only while the stereo of three of them starts, for 50
+ms; it allocates nothing while it plays, survives damaged streams better than the others, and
+takes 5 % of the core of the RV1106. Left out: libfdk-aac (its license is not compatible with the
+GPL), the ports of FFmpeg without its notices, and the decoders that need 60 to 90 % of the core.
+
+Prices accepted: the crate is young and has one author, so we maintain the copy; its parametric
+stereo is the baseline one, so the stereo image is approximate on a stream with 34 bands or phases.
+
 ## D-65 — A known version gives its tries back as soon as it runs (2026-12-31): decided
 A version confirmed once on a device is confirmed again a few seconds after the app runs, instead of
 one minute after its start (D-37, D-59). Reason: each start uses a try of its slot, and three power

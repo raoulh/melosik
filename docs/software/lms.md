@@ -990,7 +990,7 @@ executes them and reports where it is. Fields read off squeezelite 1.9.9 (`slimp
 
 The player's HELO lists `alc,aac,ogg,flc,mp3,pcm` after `Model`, `ModelName` and
 `MaxSampleRate`, and `strm` names the format of each stream with one letter: `f`, `m`, `p`,
-`a` (AAC, in MP4 or ADTS), `l` (ALAC in MP4) and `o` (Vorbis in Ogg). Any other letter
+`a` (AAC and HE-AAC, in MP4 or ADTS), `l` (ALAC in MP4) and `o` (Vorbis in Ogg). Any other letter
 answers `STMf` then `STMn`, and no stream is opened. LMS sends a file as is when its format
 is listed and transcodes it otherwise, so a file in a format missing from the list still
 plays if the server has a converter for it. The order matters: LMS prefers the capability
@@ -1001,7 +1001,8 @@ another type to `alc`, `aac` or `ogg`, except `sls aac`: an `sls` file is now se
 instead of `flc`. The other types still go to `flc` first. What each
 format decodes, and the MP4 files LMS transcodes anyway: [audio.md](audio.md#formats).
 
-- Bench: `bin/test <wt> lms_bench` plays the AAC (MP4 and ADTS), ALAC and Vorbis fixtures
+- Bench: `bin/test <wt> lms_bench` plays the AAC (MP4 and ADTS), HE-AAC (MP4), ALAC and Vorbis
+  fixtures
   through LMS, one request each. The player's log shows each one opened as sent, in its own
   container, and the capture holds each track's 440 Hz / 660 Hz sine, at its level and
   length. Queued in one playlist, these quarter-second tracks are too short for LMS to send

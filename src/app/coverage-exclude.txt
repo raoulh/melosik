@@ -10,6 +10,8 @@ tools/capture/
 # Mixer control adapter: the ALSA test plugins have no mixer, it needs a sound card with a
 # volume control. Validated on the board; the fallback around it is covered.
 crates/melosik-linux/src/alsa/mixer\.rs$
-# Published crates with small changes: this one needs a DRM screen, validated on the board. The
-# logic of our changes is covered in melosik-scanout. Not a workspace member, so not measured today.
+# Published crates with small changes, not workspace members, so not measured today. The display
+# backend needs a DRM screen, validated on the board: the logic of our changes is covered in
+# melosik-scanout. ruaac runs behind melosik-player's adapter, which is covered. Our one change to
+# what it accepts, a sixth SBR patch as in FFmpeg, is reached by no test here.
 src/app/vendor/

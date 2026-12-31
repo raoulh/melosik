@@ -305,6 +305,7 @@ fn wav_picture() -> (File, Duration) {
 #[test]
 fn levels_stay_in_their_bound_whatever_the_track() {
     let whole = |bytes: Vec<u8>| (File::new(vec![bytes]), STEPS);
+    let sine = |bytes: Vec<u8>| (File::new(vec![bytes]), Duration::from_millis(250));
     // The first of AAC pays for the tables that its decoder then keeps.
     let tables = |samples, tables| (File::new(vec![m4a(12, samples, tables)]), STEPS * 12);
     let cases = [
@@ -351,6 +352,9 @@ fn levels_stay_in_their_bound_whatever_the_track() {
         ("FLAC picture", whole(flac_picture()), BOUND),
         ("MP3 picture", whole(id3_picture("steps.mp3")), BOUND),
         ("AAC picture", whole(id3_picture("steps.aac")), BOUND),
+        ("HE-AAC v1, MP4", sine(fixture("sine-he.m4a")), BOUND),
+        ("HE-AAC v2, MP4", sine(fixture("sine-he2.m4a")), BOUND),
+        ("HE-AAC v2, ADTS", sine(fixture("sine-he2.aac")), BOUND),
         ("Vorbis", whole(fixture("steps.ogg")), BOUND + VORBIS_TABLES),
         (
             "Vorbis picture",

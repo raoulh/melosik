@@ -370,6 +370,8 @@ State as of 2026-12-31.
   A version that was confirmed once is confirmed again a few seconds after it runs, instead of a
   minute after the start: three power cuts in that minute no longer bring an older version back
   (SQ-230, D-65). Not yet tried on the board.
+  HE-AAC radios and files play with their treble, and in stereo for v2, decoded by our own copy of
+  ruaac (SQ-223, D-66). The audio thread never works half a second without a wait any more.
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -613,6 +615,7 @@ State as of 2026-12-31.
 - SQ-221: the trial of `scratch/SQ-221/notes.md`, with an image that contains it and the test LMS.
 - SQ-228: the trial of `scratch/SQ-228/notes.md` (4 min), with an image that contains it.
 - SQ-230: the trial of `scratch/SQ-230/notes.md`, with an image that contains it.
+- SQ-223: the trial of `scratch/SQ-223/notes.md`, with an image that contains it.
 - SQ-97: the steps of `scratch/SQ-97/notes.md` (bench idle and with a FLAC, then the ten steps in
   the app, no underrun). Its figures decide whether the levels of Browse slide too.
 - SQ-82: the 17 steps of `scratch/SQ-82/notes.md` (language and waveform kept across a mains
@@ -763,12 +766,11 @@ State as of 2026-12-31.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, next: the radios in HE-AAC (SQ-223), whose decoder is to be measured on the board first.
-  The image `0.2767.0` is to be measured on the board (start, memory, frame rate) against
-  `0.2514.0`. The guards of a gathered branch wait for the answer to P-18. The light sensor works
-  on the bench and its hand test is to come (SQ-172). The cells of the battery module are held by
-  the acrylic plate delivered with it, as the human asked, and the 12.6 V jack by a slide
-  (SQ-178): to be assembled.
+- Code, next: nothing is started. The opening of the AAC decoder is to be measured on the board
+  (SQ-223), then the image `0.2828.0` (start, memory, frame rate) against `0.2514.0`. The guards
+  of a gathered branch wait for the answer to P-18. The light sensor works on the bench and its
+  hand test is to come (SQ-172). The cells of the battery module are held by the acrylic plate
+  delivered with it, as the human asked, and the 12.6 V jack by a slide (SQ-178): to be assembled.
 - Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) and of the 1280×400 strip of
   [SPEC-strip.md](design/ui/SPEC-strip.md) is done. The wide Clock (SQ-151) was validated by the
   human on the PC on 2026-12-28; the other pages are to be seen there, the strip included.

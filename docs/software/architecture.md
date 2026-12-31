@@ -452,8 +452,10 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
 - Failure to get `SCHED_FIFO` (no right) logs a warning and the app goes on.
 - The audio thread blocks in one place only: the ALSA write, or the wait on the command
   channel between steps (500 ms when idle, 5 ms while it waits for stream bytes, for the
-  heartbeat and so a command is handled within about 100 ms; while a failed output waits for
-  its reopen, until the reopen time, at most 500 ms). No busy wait anywhere.
+  heartbeat and so a command is handled within about 100 ms; 1 ms between two steps that have
+  work, when the first wrote nothing or met a packet without sound, as a wait of zero does not
+  block; while a failed output waits for its reopen, until the reopen time, at most 500 ms). No
+  busy wait anywhere.
 - One audio thread does decoding and output. Reads of the stream ring never wait, so a slow
   network can never hold the output or a command. Each step decodes a bounded batch (four
   output chunks), so decoding cannot starve the output either. A second thread would add a
@@ -935,6 +937,7 @@ checked" marks what was not verified. "Size" is qualitative: SQ-3 measures the b
 | Need | Candidate | License | Maturity | armv7 | Codecs / scope | Size | Verdict |
 |---|---|---|---|---|---|---|---|
 | Decoding | **symphonia** 0.6.1 | MPL-2.0 | maintained, release 2026-08 | pure Rust; NEON option is AArch64 only | FLAC, MP1/2/3, PCM, WAV, AIFF, CAF, MP4, MKV, Ogg, AAC-LC, ALAC, Vorbis, ADPCM; no Opus, WavPack nor HE-AAC | per-codec features | **chosen** |
+| Decoding | **ruaac** 0.2.0, copied into `src/app/vendor/` with our changes | MIT | young; the copy is ours to update | pure Rust, no `unsafe` in the copy | HE-AAC v1 and v2; its AAC-LC is not used | small | **chosen** for HE-AAC ([why](../../src/app/vendor/README.md)) |
 | Decoding | symphonia-adapter-libopus 0.3.0 | MIT/Apache-2.0 (bundles libopus, BSD-3) | young | C build, to be checked on armv7 | Opus into symphonia | C library | candidate for Opus (SQ-36) |
 | Decoding | claxon 0.4.3 | Apache-2.0 | no release since 2020 | pure Rust | FLAC only | small | rejected: unmaintained |
 | Decoding | minimp3 0.6.1 / nanomp3 0.2.0 | MIT / MIT-Apache | C wrapper, borderline / young pure Rust port | yes | MP3 | small | fallback if symphonia's MP3 is too slow (SQ-3) |
@@ -965,7 +968,8 @@ GPL-3.0-or-later; `cargo deny check licenses` in `bin/test` (SQ-2) keeps checkin
 is therefore distributed under GPL-3.0, which GPL-3.0-or-later allows; see the question raised
 with SQ-1.
 
-Codecs: SQ-20 enables FLAC, MP3, PCM, WAV and AIFF; SQ-35 adds AAC, ALAC, MP4, Ogg and Vorbis.
+Codecs: SQ-20 enables FLAC, MP3, PCM, WAV and AIFF; SQ-35 adds AAC, ALAC, MP4, Ogg and Vorbis;
+SQ-223 adds HE-AAC.
 The player announces only what it decodes, so LMS transcodes the rest (Opus and WavPack
 through LMS transcoding rules, to be checked by SQ-35 and SQ-36).
 

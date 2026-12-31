@@ -459,6 +459,11 @@ reports, so the player counts from 0 at the start of the new stream, as for any 
   - A sought stream is told by its lengths: Audio::Scan cuts the `stts` table and leaves the
     duration of the media header (`mdhd`). A file read from its start, where both agree, is
     left as it is, even when its first chunk really starts further.
+  - Limit: a whole file whose `mdhd` is longer than its `stts` by a packet (1024 samples) or
+    more passes for a sought one. Part or all of its priming is heard, and a gap of 8 to 128
+    bytes before its first chunk, if it is really there, is filled wrongly. The reverse: with an
+    `mdhd` of 0, a sought stream passes for a whole file. Its boxes are not put back, and its
+    music loses the length of the priming at the start.
   - The boxes are put back only for a gap of 8 to 128 bytes, a multiple of 8. A larger one is
     left as it is: the sound is wrong, or the track ends with a decode error.
   - Limit: an empty box lost in the middle of a box that others follow shifts these, and the

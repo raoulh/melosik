@@ -450,6 +450,16 @@ fn only_times_in_samples_of_the_decoder_tell_the_music() {
 }
 
 #[test]
+fn a_file_said_a_packet_longer_than_its_times_passes_for_a_sought_one() {
+    let edits = [0, 1, 9000, 2112, 0x1_0000];
+    for (more, start) in [(0, 2112), (1023, 2112), (1024, 1088), (2048, 64)] {
+        let file = told(1, [0, 10_216 + more], &TEN, &edits, &[]);
+        let (_, track) = read_through(&file);
+        assert_eq!(track.unwrap().music(), Some(start..10_216), "{more}");
+    }
+}
+
+#[test]
 fn the_tag_of_itunes_is_found_among_the_others() {
     let field = |name: &[u8; 4], text: &[u8]| boxed(name, &[&[0; 4], text].concat());
     let data = |text: &[u8]| boxed(b"data", &[&[0; 8], text].concat());

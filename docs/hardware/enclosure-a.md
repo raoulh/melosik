@@ -283,6 +283,7 @@ Why: [Light sensor](controls.md#light-sensor). An insulated wire, on the chip si
 | | Value | From |
 |---|---|---|
 | Between the two pins | 7.62 mm | three pitches of 2.54 |
+| Length of the wire along this path | 10.5 mm, plus the two ends that enter the holes | 7.62 + 2 × 1.45, from the row of the pins, 1.2 mm from the edge, to the axis of the wire, 2.65: `LIGHT_BOARD`, `LIGHT_ADDR` |
 | Free band behind the joints of SDA and SCL, up to the regulator | 2.05 to 3.5 mm from the pin edge, 1.15 mm wide once the 0.3 mm of the photo are taken off | `LIGHT_BOARD` |
 | Height under the roof as printed, over the bare board | 1.0 mm for a board of 1.6 mm, **to be measured** | `LIGHT_SEAT` |
 | **Largest wire, insulation included, and largest joint** | **0.8 mm**, 0.2 mm is left under the roof | `LIGHT_ADDR`, checked by `hw/cad` |
@@ -290,6 +291,8 @@ Why: [Light sensor](controls.md#light-sensor). An insulated wire, on the chip si
 - **Which wire**: solid 30 AWG for wire wrapping is 0.51 mm over its insulation ([McMaster-Carr
   3113N6](https://www.mcmaster.com/product/3113N6/), read 2026-12-31). The 26 to 28 AWG of the leads, Ø1.5 mm
   taken, does **not** pass.
+- The row of the pins is read on photos, within 0.3 mm: the wire may touch the joints of SDA and SCL, so its insulation
+  stays whole there. It goes behind them, never over them.
 - **Check with a caliper**, whatever the thickness of the bare board: from the bare back to the top of the wire and of
   each joint, **2.4 mm at most**. That is the slot as drawn, 2.6 mm, less 0.2: if the printed one is lower, count from
   its measured height.
@@ -620,6 +623,7 @@ cable. No maker's page was found for a bent tip nor for another way in.
 
 **Not tried.** No sure way is known. To be tried in this order, on a printed scrap first: a boss of Ø8.6 at least
 with a blind hole of Ø4.0 × 6.7, in the same plastic, under a board held 124 mm above it. One boss per trial.
+Before any heat, try the iron **cold** in the empty body: does it reach the six holes without touching a wall?
 
 1. **Iron lying flat.** The body is upside down, its top on a cloth: the holes look up and the insert stands in its hole.
    Before that, screw the insert on an M3 × 16, a nut locked against it, the end of the screw level with the end of the
@@ -631,18 +635,18 @@ with a blind hole of Ø4.0 × 6.7, in the same plastic, under a board held 124 m
 3. **Glue**, if the first two fail: an epoxy around a cold insert, in a hole opened until it goes in by hand. Keep it
    out of the thread.
 
+- **Burns**: the screw, the nut and the pliers get as hot as the iron, and stay so for a while. Air the room.
 - Each time: let it cool completely, hold the screw while undoing the nut, then take the screw out. Good if the insert
   is straight and level, the boss not split, and it does not turn with a tightened screw.
 - The heat and the time are not known: note them on the scrap. A steel screw is slower than the insert
   alone. PLA softens from 52 °C: the barrel of the iron stays away from the walls.
 - For the two left snooze holes, X 117.5, come from their right: a boss of the drawer stands behind them.
-- Do these six **first**, in the empty body. Start with the two of standby, the nearest
-  to the rear opening.
+- Do these six **first**, in the empty body. Start with the two of standby, the nearest to the rear opening.
 
 **Key for their screws**: a 2.5 mm hexagon key, bent, its long arm up. ISO 2936 gives 58.5 mm for the normal one and
 87.5 mm for the long one ([fasten.it](https://fasten.it/en/Norms/Norm/DIN%20ISO%202936), read 2026-12-31): both
-pass. The extra long one, 114.5 mm, does not pass under the snooze screws. A straight driver passes up to about 110 mm, handle
-included.
+pass. The extra long one, 114.5 mm, does not pass under the snooze screws. A straight driver passes up to about 110 mm,
+handle included.
 
 ### Screws of the speaker
 

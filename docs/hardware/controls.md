@@ -122,9 +122,13 @@ drawings of the Omron datasheets ([D2F](https://omronfs.omron.com/en_US/ecb/prod
 - **Copper strips along X**: right for standby, the two pins of a strip are already one contact. On the snooze circuit
   they join the three pins of a switch: cut them between the pins. Strips along Y are right for snooze, but they join
   GND to Standby under the B3F: cut them between its two rows.
+- **Strips and screws of the standby circuit**: along X, the hole at (27.4, 19.0) cuts the GND strip of the rear pins:
+  solder the GND wire on the left of it, on the side of the switch. Along Y, the head at (5.4, 4.9) touches the
+  strip of the left pins: no GND on the other strip under this head.
 - **On a board drilled at 2.54**: the pins of a D2F fall on the holes, the two bodies 8 steps apart, 20.32 instead of
   20.1: each plunger is 0.11 mm further out, under its tab all the same. The pins of the B3F fall
-  0.1 mm off in X and 0.04 mm in Y; its two pegs fall between the holes, to be drilled.
+  0.1 mm off in X and 0.04 mm in Y; its two pegs fall between the holes, to be drilled. Open the
+  holes of the pins to 1.2 if they do not enter.
 - With an ohmmeter, before fitting: open at rest, closed when pressed, between GND and the signal.
 
 Order of the stack, from the top down. The screws come from below, into the inserts of the body:
@@ -220,7 +224,7 @@ dark reading must not switch the clock.
 
 Module: BH1750 on a GY-302, in hand ([bom.md](bom.md)), on I2C2 at 0x23, kernel `bh1750` IIO driver.
 
-**ADDR is tied to GND on the board**, by a wire of 8 mm ([where it runs](enclosure-a.md#wire-from-addr-to-gnd)).
+**ADDR is tied to GND on the board**, by a short wire ([where it runs and its length](enclosure-a.md#wire-from-addr-to-gnd)).
 Tried on 2026-12-31 on the board in hand: with ADDR free, it answered neither at 0x23 nor at 0x5C; with ADDR on GND
 it answered at 0x23 40 times out of 40, and the driver found it by itself at both starts that followed. The
 chip wants a firm level on this pin: low gives 0x23, high 0x5C (ROHM datasheet).
@@ -229,8 +233,9 @@ Another GY-302 may be wired otherwise. Before soldering its leads, unpowered, wi
 
 - **ADDR to GND**: a few kΩ, or less: the module pulls it low by itself, the wire is not needed, and does no harm.
   Open: solder the wire.
-- **ADDR to VCC**: a few kΩ, or less: this module pulls it high. A short: do not solder the wire, it would
-  join VCC to GND; find the link first.
+- **ADDR to VCC**: a few kΩ: this module pulls it high. The wire may be soldered all the same, it wins and gives 0x23.
+  A short: do not solder it, it would join VCC to GND; find the link first.
+- If both readings give a few kΩ, one goes through the rest of the board: the lower one is the real link.
 - Once the wire is on: ADDR to GND beeps, ADDR to VCC and VCC to GND do not.
 
 | Board in hand | Value | Source |

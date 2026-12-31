@@ -1,0 +1,52 @@
+{
+  "task": "SQ-219",
+  "repo": "melosik",
+  "mutants": [
+    {
+      "id": "password-cut-at-spaces",
+      "file": "src/app/crates/melosik-ui/src/keyboard/lines.rs",
+      "old": "let space = !field.secret() && char == \" \";",
+      "new": "let space = char == \" \";",
+      "why": "A shown password broken between its words tells where its spaces are.",
+      "expect": ["the_break_of_a_password_tells_nothing_of_its_spaces"]
+    },
+    {
+      "id": "cursor-held-above-a-hidden-line",
+      "file": "src/app/crates/melosik-ui/src/keyboard/lines.rs",
+      "old": "let next_shown = line + 1 < lines.len().min(first + SHOWN);",
+      "new": "let next_shown = line < lines.len() - 1;",
+      "why": "A touch cannot go below the second line shown of a long text.",
+      "expect": [
+        "touches_alone_go_down_to_the_end_of_a_long_name",
+        "touches_alone_go_down_to_the_end_of_a_long_password"
+      ]
+    },
+    {
+      "id": "given-up-count-not-asked-again",
+      "file": "src/app/crates/melosik-ui/src/browse.rs",
+      "old": "self.count_due |= matches!(fetch, Fetch::Count);",
+      "new": "let _ = fetch;",
+      "why": "The count of Favorites never comes back after the keyboard.",
+      "expect": ["a_count_given_up_for_the_keyboard_is_asked_again"]
+    },
+    {
+      "id": "lost-note-told-as-failure",
+      "file": "src/app/crates/melosik-ui/src/browse_screen.rs",
+      "old": "if self.sink.send(UiCommand::Searched(words.clone())).is_err() {",
+      "new": "if { self.send(UiCommand::Searched(words.clone())); false } {",
+      "why": "A search only noted is told as a failure of what is awaited.",
+      "expect": ["a_search_only_noted_is_dropped_without_a_word"]
+    },
+    {
+      "id": "picker-keeps-the-old-mark",
+      "file": "src/app/crates/melosik-ui/src/lib.rs",
+      "old": "picker.borrow_mut().alarm_plays(ui, model.editor_plays());",
+      "new": "let _ = picker;",
+      "why": "The mark of the source picker stays on the source the alarm no longer plays.",
+      "expect": [
+        "the_mark_follows_a_source_changed_elsewhere",
+        "the_row_marked_in_a_category_follows_a_source_changed_elsewhere"
+      ]
+    }
+  ]
+}

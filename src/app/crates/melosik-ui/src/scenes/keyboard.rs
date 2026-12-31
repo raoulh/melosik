@@ -285,6 +285,16 @@ pub(super) fn all() -> Vec<Scene> {
         named("name-fr", Fr, "Chambre d'été"),
         named("name-empty", En, ""),
         named("name-empty-fr", Fr, ""),
+        named(
+            "name-words",
+            En,
+            "The little radio of the upstairs bedroom next to the window",
+        ),
+        named(
+            "name-long-word",
+            En,
+            "Pi Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch",
+        ),
         page("name-saving", sent(En).0),
         page("name-saving-fr", sent(Fr).0),
         saved("name-saved", En),

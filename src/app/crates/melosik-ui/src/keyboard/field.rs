@@ -54,6 +54,10 @@ pub(super) fn wiped(text: String) -> Vec<u8> {
 }
 
 impl Field {
+    pub(super) fn secret(&self) -> bool {
+        self.secret
+    }
+
     /// The cursor starts at the end. Control characters are dropped: they have no glyph, and a
     /// line feed would break the line.
     pub fn new(text: &str, secret: bool) -> Self {

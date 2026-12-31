@@ -555,6 +555,14 @@ impl Model {
         self.editor.as_ref().map(|e| self.editor_source_of(e))
     }
 
+    /// What the editor's alarm plays, as the source picker takes it: None for the current
+    /// playlist.
+    pub(crate) fn editor_plays(&self) -> Option<(String, String)> {
+        self.editor_url()
+            .zip(self.editor_source_name())
+            .map(|(url, name)| (url.to_owned(), name.to_owned()))
+    }
+
     /// `url` is None for the current playlist. False when nothing changed: the editor is closed
     /// or waits for the answer to OK.
     pub fn editor_source(&mut self, url: Option<String>, name: Option<String>) -> bool {

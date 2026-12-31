@@ -31,5 +31,6 @@ RUN apt-get -o Acquire::Check-Valid-Until=false update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY make-library.sh /usr/local/bin/make-library
+COPY m4a/*.m4a /usr/local/share/melosik-bench/m4a/
 COPY bench-player.sh /usr/local/bin/bench-player
 COPY --from=pacer /usr/local/bin/pacer /usr/local/bin/pacer

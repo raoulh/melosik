@@ -114,8 +114,10 @@ bin/test <worktree> lms_bench --only <part of the test name>
   a 3 s tone tagged `REPLAYGAIN_TRACK_GAIN=+6.00 dB`, peak 0.2, the tone for one second
   at 44.1 kHz then one second at 48 kHz for the rate conversion test, and two 7 s tones,
   `signals/06.flac` and `07.flac`, for the [group with a missing output](#why-seven-seconds)), adds the AAC (MP4 and
-  ADTS), ALAC, Vorbis and Opus decoder fixtures under `codecs/`, a shelf of 238 one-track
-  albums (`003` to `240`) of 0.1 s of silence with long accented titles, so that the albums level spans
+  ADTS), ALAC, Vorbis and Opus decoder fixtures under `codecs/`, four M4A tracks under `m4a/`
+  (an AAC and an ALAC of 30 s to seek into, the cut tone in AAC for the gapless test; committed
+  with [the command that makes them](../../src/container/bench/m4a/README.md), the image having
+  neither encoder), a shelf of 234 one-track albums (`007` to `240`) of 0.1 s of silence with long accented titles, so that the albums level spans
   several Browse pages ([lms.md](lms.md#page-size)), the last one a minute of noise, about
   9 MB: the only track the socket buffers do not hold, so LMS is still sending it when a test
   drops it (`SONGS` tracks in all, set in

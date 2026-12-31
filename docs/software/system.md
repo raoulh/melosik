@@ -1131,9 +1131,9 @@ after the start of the kernel:
 | `running` | 7.27 |
 | confirmed, as a new version | about 65.5 |
 
-A version confirmed before is confirmed 5 s after `running`: **about 12.5 s after the start of the
-kernel**, computed from this start and not yet measured on the board. The time U-Boot takes before
-the kernel comes on top of every figure here, and is not measured.
+A version confirmed before is confirmed at least 5 s after `running`: **about 12.5 s after the start
+of the kernel** at the earliest, computed from this start and not yet measured on the board. The time
+U-Boot takes before the kernel comes on top of every figure here, and is not measured.
 
 What remains:
 

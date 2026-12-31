@@ -1092,8 +1092,8 @@ by the guard. An app that does not run is still not confirmed. The record is
 that writes it, the app asks for both.
 
 The two are not confirmed at the same time either: a version confirmed before is 5 s after
-`running`, a new one 60 s after the start of the app at the earliest, or twice
-`system.watchdog_s` when that is longer.
+`running`, or a few seconds later when the UI or the alarm task is late to beat; a new one 60 s
+after the start of the app at the earliest, or twice `system.watchdog_s` when that is longer.
 
 A new version is different: installed while the sound card is missing or the configured screen
 does not open (by the automatic update too, which can now run in that case), it is not
@@ -1103,9 +1103,12 @@ confirmed, falls back after three tries, and is not installed again (`update.ins
 The price is that a version confirmed before which has gone bad but still runs stays confirmed,
 and nothing falls back from it. It is the same for one that crashes in a loop, or resets the
 board, more than 5 s after `running`: its first run confirms the slot, and the guard has nothing
-left to do. `supervise` starts the app again after each crash, 32 s later at most, and an alarm in
-progress [sounds again](alarm.md#after-a-restart) at each start, in pieces. One that crashes
-earlier than that at each start still falls back.
+left to do. `supervise` starts the app again after each crash, about 40 s later at most, and an
+alarm in progress [sounds again](alarm.md#after-a-restart) at each start, in pieces. One that
+crashes earlier than that at each start still falls back.
+
+The slot being confirmed, an update may also replace the other slot, and with it the version to go
+back to.
 
 Once the other slot is known to hold a complete image, it is booted by hand with the last
 commands of [Writing an image on the other slot](#writing-an-image-on-the-other-slot), with the

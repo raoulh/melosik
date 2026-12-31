@@ -563,9 +563,11 @@ folder, and the host side answers in it ([tests.md](tests.md#lms-bench)).
   - **A version confirmed before** holds for 5 s after `running`, so that short power cuts do not
     use its boot tries ([system.md](system.md#power-cuts-during-the-start)). That is too short to
     call a counter stalled, so each of the two must have moved since `running`; the UI counter is
-    not asked for without a working display. They beat every second: 5 s leaves room for beats
-    that come late on the single core. A `running` reached at the end of the 30 s keeps its whole
-    hold.
+    not asked for without a working display. They beat every second, so both have moved by then
+    on a healthy start. After a longer gap on the single core, the confirmation waits for the
+    missing beat, and is refused only once the stall limit above has passed since `running`. A
+    `running` reached at the end of the 30 s keeps its whole hold, however long the record takes to
+    be read.
 - It then runs `system.healthy_command` (on the board: `rauc status mark-good`): no shell,
   stdin closed, stdout and stderr piped and logged on failure, at most 30 s per attempt, up to
   3 attempts 10 s apart (rauc or D-Bus may not be ready at boot), then a `WARN`. Without this

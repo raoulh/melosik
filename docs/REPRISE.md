@@ -345,6 +345,8 @@ State as of 2026-12-30.
   follow without a gap: [software/audio.md](software/audio.md).
   A freeze of the PC at the start of the group test runs it again instead of blaming Melosik
   (SQ-222): [software/tests.md](software/tests.md#group-offset).
+  The speaker is held by six steel screws M3 × 10 without a washer, each tried alone in its hole
+  first (SQ-225): [hardware/enclosure-a.md](hardware/enclosure-a.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).

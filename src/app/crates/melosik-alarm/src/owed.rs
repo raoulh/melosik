@@ -72,6 +72,9 @@ pub struct SavedAnswer {
     /// The next alarm the server had announced.
     #[serde(default)]
     pub next: Option<u64>,
+    /// The screen asked the server for music since: what plays there is wanted.
+    #[serde(default)]
+    pub asked: bool,
 }
 
 /// What the server said since the last order left: a failed one need not wait for more.
@@ -115,8 +118,10 @@ impl Owed {
                 tries: s.tries.min(MAX_TRIES),
             })
         });
+        let asked = saved.is_some_and(|s| s.asked);
         Self {
             answer,
+            asked: answer.filter(|_| asked).map(|a| a.at),
             next: saved.and_then(|s| s.next).and_then(from_unix),
             ..Self::default()
         }
@@ -305,6 +310,7 @@ impl Scheduler {
             built_in: owed.built_in,
             tries: owed.tries,
             next: next.map(unix),
+            asked: self.owed.asked_since(&owed),
         })
     }
 

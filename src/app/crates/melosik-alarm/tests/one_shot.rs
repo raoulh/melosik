@@ -551,6 +551,27 @@ fn a_ring_ahead_of_the_clock_is_not_turned_off_on_the_server() {
     assert_eq!(s.saved().rung, []);
 }
 
+#[test]
+fn a_debt_dropped_for_the_clock_is_not_logged_as_one_too_old() {
+    let set = ClockSet { by_hand: true };
+    for (input, now, warnings) in [
+        (Tick, due() - 11 * MIN, 1),
+        (set, due() - 5 * MIN, 1),
+        (Tick, due() + TURN_OFF_WINDOW, 0),
+    ] {
+        let mut s = rung_alone();
+        count_warnings();
+        s.jump(input, now);
+        assert_eq!(s.saved().rung, []);
+        assert_eq!(WARNINGS.get(), warnings, "{now:?}");
+    }
+    let s = rung_alone();
+    for now in [SystemTime::UNIX_EPOCH + DAY, due() - SEC] {
+        restarted(&s, now);
+        assert_eq!(WARNINGS.get(), 1, "{now:?}");
+    }
+}
+
 /// Off on the server ten seconds before its time, and kept on here for it.
 fn held() -> Scheduler {
     let mut s = started(copy(), due() - MIN);
@@ -632,6 +653,7 @@ fn the_file_is_read_by_the_version_before_and_the_one_of_that_version_here() {
             built_in: false,
             tries: 1,
             next: None,
+            asked: true,
         }),
         rung: vec![SavedRung {
             id: "once".into(),
@@ -674,6 +696,7 @@ fn a_debt_that_cannot_be_read_is_dropped_alone() {
             built_in: false,
             tries: 0,
             next: None,
+            asked: false,
         }),
         rung: ["once", "other"]
             .map(|id| SavedRung {

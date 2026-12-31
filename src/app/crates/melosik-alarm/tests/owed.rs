@@ -652,6 +652,29 @@ fn the_failures_of_an_answer_count_across_a_restart() {
 }
 
 #[test]
+fn music_asked_since_the_answer_is_left_alone_after_a_restart() {
+    for (asked, running, expected) in [
+        (None, Idle, vec![Answer::Stopped]),
+        (Some(20), Idle, vec![]),
+        (None, Ringing, vec![Answer::Stopped]),
+        (Some(20), Ringing, vec![Answer::SnoozeStopped]),
+    ] {
+        let mut s = cut(seven());
+        press(&mut s, Stop, due() + 10 * SEC);
+        if let Some(asked) = asked {
+            let out = s.on_input(Asked, due() + asked * SEC);
+            assert_eq!(out, [AlarmAction::Persist]);
+            assert_eq!(s.on_input(Asked, due() + 2 * asked * SEC), []);
+        }
+        let s = restarted(&s, due() + 50 * SEC);
+        let mut s = restarted(&s, due() + 55 * SEC);
+        come_back(&mut s, due() + 60 * SEC);
+        let got = state(&mut s, running, true, due() + 61 * SEC);
+        assert_eq!(answers(&got), expected, "{asked:?} {running:?}");
+    }
+}
+
+#[test]
 fn an_answer_told_at_once_writes_nothing_more() {
     let mut s = cut(seven());
     come_back(&mut s, due() + 6 * SEC);

@@ -126,6 +126,14 @@ fn is_unchanged(there: &LocalAlarm, rang: &LocalAlarm) -> bool {
         && there.shuffle == rang.shuffle
 }
 
+fn log_ahead(id: &str) {
+    tracing::warn!(
+        id,
+        "alarm: the clock is behind the ring of a one-shot alarm, its age is unknown: not turned \
+         off on the server"
+    );
+}
+
 impl Scheduler {
     /// The one-shot alarm `id` just rang here for `due`. One the server said it rings, or
     /// already turned off, is not owed.
@@ -159,14 +167,24 @@ impl Scheduler {
     /// Read from the file, or once the clock was set by hand, a time ahead of the clock says
     /// nothing of the age of the ring.
     pub(super) fn forget_rungs_ahead(&mut self, now: SystemTime) {
-        self.dirty |= self.one_shots.keep_rung(|r| r.due <= now);
+        self.dirty |= self.one_shots.keep_rung(|r| {
+            let keep = r.due <= now;
+            if !keep {
+                log_ahead(&r.id);
+            }
+            keep
+        });
     }
 
     pub(super) fn forget_old_rungs(&mut self, now: SystemTime) {
         let ahead = now + self.cfg.catch_up_max;
         self.dirty |= self.one_shots.keep_rung(|r| {
             let age = now.duration_since(r.due).unwrap_or_default();
-            let keep = r.due <= ahead && age < TURN_OFF_WINDOW;
+            if r.due > ahead {
+                log_ahead(&r.id);
+                return false;
+            }
+            let keep = age < TURN_OFF_WINDOW;
             if !keep {
                 let id = &r.id;
                 tracing::info!(

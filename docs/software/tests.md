@@ -263,7 +263,7 @@ passes goes up, never the 1 ms bound.
 
 Every verdict of this kind starts its panic message with `[bench-load]`: the control run, the
 long run when no quiet window comes, a start offset measured on late windows, only after a
-restart of the reference's schedule, or moved by restarts of the host
+restart of the reference's schedule, or moved by stalls of the host that restarted the schedules
 ([Group offset](#group-offset)), and a group that does not settle, either while windows late
 by more than 1 ms account for the missing clicks and LMS has not moved the group for the settle
 time (in that count, a window broken by a schedule restart, or a click not finished, is not
@@ -365,9 +365,12 @@ the reference player's group on the click track and measures the corrected offse
   `[bench-load]` only when the host explains all of it: the reference restarted its schedule
   since the play command, before that click; each restart of Melosik since then is within a
   click period (0.5 s) of one of the reference; and the offset, less the restarts of each side
-  heard before its click, is within 6 ms. Every other case is a plain failure. When Melosik
+  heard before its click, is within 6 ms. The failure is marked only if every click beyond its
+  bound meets them. Every other case is a plain failure. When Melosik
   restarted too and no click was heard before the reference's restart, the failure is marked
-  only if every click measured meets those three conditions;
+  only if every click measured meets those three conditions. The sizes of the restarts of the
+  two sides are not compared: a defect of Melosik alone can be marked when both restart close
+  together, which costs at most two reruns, never a direct pass;
 - `DELAY_CHECK_NS` (3 s) after a play delay of 50 ms is set on Melosik, and 2 s after LMS's
   last move: within 13 ms of -50 ms, Melosik ahead by the delay; set back to 0, within 13 ms
   of 0;

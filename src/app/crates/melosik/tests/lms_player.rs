@@ -2513,11 +2513,12 @@ fn start_in_sync(measured: &[(i64, StampedOffset)], reference: &[Restart], own: 
             .map(|r| format!("{} ns at {} ns", r.off_ns, r.heard_ns));
         each.collect::<Vec<_>>().join(", ")
     };
-    let restarts = format!(
-        "melosik restarted its schedule by [{}], the reference by [{}]",
-        listed(own),
-        listed(reference)
-    );
+    let sides = [("melosik", own), ("the reference", reference)];
+    let named = sides
+        .iter()
+        .filter(|(_, side)| !side.is_empty())
+        .map(|(who, side)| format!("{who} by [{}]", listed(side)));
+    let restarts = format!("schedule restarts: {}", named.collect::<Vec<_>>().join(", "));
     let Some(bounds) = start_bounds(&heard, reference.first().map(|r| r.heard_ns)) else {
         let lost = "the reference restarted its schedule before every click measured";
         if own.is_empty() {
@@ -3098,6 +3099,15 @@ mod load_verdict {
         s
     }
 
+    /// Click `i` moved 10 ms later in the audio itself, which no restart accounts for.
+    fn moved(mut s: Side, i: usize) -> Side {
+        let click = s.clicks[i];
+        s.mono[click] = 0;
+        s.mono[click + 441] = CLICK_PEAK;
+        s.clicks[i] = click + 441;
+        s
+    }
+
     fn assert_load(failure: &str) {
         let marker = format!("{LOAD_VERDICT} start");
         assert!(failure.starts_with(&marker), "{failure}");
@@ -3114,7 +3124,7 @@ mod load_verdict {
             &stalled_by(0, 2 * P + 5000, REFERENCE_STALL_NS),
         );
         assert_load(&failure);
-        for said in ["by [968", "the reference by [544"] {
+        for said in ["melosik by [968", "the reference by [544"] {
             assert!(failure.contains(said), "{failure}");
         }
     }
@@ -3126,14 +3136,27 @@ mod load_verdict {
     }
 
     #[test]
+    fn a_restart_of_melosik_along_the_reference_keeps_the_narrow_bound() {
+        let failure = start_failure(
+            &stalled_by(0, 2 * P + 5000, 10_000_000),
+            &stalled_by(0, 2 * P + 5000, 2_000_000),
+        );
+        assert_load(&failure);
+        assert!(failure.contains("within 6000000 ns"), "{failure}");
+    }
+
+    #[test]
     fn an_offset_the_stalls_of_both_sides_do_not_explain_is_not_load() {
-        let mut own = stalled_by(BEFORE_NS, 2 * P + 5000, OWN_STALL_NS);
-        // 10 ms late in the audio itself, which no restart accounts for.
-        own.mono[3 * P] = 0;
-        own.mono[3 * P + 441] = CLICK_PEAK;
-        own.clicks[2] = 3 * P + 441;
+        let own = || stalled_by(BEFORE_NS, 2 * P + 5000, OWN_STALL_NS);
         let reference = stalled_by(0, 2 * P + 5000, REFERENCE_STALL_NS);
-        assert_plain(&start_failure(&own, &reference));
+        // Before and after a click the stalls do explain.
+        for i in [2, 3] {
+            assert_plain(&start_failure(&moved(own(), i), &reference));
+        }
+        // The offset is explained, but what plays is not the click alone.
+        let mut other = own();
+        other.mono[3 * P + 1000] = CLICK_PEAK;
+        assert_plain(&start_failure(&other, &reference));
     }
 
     #[test]
@@ -3143,6 +3166,13 @@ mod load_verdict {
             &stalled_by(0, 4 * P + 500, 2_000_000),
         );
         assert_plain(&failure);
+        // Taken before the click by both, though Melosik hears its own after the reference's
+        // click.
+        let failure = start_failure(
+            &stalled_by(BEFORE_NS, 3 * P - 1500, 50_000_000),
+            &stalled_by(0, 3 * P - 1500, 2_000_000),
+        );
+        assert_load(&failure);
     }
 
     #[test]
@@ -3167,17 +3197,21 @@ mod load_verdict {
 
     #[test]
     fn an_unexplained_offset_after_stalls_before_the_first_click_is_not_load() {
-        let failure = start_failure(
-            &stalled_by(-8_000_000, P - 5000, OWN_STALL_NS),
-            &stalled_by(0, P - 5000, REFERENCE_STALL_NS),
-        );
-        assert_plain(&failure);
+        let reference = stalled_by(0, P - 5000, REFERENCE_STALL_NS);
+        for i in [0, 2] {
+            let own = moved(stalled_by(BEFORE_NS, P - 5000, OWN_STALL_NS), i);
+            assert_plain(&start_failure(&own, &reference));
+        }
     }
 
     #[test]
     fn a_reference_stall_beyond_the_wider_bound_is_load() {
         let reference = stalled_by(0, 3 * P + 5000, 14_000_000);
-        assert_load(&start_failure(&shifted(0), &reference));
+        let failure = start_failure(&shifted(0), &reference);
+        assert_load(&failure);
+        for said in ["schedule restarts: the reference by [", "within 13000000 ns"] {
+            assert!(failure.contains(said), "{failure}");
+        }
     }
 
     #[test]

@@ -197,6 +197,29 @@ fn a_page_with_the_new_order_still_waits_for_the_player_state() {
     assert!(q.can_shuffle());
 }
 
+/// The player state then has the stamp of the page: only the order it says ends the wait.
+#[test]
+fn a_page_read_before_the_answer_to_a_shuffle_leaves_the_order_to_the_player_state() {
+    for (told, busy) in [(Shuffle::Tracks, false), (Shuffle::Off, true)] {
+        let mut q = opened(0, 300);
+        q.set_window(120, 8);
+        let (ticket, _) = sent(q.next_command());
+        q.shuffled(order(1), Shuffle::Tracks);
+        q.changed_elsewhere(run(1));
+        let mut read = page(100, 300, None);
+        read.timestamp = Some(2.0);
+        assert!(q.answer(reply(ticket, read)));
+        assert!(q.answered_elsewhere(&done(order(1))));
+        assert!(q.shuffling());
+        assert_eq!(q.now_playing(&shuffled_state(told, 300, 2.0)), Change::None);
+        assert_eq!(q.shuffling(), busy, "{told:?}");
+        assert!(q.answered_elsewhere(&done(run(1))));
+        assert!(q.busy(), "the command sent after it is not in this page");
+        q.now_playing(&shuffled_state(Shuffle::Tracks, 299, 3.0));
+        assert_eq!(q.busy(), busy, "{told:?}: one playlist, one command");
+    }
+}
+
 #[test]
 fn a_shuffle_goes_on_when_the_page_is_left() {
     let mut q = opened(0, 5);

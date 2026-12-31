@@ -295,7 +295,7 @@ impl Queue {
         {
             return Change::None;
         }
-        self.ahead = false;
+        let read_first = std::mem::take(&mut self.ahead);
         // The edit keys wait for rows that nothing else asks for again.
         if self.unread {
             self.failure = None;
@@ -308,6 +308,10 @@ impl Queue {
         let changed = self.restamp(stamp);
         if changed {
             self.one_took_effect(np.shuffle);
+        } else if read_first {
+            // The page gave the rows of a shuffle, not its order: only this state tells it is done.
+            let done = |want: &Want| matches!(want, Want::Shuffle(asked) if np.shuffle == Some(*asked));
+            self.settling.retain(|want| !done(want));
         }
         if self.away() {
             if changed {

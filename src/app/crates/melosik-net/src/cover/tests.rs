@@ -99,7 +99,10 @@ async fn a_cover_is_on_the_disk_only_at_the_size_fetched() {
     let cover = CoverRef::Artwork("0dd3bd2a".into());
     assert_eq!(cache.on_disk(&cover, 72).await, None);
     cache.fetch(&replying(b"img"), &cover, 72).await.unwrap();
-    assert_eq!(cache.on_disk(&cover, 72).await.as_deref(), Some(&b"img"[..]));
+    assert_eq!(
+        cache.on_disk(&cover, 72).await.as_deref(),
+        Some(&b"img"[..])
+    );
     assert_eq!(cache.on_disk(&cover, 208).await, None);
     std::fs::remove_dir_all(&dir).unwrap();
 }

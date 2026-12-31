@@ -994,7 +994,10 @@ impl SoundNames {
     /// Whether an alarm bears another name than the one the list gives.
     fn renames(&self, alarms: &[LocalAlarm]) -> bool {
         sources(alarms).any(|(a, url)| {
-            a.station.is_some() && self.name(url).is_some_and(|n| a.station.as_ref() != Some(n))
+            a.station.is_some()
+                && self
+                    .name(url)
+                    .is_some_and(|n| a.station.as_ref() != Some(n))
         })
     }
 }

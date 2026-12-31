@@ -61,6 +61,9 @@ pub const START_TIMEOUT: Duration = Duration::from_secs(5);
 pub const SAVE_TIMEOUT: Duration = Duration::from_secs(5);
 /// A save still running after this is reported as an error: no alarm change is saved behind it.
 pub const SAVE_STUCK: Duration = Duration::from_secs(50);
+/// Wait before a failed save is tried again, doubled at each failure up to `SAVE_RETRY_MAX`.
+pub const SAVE_RETRY: Duration = Duration::from_secs(5);
+pub const SAVE_RETRY_MAX: Duration = Duration::from_secs(60);
 /// Snooze and Stop told to the server give up after this; the local stop never waits for it.
 pub(crate) const TELL_TIMEOUT: Duration = Duration::from_secs(3);
 /// Longest wait for the server to end its alarm before its music is stopped all the same. One
@@ -1100,36 +1103,59 @@ pub async fn save_file(path: PathBuf, saved: Saved) -> io::Result<()> {
 }
 
 /// Writes the latest state it is given, one write at a time: states that come during a write
-/// are replaced by the newest.
+/// are replaced by the newest. A write that failed is tried again, with the state wanted by then:
+/// nothing else may change for days. A new state does not hurry it, or a broken disk would be
+/// written at the pace of the changes.
 pub async fn writer(mut wanted: watch::Receiver<Option<Saved>>, path: PathBuf, save: Saver) {
-    while wanted.changed().await.is_ok() {
+    let mut retry: Option<Duration> = None;
+    loop {
+        let ended = match retry {
+            None => wanted.changed().await.is_err(),
+            Some(wait) => {
+                let ended = async { while wanted.changed().await.is_ok() {} };
+                tokio::time::timeout(wait, ended).await.is_ok()
+            }
+        };
+        if ended {
+            return;
+        }
         let Some(saved) = wanted.borrow_and_update().clone() else {
             continue;
         };
-        let mut write = save(path.clone(), saved);
-        let written = match tokio::time::timeout(SAVE_TIMEOUT, &mut write).await {
-            Ok(written) => written,
-            Err(_) => {
-                tracing::warn!(
-                    "alarm: saving {} takes over {SAVE_TIMEOUT:?}",
-                    path.display()
-                );
-                match tokio::time::timeout(SAVE_STUCK - SAVE_TIMEOUT, &mut write).await {
-                    Ok(written) => written,
-                    Err(_) => {
-                        tracing::error!(
-                            "alarm: saving {} is stuck; alarm changes are not saved",
-                            path.display()
-                        );
-                        write.await
-                    }
-                }
+        let written = await_write(save(path.clone(), saved), &path, retry.is_none()).await;
+        retry = match (written, retry) {
+            (Ok(()), None) => None,
+            (Ok(()), Some(_)) => {
+                tracing::info!("alarm: {} is saved again", path.display());
+                None
             }
+            (Err(e), None) => {
+                tracing::warn!("alarm: cannot save {}, trying again: {e}", path.display());
+                Some(SAVE_RETRY)
+            }
+            (Err(_), Some(wait)) => Some((wait * 2).min(SAVE_RETRY_MAX)),
         };
-        if let Err(e) = written {
-            tracing::error!("alarm: cannot save {}: {e}", path.display());
-        }
     }
+}
+
+/// Waits for the write to end, however long it takes: two would race on the file.
+async fn await_write(
+    mut write: Pending<io::Result<()>>,
+    path: &Path,
+    told: bool,
+) -> io::Result<()> {
+    let path = path.display();
+    if let Ok(written) = tokio::time::timeout(SAVE_TIMEOUT, &mut write).await {
+        return written;
+    }
+    if told {
+        tracing::warn!("alarm: saving {path} takes over {SAVE_TIMEOUT:?}");
+    }
+    if let Ok(written) = tokio::time::timeout(SAVE_STUCK - SAVE_TIMEOUT, &mut write).await {
+        return written;
+    }
+    tracing::error!("alarm: saving {path} is stuck; alarm changes are not saved");
+    write.await
 }
 
 /// Beats while `start` runs: the start-up reads are bounded, but together they may outlast

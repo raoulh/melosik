@@ -92,11 +92,10 @@ impl CoverCache {
         cover: &CoverRef,
         size: u32,
     ) -> Result<Vec<u8>, CoverError> {
-        let path = self.folder.dir.join(cover_cache_key(cover, size));
-        self.writes.room_to_read().await;
-        if let Some(bytes) = self.cached(&path).await {
+        if let Some(bytes) = self.on_disk(cover, size).await {
             return Ok(bytes);
         }
+        let path = self.path(cover, size);
         let bytes = match transport.get(&cover_url(cover, size), MAX_ENCODED).await {
             Err(TransportError::TooLarge(n)) => return Err(CoverError::TooLarge(n)),
             reply => reply?,
@@ -123,6 +122,16 @@ impl CoverCache {
         };
         let (bytes, _turn) = (&mut write.task).await.map_err(io::Error::other)?;
         Ok(bytes)
+    }
+
+    /// The cover at `size` when already fetched; the server is not asked.
+    pub async fn on_disk(&self, cover: &CoverRef, size: u32) -> Option<Vec<u8>> {
+        self.writes.room_to_read().await;
+        self.cached(&self.path(cover, size)).await
+    }
+
+    fn path(&self, cover: &CoverRef, size: u32) -> PathBuf {
+        self.folder.dir.join(cover_cache_key(cover, size))
     }
 
     /// The cover in the cache, if it can be shown; one that cannot is removed.

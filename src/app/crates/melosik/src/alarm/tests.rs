@@ -1342,6 +1342,12 @@ fn on(id: &str, url: Option<&str>) -> LmsAlarm {
     a
 }
 
+fn kept(id: &str, url: &str, station: &str) -> LocalAlarm {
+    let mut a = LocalAlarm::from(&on(id, Some(url)));
+    a.station = Some(station.into());
+    a
+}
+
 /// Runs `reads` reads of `alarms`, one per period, against `known`, with `sounds` as LMS
 /// lists them after `lag`; returns per read the names of each list sent, and how many times
 /// LMS was asked.
@@ -1447,19 +1453,81 @@ async fn sync_sends_the_alarms_while_the_names_lag() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn sync_does_not_ask_lms_when_every_url_has_its_name() {
-    let mut known = LocalAlarm::from(&on("old", Some("u")));
-    known.station = Some("Kept".into());
-    let (names, asked) = named(
-        vec![on("a", Some("u")), on("b", None)],
-        vec![known],
+async fn a_kept_name_stays_when_lms_does_not_give_one_and_is_asked_once() {
+    for sounds in [Err("refused".into()), sounds(&[("loop://x", "Beep")])] {
+        let (names, asked) = named(
+            vec![on("a", Some("u")), on("b", None)],
+            vec![kept("old", "u", "Kept")],
+            sounds,
+            Duration::ZERO,
+            3,
+        )
+        .await;
+        assert_eq!(names, vec![vec![vec![Some("Kept".to_owned()), None]]; 3]);
+        assert_eq!(asked, 1);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn sync_does_not_ask_lms_when_no_alarm_plays_a_source() {
+    let (_, asked) = named(
+        vec![on("a", None), on("b", Some(BUILT_IN_SOUND))],
+        Vec::new(),
         Err("not asked".into()),
         Duration::ZERO,
         2,
     )
     .await;
-    assert_eq!(names, vec![vec![vec![Some("Kept".to_owned()), None]]; 2]);
     assert_eq!(asked, 0);
+}
+
+/// The kept name goes out first, the new one with a list read again; the other alarm of the
+/// same source follows, and the list is not asked again.
+#[tokio::test(start_paused = true)]
+async fn a_station_renamed_in_lms_takes_its_new_name() {
+    let (names, asked) = named(
+        vec![on("a", Some("u")), on("b", Some("v")), on("c", Some("u"))],
+        vec![kept("a", "u", "Old"), kept("b", "v", "Same")],
+        sounds(&[("u", "New"), ("v", "Same")]),
+        Duration::ZERO,
+        2,
+    )
+    .await;
+    let list = |u: &str| [u, "Same", u].map(|n| Some(n.to_owned())).to_vec();
+    assert_eq!(names, [vec![list("Old"), list("New")], vec![list("New")]]);
+    assert_eq!(asked, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_alarm_listed_but_unreadable_takes_the_new_name_too() {
+    let (server, rx) = watch::channel(Some(Ipv4Addr::LOCALHOST));
+    let (tell, mut got) = tell_all();
+    let said = Arc::new(Mutex::new("First"));
+    let answer = said.clone();
+    let task = tokio::spawn(sync(
+        rx,
+        |_| async {
+            Ok(ServerAlarms {
+                unread: vec!["a".into()],
+                ..all(Vec::new())
+            })
+        },
+        move |_| std::future::ready(sounds(&[("u", *answer.lock().unwrap())])),
+        watch::channel(vec![kept("a", "u", "Old")]).1,
+        tell,
+    ));
+    let mut name = async || synced(&mut got).await[0].station.clone().unwrap();
+    assert_eq!(name().await, "Old");
+    assert_eq!(name().await, "First");
+    // A name changed since is read at the next connection only.
+    *said.lock().unwrap() = "Second";
+    assert_eq!(name().await, "First");
+    server.send_replace(None);
+    tokio::time::sleep(TICK).await;
+    server.send_replace(Some(Ipv4Addr::LOCALHOST));
+    assert_eq!(name().await, "Old");
+    assert_eq!(name().await, "Second");
+    task.abort();
 }
 
 #[tokio::test(start_paused = true)]

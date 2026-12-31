@@ -1,7 +1,7 @@
 //! The local alarm: feeds the scheduler with the clock, the player, the server and the buttons,
 //! and carries out what it decides. Rules: `docs/software/alarm.md`.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::io;
 use std::net::Ipv4Addr;
@@ -827,12 +827,11 @@ pub struct ServerAlarms {
 }
 
 /// Reads the alarms of the connected server at each connection, every [`SYNC_PERIOD`] and
-/// when `tell` asks for it, then no sooner than [`SYNC_GAP`] after the last read. An alarm
-/// URL that neither the read nor the `known` copy names is looked up with `names`, once per
-/// connection when LMS does not list it; the alarms are sent before that lookup, which only
-/// renames them, so a slow one never holds the alarms back. Logs only when the reads, the
-/// default volume or the lookups start failing, and when the first two work again, on the same
-/// server.
+/// when `tell` asks for it, then no sooner than [`SYNC_GAP`] after the last read. The alarm
+/// URLs are looked up with `names`: see [`SoundNames::lacks`]. The alarms are sent before that
+/// lookup, which only renames them, so a slow one never holds the alarms back. Logs only when
+/// the reads, the default volume or the lookups start failing, and when the first two work
+/// again, on the same server.
 pub async fn sync<F, Fut, N, NFut>(
     mut server: watch::Receiver<Option<Ipv4Addr>>,
     fetch: F,
@@ -847,8 +846,7 @@ pub async fn sync<F, Fut, N, NFut>(
 {
     let mut failing = false;
     let mut default_failing = false;
-    let mut names_failing = false;
-    let mut unlisted = HashSet::new();
+    let mut said = SoundNames::default();
     let mut last = None;
     loop {
         let Ok(ip) = server.wait_for(Option::is_some).await.map(|ip| *ip) else {
@@ -865,8 +863,7 @@ pub async fn sync<F, Fut, N, NFut>(
         let read = fetch(ip).await;
         // The list of a server left meanwhile must not replace the copy, nor count as a failure.
         if server.borrow().is_some_and(|now| now != ip) {
-            unlisted.clear();
-            names_failing = false;
+            said = SoundNames::default();
             continue;
         }
         match read {
@@ -895,7 +892,6 @@ pub async fn sync<F, Fut, N, NFut>(
                     _ => {}
                 }
                 let mut alarms: Vec<LocalAlarm> = alarms.iter().map(LocalAlarm::from).collect();
-                name_stations(&mut alarms, &known.borrow());
                 // An unreadable alarm is not a deleted one: its copy stays. The ids of two
                 // servers have nothing in common.
                 let usual = tell.copy.borrow().usual.clone();
@@ -904,10 +900,7 @@ pub async fn sync<F, Fut, N, NFut>(
                     let copies = known.iter().filter(|a| unread.contains(&a.id));
                     alarms.extend(copies.cloned());
                 }
-                let unnamed: HashSet<String> = unnamed(&alarms)
-                    .filter(|url| !unlisted.contains(*url))
-                    .map(str::to_owned)
-                    .collect();
+                name_stations(&mut alarms, &said, &known.borrow());
                 let identified = AlarmInput::Identified {
                     server: identity,
                     choice,
@@ -925,32 +918,33 @@ pub async fn sync<F, Fut, N, NFut>(
                 if !fresh {
                     tracing::debug!("alarm: alarms changed while they were read, read again");
                     tell.resync();
-                } else if !unnamed.is_empty() {
+                } else if said.lacks(&alarms) {
+                    said.asked = true;
                     let looked_up = tokio::time::timeout(SYNC_TIMEOUT, names(ip))
                         .await
                         .unwrap_or_else(|_| Err(format!("no answer within {SYNC_TIMEOUT:?}")));
                     match looked_up {
                         Ok(sounds) => {
-                            names_failing = false;
-                            unlisted.extend(
-                                unnamed
-                                    .iter()
-                                    .filter(|u| !sounds.iter().any(|(s, _)| s == *u))
-                                    .cloned(),
-                            );
+                            said.failing = false;
+                            said.hear(&alarms, &sounds);
                             let found = sound_names(&alarms, &sounds);
                             if !found.is_empty() {
                                 tell.tell(AlarmInput::Named(found));
                             }
+                            // `Named` only fills a name that lacks: a list read again carries
+                            // the new one.
+                            if said.renames(&alarms) {
+                                tell.resync();
+                            }
                         }
-                        Err(e) if !names_failing => {
+                        Err(e) if !said.failing => {
                             tracing::warn!("alarm: cannot read the alarm sound names: {e}");
-                            names_failing = true;
+                            said.failing = true;
                         }
                         Err(_) => {}
                     }
                 } else {
-                    names_failing = false;
+                    said.failing = false;
                 }
             }
             Err(e) if !failing => {
@@ -971,32 +965,75 @@ pub async fn sync<F, Fut, N, NFut>(
                 if changed.is_err() {
                     return;
                 }
-                unlisted.clear();
-                names_failing = false;
+                said = SoundNames::default();
             }
         }
     }
 }
 
-fn name_stations(alarms: &mut [LocalAlarm], known: &[LocalAlarm]) {
-    for a in alarms.iter_mut().filter(|a| a.station.is_none()) {
-        if let Some(url) = &a.url {
-            a.station = station_for(known, url).map(str::to_owned);
-        }
+/// What the sound list said of the alarm URLs since the connection to the server.
+#[derive(Default)]
+struct SoundNames {
+    /// `None` for a URL the list does not hold.
+    of: HashMap<String, Option<String>>,
+    asked: bool,
+    failing: bool,
+}
+
+impl SoundNames {
+    /// Whether the list is to be read: for a URL without a name at each read of the alarms until
+    /// the list answers, for one with a kept name, which LMS may have changed, only once per
+    /// connection, answered or not.
+    fn lacks(&self, alarms: &[LocalAlarm]) -> bool {
+        sources(alarms)
+            .any(|(a, url)| !self.of.contains_key(url) && (a.station.is_none() || !self.asked))
+    }
+
+    fn hear(&mut self, alarms: &[LocalAlarm], sounds: &[(String, String)]) {
+        self.of.extend(sources(alarms).map(|(_, url)| {
+            let name = sounds.iter().find(|(u, _)| u == url);
+            (url.to_owned(), name.map(|(_, name)| name.clone()))
+        }));
+    }
+
+    fn name(&self, url: &str) -> Option<&String> {
+        self.of.get(url)?.as_ref()
+    }
+
+    /// Whether an alarm bears another name than the one the list gives.
+    fn renames(&self, alarms: &[LocalAlarm]) -> bool {
+        sources(alarms).any(|(a, url)| {
+            a.station.is_some()
+                && self
+                    .name(url)
+                    .is_some_and(|n| a.station.as_ref() != Some(n))
+        })
     }
 }
 
-fn unnamed(alarms: &[LocalAlarm]) -> impl Iterator<Item = &str> {
+/// The alarms that play a source of LMS, with its URL.
+fn sources(alarms: &[LocalAlarm]) -> impl Iterator<Item = (&LocalAlarm, &str)> {
     alarms
         .iter()
-        .filter(|a| a.station.is_none() && !a.is_built_in())
-        .filter_map(|a| a.url.as_deref())
+        .filter(|a| !a.is_built_in())
+        .filter_map(|a| Some((a, a.url.as_deref()?)))
+}
+
+/// The name the server gives now, else the one `known` keeps.
+fn name_stations(alarms: &mut [LocalAlarm], said: &SoundNames, known: &[LocalAlarm]) {
+    for a in alarms.iter_mut() {
+        if let Some(url) = &a.url {
+            let own = a.station.take();
+            let kept = || station_for(known, url).map(str::to_owned);
+            a.station = said.name(url).cloned().or(own).or_else(kept);
+        }
+    }
 }
 
 /// The `(url, name)` pairs of the unnamed alarms' URLs that the sound list knows.
 fn sound_names(alarms: &[LocalAlarm], sounds: &[(String, String)]) -> Vec<(String, String)> {
     let mut found: Vec<(String, String)> = Vec::new();
-    for url in unnamed(alarms) {
+    for (_, url) in sources(alarms).filter(|(a, _)| a.station.is_none()) {
         if found.iter().any(|(u, _)| u == url) {
             continue;
         }

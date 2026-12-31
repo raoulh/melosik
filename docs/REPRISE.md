@@ -352,6 +352,11 @@ State as of 2026-12-30.
   [software/alarm.md](software/alarm.md#time-and-rtc).
   The speaker is held by six steel screws M3 × 10 without a washer, each tried alone in its hole
   first (SQ-225): [hardware/enclosure-a.md](hardware/enclosure-a.md).
+  The alarm editor sends back only what was changed on this device, and a station takes the name
+  LMS gives it now (SQ-224): [software/alarm.md](software/alarm.md).
+  The two front screws of the battery module enter from under the drawer (SQ-226);
+  the drawer already printed is drilled for them:
+  [hardware/enclosure-a.md](hardware/enclosure-a.md).
   Pages slide (SQ-97): a page opened comes in from the right, Back sends it out, and the Queue is
   read ahead so that its rows are there at the first frame; its frame rate on the board is not
   measured: [software/ui.md](software/ui.md).
@@ -742,12 +747,13 @@ State as of 2026-12-30.
   drew the night theme and the alarm volume on a wide screen, and the app on a 1280×400 strip.
 
 ## Next launchable tasks
-- Code, next: four small defects with the alarm editor (SQ-224), then the radios in HE-AAC
-  (SQ-223). An image of `main` is to be compared with `0.2547.0` on the board (start, memory,
-  frame rate). The guards of a gathered branch wait for the answer to P-18. The light sensor
-  received is checked against its printed slot and its wiring is written (SQ-172): a dry fit comes
-  first. The cells of the battery module are held by the acrylic plate delivered with it, as the
-  human asked, and the 12.6 V jack by a slide (SQ-178): to be assembled.
+- Code, next: the keys no longer held by a slow menu page (SQ-228), the licences of all the image
+  holds (SQ-229), then the radios in HE-AAC (SQ-223). An image of `main` is to be compared with
+  `0.2547.0` on the board (start, memory, frame rate). The guards of a gathered branch wait for
+  the answer to P-18. The light sensor received is checked against its printed slot and its wiring
+  is written (SQ-172): a dry fit comes first. The cells of the battery module are held by the
+  acrylic plate delivered with it, as the human asked, and the 12.6 V jack by a slide (SQ-178): to
+  be assembled.
 - Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) and of the 1280×400 strip of
   [SPEC-strip.md](design/ui/SPEC-strip.md) is done. The wide Clock (SQ-151) was validated by the
   human on the PC on 2026-12-28; the other pages are to be seen there, the strip included.

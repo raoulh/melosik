@@ -67,11 +67,9 @@ def make(root):
     for name in ("NOTICES.txt", "NOTICES-bridge-firmware.txt", "NOTICES-bridge-tool.txt"):
         put(notices / name, CRATES)
     shutil.copytree(SYSTEM / "legal", root / "legal")
-    # The versions excepted in the real file are not those of the recorded packages.
-    parts = root / "legal/legal.toml"
-    parts.write_text(parts.read_text(encoding="utf-8").partition("[[exception]]")[0], encoding="utf-8")
     return {"tree": tree, "legal-info": out / "buildroot/legal-info", "notices": notices,
-            "packages-files": out / "buildroot/build/packages-file-list.txt", "parts": parts,
+            "packages-files": out / "buildroot/build/packages-file-list.txt",
+            "parts": root / "legal/legal.toml",
             "dockerfile": SYSTEM / "container/Dockerfile", "version": VERSION,
             "out": notices / "LICENCES.txt",
             "root": [f"kernel={out / 'kernel-src'}", f"uboot={out / 'uboot-src'}",

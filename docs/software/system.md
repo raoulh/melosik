@@ -98,6 +98,25 @@ compressed, in `/usr/share/doc/melosik/`.
 - The owner is not given for scripts, configuration, links and data files: they carry no mark
   that tells them apart from files made by the build. Their packages are in the list all the same.
 
+The sources to publish with an image are gathered apart, from the output of its build:
+
+```sh
+src/system/scripts/sources.sh <worktree>
+```
+
+It writes `sources/` beside `legal/`, in `scratch/cache/image/<worktree name>/`: the archive and
+the patches of each package, the Rust libraries, the SDK trees of the kernel, of U-Boot and of
+the Wi-Fi driver, Buildroot, this repository at the commit of the image, a `README.txt` that says
+what each file is, and `SHA256SUMS`, written last. It refuses an image built from modified
+files, a worktree with modified files, and a container changed since the image.
+
+The first publication of an image must join:
+- the content of `legal/`, beside the image;
+- the content of `sources/`, at the same place as the image and for as long as the image is there;
+- the commit of the image, on the public repository.
+
+The Wi-Fi firmware is published although no licence is stated for it (D-35).
+
 ## Board config
 
 - File read by the app at launch, shipped read-only with the image: `/etc/melosik/`. Format

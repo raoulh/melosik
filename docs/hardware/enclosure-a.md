@@ -441,7 +441,9 @@ The body touches the bed by its rim only, about 12 cm².
 
 Weak points to look at on the first prints: 1.4 mm of wall, three lines, between the opening of the
 speaker ring and the pockets of the screw heads; the screen clamp held by 2 mm of thread in the face; the glass kept on its
-ledge by its own tape only; the leaves of the snooze pad, preloaded by 0.3 mm, which may creep.
+ledge by its own tape only; the leaves of the snooze pad, preloaded by 0.3 mm, which may creep; 0.8 mm of wall in the
+drawer, between each front bore of the UPS module and the front edge of the floor: check that it is whole and that the supplied
+head goes up to the cone by itself.
 
 ### Notch of the printed rear cap
 
@@ -501,8 +503,9 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
   - **Head**: the supplied one is Ø5.4 (measured on 2026-12-30) and 1.7 mm high (2026-12-29). The countersink takes Ø6.8. An
     ISO 10642 M3 head is Ø6.72 at most and 1.86 mm high at most
     ([Fabory](https://www.fabory.com/en_GB/hexagon-socket-countersunk-head-screw-iso-10642-steel-plain-010-9-m3x8/p/07400030008)
-    for the height, read 2026-12-30): it fits. Both go up a bore 6.0 mm deep, open from
-    below the floor and 6.8 mm wide all along the slot; nothing stands out under the floor. This bore leaves 0.8 mm of
+    for the height, read 2026-12-30): it fits the countersink. Both go up a bore 6.0 mm deep, open from
+    below the floor and 6.8 mm wide all along the slot; nothing stands out under the floor. A head of Ø6.72 has only
+    0.04 mm per side in this bore, on the drawing: to be tried on the printed part. The bore leaves 0.8 mm of
     plastic to the front edge of the floor and 1.6 mm to its side. Above the plate, the ISO 10642 head takes 0.16 mm of the
     3.50 mm left under the tray of the amp.
   - **Tightening**: by hand, without forcing: the thread of the standoff is nylon, and a steel screw strips it more
@@ -512,12 +515,12 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
     1. Take the module out first, with its plate and its standoffs: the drill comes up right under its board. No chips over
        the boards.
     2. Pilot hole of 4 mm in the middle of the slit, then 7 mm. Both stop **7 mm deep, tip included**: tape on the drill.
-       The cone and the 2.0 mm of floor above it stay whole; up to 8 mm, a usual tip of 118° still does not touch them.
+       The 2.0 mm of floor that hold the cone stay whole. Do not go deeper.
     3. 1.3 mm of plastic is left in front and 1.5 mm on the side, with the drill well centred.
     4. Try the screw: its head goes up to the cone by itself.
 
-    Use the supplied screws, cut, in a drilled drawer: they keep the ±0.6 mm of the slot. A bought head of Ø6.72 passes a hole
-    of 7 mm but only moves by ±0.14 mm in it. A drill of 6.5 mm does for the supplied heads of Ø5.4, not for the bought ones.
+    In a drilled drawer, use the supplied screws only, cut: they keep the ±0.6 mm of the slot. A bought head of Ø6.72 may
+    catch on the lip of 0.1 mm left at this depth. A drill of 6.5 mm does for the heads of Ø5.4 only.
   - **A bought M3 is tried in the bare board first**, the module off: the holes are Ø2.9 and an M3 thread is Ø2.874 to 2.980
     (class 6g, [AmesWeb](https://amesweb.info/Screws/metric-external-thread-dimensions-chart.aspx) after
     ASME B1.13M, read 2026-12-29), when the supplied ones are Ø2.8. It is good for the bottom only if it drops through by
@@ -713,9 +716,9 @@ clamp.
      drawer, BOOT is under the tray of the amp and out of reach.
    - Take the [plate of the cells](#plate-of-the-cells) and the four standoffs off, nothing plugged on the module. The three
      cells lie at the bottom of their holder.
+   - A drawer printed before 2026-12-31 is [drilled first](#screws-and-inserts), the module out.
    - Lower its board on the rails, its front edge slightly raised, push it 5 mm to the rear into the slit of
      the rear plate. Hold a standoff on each front hole of the board, put its screw, [10 mm long at most](#screws-and-inserts), in from below the floor.
-     A drawer printed before 2026-12-31 is [drilled first](#screws-and-inserts).
      By hand, without forcing.
    - The plate of the cells, once the wires that pass under it are laid, below: its rear edge into its slit, from the
      front, then its two screws, as short, from above into the same standoffs. It bears on the three cells. A cell that rose

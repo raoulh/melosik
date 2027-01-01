@@ -4,9 +4,7 @@
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 use melosik_alarm::AlarmInput;
-use melosik_core::{
-    BatteryState, BatteryView, IdleDelay, NightMode, RingSound, Ringing, UiUpdate,
-};
+use melosik_core::{BatteryState, BatteryView, IdleDelay, NightMode, RingSound, Ringing, UiUpdate};
 use melosik_testkit::fake::FakeInput;
 use tokio::sync::mpsc;
 

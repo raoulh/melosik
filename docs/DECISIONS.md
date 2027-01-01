@@ -4,6 +4,26 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-68 — Radios without a battery, second amp, ordered circuits (2027-01-01): decided
+- **Supply without a battery**: 12 V goes to the amp, and the amp feeds the Luckfox, the screen
+  and the bridge by the 5 V of its 40-pin header. One conversion, the amp's own. The makers of
+  both amps write that they feed a Raspberry Pi this way; neither publishes the current, which is
+  measured on the first unit. What is lost: no alarm during a power cut, and the time comes back
+  with the network.
+- **PoE** goes inside the enclosure only if a small module fits cleanly; the drawer then opens on
+  the network socket. Otherwise that version waits.
+- **The HiFiBerry Amp4 is a second amp of the project**, with its drawer, beside the AMP Pro.
+- **Circuits are ordered, not wired by hand**: the bridge and the circuits of the buttons become
+  boards ordered at JLCPCB with their parts soldered, from files kept in the repository. Wires end
+  in JST SH plugs, 1.0 mm pitch. Reason: the board built by hand took long, takes room, and nobody
+  else could make it again.
+- **One bridge board for both amps.** It plugs on the pins that both have on top, with the numbering
+  of a Raspberry Pi, and takes the place of the board built by hand.
+- **Next radio built**: Amp4, mains, light sensor, Standby button; no Snooze button, no battery, no
+  PoE.
+
+Still open: a board on which the Luckfox and the amp both plug, so that hardly any wire is left.
+
 ## D-66 — HE-AAC is decoded by our own copy of ruaac (2026-12-31): decided
 symphonia keeps AAC-LC. HE-AAC v1 and v2 go to a copy of the crate `ruaac` 0.2.0 (MIT) kept in
 `src/app/vendor/`, whose six `unsafe` blocks are replaced by checked accesses. Reasons: compared

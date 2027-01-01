@@ -308,6 +308,44 @@ LIGHT_PLUG = dict(x=166.0, y=85.0, z=99.5, w=10.16, t=2.54)
 # be measured. bend: room of its wires, assumed, to be measured; they leave to the left up to x0.
 LF_I2C = dict(x=193.5, y=77.0, pins=5, pitch=2.54, base=2.54, h=14.2, bend=3.6, x0=183.0)
 
+# --- drawer without a battery -------------------------------------------------------------------
+# Coordinates of the boards. Four screws from above hold the amp, each in a nut sunk under the lower tray.
+# M3: the heads would fall into its holes Ø3.5 with less.
+AMP4_HOLES = {f"{row}-{side}": (x, y)
+              for row, y in (("front", d.AMP4["y0"] + d.AMP4["inset"]), ("rear", d.AMP4["y1"] - d.AMP4["inset"]))
+              for side, x in (("left", d.AMP4["x0"] + d.AMP4["inset"]), ("right", d.AMP4["x1"] - d.AMP4["inset"]))}
+# ISO 4762 M3 x 16, ISO 4032 nut. seat: depth of the pocket under the tray; play: across its flats. A drop of
+# glue keeps the nut there. access: hole of the upper tray over the rear right head.
+AMP4_SCREW = dict(d=3.0, length=16.0, head_d=5.5, head_k=3.0, nut=5.5, nut_h=2.4, seat=2.2, play=0.2, access=8.0)
+# What the board rests on. half: along X; out, inner: from the axis of the hole to the edge of the board and to the
+# parts behind it. The two right ones are loose: printed with the drawer, they would close the way of the key of
+# the jack, or hang over nothing. rim: what keeps them in place on the tray.
+AMP4_POST = dict(half=3.0, out=3.0, inner=2.55, rim=dict(t=1.2, h=1.0, play=0.2))
+# Slots of the lower tray, for the cable ties of the supply wires.
+MAINS_SLOTS = dict(x0=138.0, pitch=9.0, count=3, w=6.0, y0=62.0, y1=108.0)
+# Ribs under the lower tray, from the plate forwards. x: their left faces.
+MAINS_KEELS = dict(x=(134.5, 165.0), t=3.0, z0=3.0, y0=62.0)
+# Right wall: y and z of its outline, in front of the plate, and the window of the USB-C of the bridge board.
+MAINS_WALL = ((44.0, 11.0), (44.0, 50.0), (66.0, 72.0), (66.0, 106.0))
+MAINS_WINDOW = dict(y0=60.0, y1=84.0, z0=27.0, z1=46.0)
+# Screws of the Luckfox from above, nuts sunk under the upper tray: the amp may stay in place.
+LF_SCREW_MAINS = dict(LF_SCREW, length=10.0, seat=2.1, play=0.2)
+# Seat of JACK_MAINS: pocket as wide as that of JACK, a wider hole for its ring.
+JACK_SEAT_MAINS = dict(JACK_SEAT, hole=9.2, pocket=0.65, loss=0.6)
+# Housing of three contacts on the other column of the Luckfox header: 5 V, 5 V, GND. Same base, height and
+# room of its wires as LF_I2C; they leave to the left above those of the sensor.
+LF_POWER = dict(LF_I2C, x=d.LF["x0"] + 45.96, pins=3)
+# Room kept free for a 5 V converter, or for a PoE module, under the upper tray.
+SPARE_ROOM = dict(x0=141.0, x1=201.0, y0=80.0, y1=105.0, z0=49.0, z1=65.0)
+# Wires of the boards, coordinates of the boards. thin: bundles of 2, 4 and 5 to 7 wires AWG 28, insulation of 1 mm
+# assumed, to be measured. They leave the plugs of the bridge board forwards, go to the right and up at y, each at
+# its x; those of the 5 V go below the others, and come forwards as a ribbon of 6. over: height at which they go
+# back over the Luckfox; usb: height of those of the USB under the upper tray, and y at which they turn.
+# supply: y of the two 12 V wires on the lower tray, x and height of their way over its rib.
+MAINS_WIRES = dict(thin={2: 2.0, 4: 2.4, 5: 2.7, 6: 3.0, 7: 3.0}, bend=2.0, y=48.5, buttons=188.95, power=192.1,
+                   ribbon=dict(w=6.0, t=1.2, z=33.7), under=33.2, over=96.45, usb=dict(x=195.75, z=67.2, y=74.0),
+                   supply=dict(y=(84.04, 89.12), x=119.5, z=22.2, bend=3.0))
+
 # --- under the top -------------------------------------------------------------------------------
 ENC_BODY = (12.5, d.ENC["body_w"])  # Bourns PEC11R datasheet
 ENC_FIT = 0.5

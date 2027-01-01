@@ -164,6 +164,39 @@ FOOT = dict(d=20.6, h=5.0)
 # Slots of the rear plate, from the first one.
 VENTS = dict(x0=129.0, pitch=7.0, count=5, w=3.0, z0=42.0, z1=70.0)
 
+# --- drawer without a battery -------------------------------------------------------------------
+# HiFiBerry Amp4, from its STEP file (hw/vendor/README.md), header at the same side as that of the AMP Pro.
+# Coordinates of the boards; heights from the upper face of the board, under: below its lower face. The model
+# has no part under the board but the tails and the socket: what else is there is to be measured.
+AMP4 = dict(x0=126.9, x1=182.9, y0=53.5, y1=118.5, pcb=1.4, post=11.0, hole=3.5, inset=3.5, out=1.71,
+            terminals=dict(x0=128.01, x1=137.81, y0=60.81, y1=92.03, top=13.85),
+            jack=dict(x0=125.19, x1=139.59, y0=91.65, y1=101.05, top=11.05),
+            capacitor=dict(x0=141.1, x1=149.1, y0=97.47, y1=105.47, top=8.05),
+            coil=dict(x0=159.11, x1=166.11, y0=109.71, y1=117.37, top=2.25),
+            header=dict(x0=171.44, x1=176.52, y0=60.61, y1=111.41, top=8.59),
+            pads=dict(x0=163.14, x1=168.22, y0=54.71, y1=59.79, top=8.59),
+            socket=dict(x0=176.84, x1=181.94, y0=60.6, y1=111.42, down=7.26),
+            tails=2.05)
+# Its screw terminals along Y, from the front: x where the wire enters, y of each way, z of the wire above the
+# board. Order of the ways from the photo of the board of the manufacturer; z assumed: to be measured.
+AMP4_WAYS = dict(x=128.01, z=5.0, screw_x=133.0,
+                 y={"R -": 63.72, "R +": 68.8, "L +": 73.88, "L -": 78.96, "minus": 84.04, "plus": 89.12})
+# Lower tray, over the floor of the body: nothing of the battery module under it.
+SHELF_MAINS = dict(z0=11.0, z1=14.0, y0=44.0, x0=123.0)
+# Bridge board with its RP2040, parts downwards, plugged on the header of the Amp4 by a socket: z, its lower
+# face above the upper face of the amp. Drawing of the board: docs/hardware/audio.md. low: depth of every
+# part but the socket; plugs: x of each, mouth at plug_y; power: plug of its 5 V, in the second row.
+BRIDGE_MAINS = dict(x0=169.5, x1=200.0, y0=51.0, y1=113.0, z=11.4, pcb=1.6, low=3.2,
+                    socket=dict(x0=171.5, x1=176.5, y0=60.35, y1=111.65), pin=dict(x=174.0, y=86.0),
+                    plugs=dict(encoder=174.25, snooze=182.25, standby=188.75, usb=195.75), plug_y=53.0,
+                    power=dict(x=184.0, y=66.0), usb_c=dict(x=200.0, y=72.0))
+# HCTL HC-DC022B-F-2WB-2.0-HT-08, 5.5 x 2.1, drawing of the manufacturer (hw/vendor/README.md): same place and
+# same key as JACK. thread: its whole body behind the flange, cut by the two flats; smooth: a circle round its
+# tags, and the longest one; back: with the first bend of the wires, assumed, to be measured.
+JACK_MAINS = dict(JACK, flange=10.0, flange_t=3.3, ring=0.8, ring_d=8.9, thread=8.0, smooth=(7.2, 6.45), back=20.0)
+# Mean Well GST36E12-P1J: length of its barrel. Its grip is not published: taken as that of CHARGER.
+SUPPLY = dict(CHARGER, barrel=11.0)
+
 
 def face_y(z):
     return TAN * z
@@ -176,6 +209,9 @@ def derived():
     d["cell_plate"] = max(d["ups_top"], UPS["z0"] + UPS["pcb"] + UPS_PLATE["post"])
     d["amp_pcb"] = SHELF1["z1"] + AMP["spacer"]
     d["amp_top"] = d["amp_pcb"] + AMP["pcb"] + AMP["top"]
+    d["amp4_pcb"] = SHELF_MAINS["z1"] + AMP4["post"]
+    d["amp4_face"] = d["amp4_pcb"] + AMP4["pcb"]
+    d["mains_bridge"] = d["amp4_face"] + BRIDGE_MAINS["z"]
     d["lf_pcb"] = SHELF2["z1"] + LF["spacer"]
     d["lf_face"] = d["lf_pcb"] + LF["pcb"]
     d["lf_top"] = d["lf_pcb"] + LF["pcb"] + LF["top"]

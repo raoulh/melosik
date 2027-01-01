@@ -5,6 +5,7 @@ from typing import Callable, NamedTuple
 
 from controls import standby_cap
 from front import body, face, hull, screen_clamp, speaker_ring
+from mains import amp_post, drawer_mains
 from rear import amp_spacer, chamber_back, drawer, jack_key, plinth, rear_cap
 from shapes import *  # noqa: F403
 from snooze import snooze_pad, snooze_stop
@@ -35,4 +36,10 @@ PARTS = {
     "snooze-pad": Printed(lambda: snooze_pad(hull()), (0, 0, 0), lambda: snooze_pad(hull(), bend=0)),
     "snooze-stop": Printed(lambda: snooze_stop(hull()), (0, 0, 0)),
     "standby-cap": Printed(lambda: standby_cap(hull()), (0, 0, 0)),
+}
+
+# Printed for the radio without a battery instead of the drawer and its spacer. Two posts: one file, twice.
+MAINS_PARTS = {
+    "drawer-mains": Printed(drawer_mains, (-90, 0, 0)),
+    "amp-post": Printed(amp_post, (0, 0, 0)),
 }

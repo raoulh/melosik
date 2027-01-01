@@ -404,10 +404,10 @@ def on_plate(part):
                     + cyl_y(x, z, part["flange"], d.D, d.D + front))
 
 
-def jack():
+def jack(j=d.JACK):
     """Flange against the lip of the plate, its metal ring through it; thread and smooth part, cut by two
     opposite flats up to the flange, then the tabs with the first bend of the wires."""
-    j, back = d.JACK, jack_flange()
+    back = jack_flange(j)
     x, z, front, end = j["x"], j["z"], back + j["flange_t"], back - j["thread"]
     s = cyl_y(x, z, j["flange"], back, front) + cyl_y(x, z, j["ring_d"], front, front + j["ring"])
     smooth, length = j["smooth"]
@@ -417,9 +417,9 @@ def jack():
     return in_block(s + cyl_y(x, z, smooth, back - j["back"], end - length))
 
 
-def charger_plug():
+def charger_plug(j=d.JACK, c=d.CHARGER):
     """Grip of the plug of the charger, home against the metal ring of the jack."""
-    j, c, y = d.JACK, d.CHARGER, jack_flange() + d.JACK["flange_t"] + d.JACK["ring"]
+    y = jack_flange(j) + j["flange_t"] + j["ring"]
     return in_block(cyl_y(j["x"], j["z"], c["grip"], y, y + c["grip_l"]))
 
 

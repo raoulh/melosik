@@ -24,7 +24,7 @@ from envelopes import ENVELOPES
 from fixings import DRAWER_Y, FLOOR, light_relief
 from front import SPK_AT, hull
 from measure import HW, OVERLAP, Report, overlap, spread
-from parts import PARTS
+from parts import MAINS_PARTS, PARTS
 from rear import PLATE, SPLIT, grille_holes, radiator_screws
 from shapes import *  # noqa: F403
 
@@ -166,10 +166,10 @@ def check_chamber(report, parts):
                f"(limit {VOLUME_TOL:.0%})")
 
 
-def check_pair(report, names, a, b):
+def check_pair(report, names, a, b, contacts=CONTACTS):
     if set(names) == SAME:
         return
-    reason = CONTACTS.get(names) or CONTACTS.get(names[::-1])
+    reason = contacts.get(names) or contacts.get(names[::-1])
     label = " / ".join(names)
     if spread(a, b) >= GAP:
         return
@@ -268,7 +268,7 @@ def check_grille(report):
 
 def on_bed(name, shape):
     """The part as printed: turned, then laid on Z = 0."""
-    turned = Rot(*PARTS[name].turn) * shape
+    turned = Rot(*{**PARTS, **MAINS_PARTS}[name].turn) * shape
     low = turned.bounding_box().min
     return turned.translate((-low.X, -low.Y, -low.Z))
 

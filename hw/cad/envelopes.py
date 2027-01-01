@@ -540,14 +540,32 @@ def switch_places():
     return (left, left + dx), (right, right - dx)
 
 
+def side_plug(p, x0, y0, z):
+    """JST SH header on the upper face of a board, its housing in it, and the first bit of its wires, forwards then
+    down. p: pins and mouth, from (x0, y0)."""
+    s, x, mouth = SH, x0 + p["x"], y0 + p["y"]
+    half, wires, back = (p["pins"] + s["side"]) / 2, p["pins"] / 2, mouth - s["out"]
+    low, high = (z + (s["h"] + side * s["wire"]) / 2 for side in (-1, 1))
+    return (box(x - half, x + half, back, mouth + s["l"], z, z + s["h"])
+            + box(x - wires, x + wires, mouth + s["l"], mouth + s["l"] + s["lead"], z, z + s["wire"])
+            + box(x - wires, x + wires, back - s["run"], back, low, high)
+            + box(x - wires, x + wires, back - s["run"], back - s["run"] + s["wire"], z - s["drop"], high))
+
+
 def snooze_circuit():
-    """With the pins of the switches below it."""
+    """With the pins of the switches below it, and the slot of the ordered board."""
     z = snooze.levels(front.hull())["board"] - STRIP_T
+    x0, x1, y0, y1 = SNOOZE_PLUG["slot"]
     s, h = snooze.snooze_circuit(front.hull()), D2F["body"][1] / 2
     for _, x in switch_places():
         half = D2F["body"][0] / 2
         s += box(x - half, x + half, PAD["y"] - h, PAD["y"] + h, z - PIN_TAIL, z)
-    return s
+    return s - snooze.rounded(PAD["x"] + x0, PAD["x"] + x1, PAD["y"] + y0, PAD["y"] + y1, SNOOZE_PLUG["corner"],
+                              z - 1, z + STRIP_T + 1)
+
+
+def snooze_plug():
+    return side_plug(SNOOZE_PLUG, PAD["x"], PAD["y"], snooze.levels(front.hull())["board"])
 
 
 def snooze_switches(top=D2F["op"] + D2F["op_tol"] + D2F["pt"]):
@@ -569,10 +587,16 @@ def snooze_screws():
 
 
 def standby_circuit():
-    z, half = controls.standby_level(front.hull()) - STRIP_T, B3F["side"] / 2
+    """With the pins of the switch below it."""
+    z, half, pins = controls.standby_level(front.hull()) - STRIP_T, B3F["side"] / 2, B3F["pins"] / 2
     x, y = STANDBY["x"], STANDBY["y"]
     return (controls.standby_circuit(front.hull())
-            + box(x - half, x + half, y - half, y + half, z - PIN_TAIL, z))
+            + box(x - pins, x + pins, y - half, y + half, z - PIN_TAIL, z))
+
+
+def standby_plug():
+    b = STANDBY_BOARD
+    return side_plug(STANDBY_PLUG, b["x0"], b["y0"], controls.standby_level(front.hull()))
 
 
 def standby_switch():
@@ -631,9 +655,11 @@ ENVELOPES = {
     "encoder": encoder,
     "knob": knob,
     "snooze-circuit": snooze_circuit,
+    "snooze-plug": snooze_plug,
     "snooze-switches": snooze_switches,
     "snooze-screws": snooze_screws,
     "standby-circuit": standby_circuit,
+    "standby-plug": standby_plug,
     "standby-switch": standby_switch,
     "standby-screws": standby_screws,
     "feet": feet,

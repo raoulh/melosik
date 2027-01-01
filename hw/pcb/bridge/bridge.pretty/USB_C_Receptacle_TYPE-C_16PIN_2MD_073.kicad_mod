@@ -67,7 +67,7 @@
 	)
 	(fp_line
 		(start -4.7 2)
-		(end -4.7 3.9)
+		(end -4.7 3.3)
 		(stroke
 			(width 0.12)
 			(type solid)
@@ -76,8 +76,8 @@
 		(uuid "bed9fb98-9136-49b7-8704-3bbc0cce69a9")
 	)
 	(fp_line
-		(start -4.7 3.9)
-		(end 4.7 3.9)
+		(start -4.7 3.3)
+		(end 4.7 3.3)
 		(stroke
 			(width 0.12)
 			(type solid)
@@ -97,7 +97,7 @@
 	)
 	(fp_line
 		(start 4.7 2)
-		(end 4.7 3.9)
+		(end 4.7 3.3)
 		(stroke
 			(width 0.12)
 			(type solid)

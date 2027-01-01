@@ -346,7 +346,7 @@
       },
       {
         "netclass": "Power",
-        "pattern": "VSYS"
+        "pattern": "*VSYS"
       },
       {
         "netclass": "Power",
@@ -354,7 +354,11 @@
       },
       {
         "netclass": "Power",
-        "pattern": "5V_*"
+        "pattern": "*5V_*"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "*AMP_3V3"
       },
       {
         "netclass": "USB",

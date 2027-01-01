@@ -36,6 +36,11 @@ IGNORED_BY_DEFAULT = {
     "missing_courtyard", "track_not_centered_on_via", "tuning_profile_track_geometries",
     "footprint_filters_mismatch", "footprint_type_mismatch",
 }
+# Errors even when the project or a custom rule lowers them to "warning": the board would not work,
+# or the maker could not hold it.
+ALWAYS_ERRORS = {
+    "shorting_items", "clearance", "hole_clearance", "tracks_crossing", "copper_edge_clearance",
+}
 # A custom rule with this severity hides even a short, and no report says so.
 IGNORING_RULE = re.compile(r"^(?!\s*#).*\(\s*severity\s+\"?ignore\b", re.M)
 
@@ -192,7 +197,7 @@ def violations(export):
         for v in sheet["violations"]:
             yield "ERC", v, v["severity"] == "error"
     for v in drc["violations"]:
-        yield "DRC", v, v["severity"] == "error"
+        yield "DRC", v, v["severity"] == "error" or v["type"] in ALWAYS_ERRORS
     # KiCad reports a layout that does not follow its schematic as a mere warning.
     for v in drc["unconnected_items"] + drc["schematic_parity"]:
         yield "DRC", v, True

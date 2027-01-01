@@ -49,6 +49,8 @@ copy home-path kicad_pcb 's/\$\{KICAD10_3DMODEL_DIR\}/\/home\/someone\/models/'
 copy broken kicad_sch 's/\n\t\(symbol\n.*/\n/'
 no_tracks='s/\n\t\(segment\n[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*\n\t\)//g'
 settings() { echo "s/\n\}/,\n  \"board\": {\"design_settings\": {$1}}\n}/"; }
+copy short-warning kicad_pcb "$short"
+copy short-warning kicad_pro "$(settings '"rule_severities": {"shorting_items": "warning"}')"
 copy ignored kicad_pcb "$no_tracks"
 copy ignored kicad_pro "$(settings '"rule_severities": {"unconnected_items": "ignore"}')"
 copy excluded kicad_pcb "$no_tracks"
@@ -61,6 +63,7 @@ expect 1 '' "one defect is enough" sh -c "exit $red"
 errors() { grep -E "^error: (hw/pcb/)?$1[:/]" <<<"$report"; }
 expect 1 '' "the good board stays green beside them" errors good
 expect 0 'DRC shorting_items' "a DRC error" errors short
+expect 0 'DRC shorting_items' "a short lowered to a warning in the project" errors short-warning
 expect 0 'ERC pin_not_connected' "an ERC error" errors open-pin
 expect 0 'DRC net_conflict' "a layout that does not follow its schematic" errors swapped
 expect 0 'fab/old-fab-gerbers.zip is out of date \(sample-F_Cu.gtl\)' "fab/ out of date" errors old-fab
@@ -72,7 +75,7 @@ expect 1 '' "and no other sign of them" grep -E 'ignored: DRC unconnected_items'
 expect 0 'wired by hand' "an excluded violation, with its reason" \
     grep -E '^excluded: excluded: DRC unconnected_items' <<<"$report"
 
-rm -rf "$pcb"/{short,quiet-rule,open-pin,swapped,old-fab,home-path,broken,ignored,excluded}
+rm -rf "$pcb"/{short,short-warning,quiet-rule,open-pin,swapped,old-fab,home-path,broken,ignored,excluded}
 expect 0 'good-gerbers.zip: [0-9]+ bytes' "build" "$SQ_BIN/build" "$FX" --target pcb
 made=$SCRATCH/cache/target/$(basename "$FX")/pcb/good
 for f in good-schematic.pdf good.step good-top.png good-bottom.png fab/good-bom.csv fab/good-cpl.csv; do

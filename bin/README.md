@@ -82,7 +82,7 @@ next run overwrites them. `bin/verify` copies that folder to
 | `lms_bench` | not in the default list: `bin/lib/lms_bench.sh up`, the `#[ignore]` tests of `melosik-net/tests/lms_bench.rs` and `melosik/tests/lms_player.rs` with `--ignored` on the bench network, then `down` whatever the result, without the long group run ([LMS bench](../docs/software/tests.md#lms-bench)); red, never skipped, when the bench does not start. It takes the lock of the bench ([Beside a verification](#beside-a-verification)). `SQ_BENCH_LMS_LOG` sets LMS's log levels in its `--logging` form (`player.sync=debug`), refused by `up` otherwise; `down` keeps LMS's `server.log` in `SQ_BENCH_LOGS` (default `scratch/logs`) and prints its path |
 | `image` | not in the default list: `src/system/scripts/image.py check` on the image of `bin/build --target image` (partitions, read-only fstab, no write outside `/data`, app and its libraries, board config, ownership and modes), and the board config against the image's `board.dts`, `input-event-codes.h` and kernel `.config`: input nodes and key codes, button ladders, encoder lines, I2C devices and their drivers, the lines, address and driver of the touch controller, the PCM timer behind a default sound card, the udev link of the light sensor; red when there is no image, or when the image predates these files (rebuild with `bin/build --target image`) |
 | `lms_long` | not in the default list: the long group run of `melosik/tests/lms_player.rs` alone on the LMS bench, Melosik and the reference squeezelite in one sync group for about six minutes, up to sixteen on a loaded host ([group offset](../docs/software/tests.md#group-offset)); run by `bin/verify` and the CI job `lms-bench` after `lms_bench`, under the same lock |
-| `hw_pcb_kicad` | not in the default list, it needs the KiCad image even in a tree without a board: `bin/lib/test_pcb_kicad.sh`, the checks of `hw_pcb` and `--target pcb` with the real KiCad on the small board of `bin/lib/testdata/pcb/`. Green as it is, red with a short circuit, an open pin, a layout that does not follow its schematic, an old `fab/`, a path of a home folder, a schematic that does not load, or a short or an unconnected item hidden by an ignored check. About 1 min; it belongs in the validation steps of any PR that touches `bin/lib/kicad*.sh`, `pcb.py` or the digest of an image, since nothing else runs these checks with the real KiCad |
+| `hw_pcb_kicad` | not in the default list, it needs the KiCad image even in a tree without a board: `bin/lib/test_pcb_kicad.sh`, the checks of `hw_pcb` and `--target pcb` with the real KiCad on the small board of `bin/lib/testdata/pcb/`. Green as it is, red with a short circuit, an open pin, a layout that does not follow its schematic, an old `fab/`, a path of a home folder, a schematic that does not load, a short lowered to "warning", or a short or an unconnected item hidden by an ignored check. About 1 min; it belongs in the validation steps of any PR that touches `bin/lib/kicad*.sh`, `pcb.py` or the digest of an image, since nothing else runs these checks with the real KiCad |
 
 Coverage exclusions: `src/app/coverage-exclude.txt`, one regex per line on the source path,
 each right under a comment that gives its reason. The same files are excluded from cargo-mutants in
@@ -184,8 +184,10 @@ JLCPCB and nothing else:
   from the schematic. It leaves both CSV files. A part not fitted: "Do not populate".
 - JLCPCB turns some footprints by 90 or 180 degrees against KiCad. Nothing corrects it here: check
   the preview of the order.
-- An unconnected item or a difference between schematic and layout is an error whatever its
-  severity in KiCad. A violation is accepted by excluding it in KiCad, with its reason as comment.
+- Errors whatever their severity in KiCad: an unconnected item, a difference between schematic and
+  layout, a short, two tracks that cross, a clearance or hole clearance too small, copper too close
+  to the edge. Any other violation lowered to "warning" is listed, not red. A violation is accepted
+  by excluding it in KiCad, with its reason as comment.
 - A check set to "ignore" is an error, except those that KiCad ignores in a new project
   (`IGNORED_BY_DEFAULT` in `bin/lib/pcb.py`): its violations would be in no report. So is a custom
   rule (`.kicad_dru`) with `(severity ignore)`, which hides even a short.

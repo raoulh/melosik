@@ -203,10 +203,23 @@ class Check(Tree):
         self.assertIn("[Pad 1 of R1 @ 112.175, 106]", errors[0])
 
     def test_warnings_are_listed(self):
-        errors, said = self.check(erc=[violation("lib_symbol_mismatch", "warning")])
+        errors, said = self.check(erc=[violation("lib_symbol_mismatch", "warning")],
+                                  drc=[violation("hole_to_hole", "warning")])
         self.assertEqual(errors, [])
+        self.assertIn("warning: b: DRC hole_to_hole", said)
         self.assertIn("warning: b: ERC lib_symbol_mismatch", said)
-        self.assertIn("warnings: 1 lib_symbol_mismatch", said)
+        self.assertIn("warnings: 1 hole_to_hole, 1 lib_symbol_mismatch", said)
+
+    def test_errors_lowered_to_warning(self):
+        for kind in ("shorting_items", "clearance", "hole_clearance", "tracks_crossing",
+                     "copper_edge_clearance"):
+            with self.subTest(kind):
+                errors, said = self.check(drc=[violation(kind, "warning")])
+                self.assertEqual([e.split(":")[0] for e in errors], [f"DRC {kind}"])
+                self.assertNotIn("warning", said)
+                errors, said = self.check(drc=[violation(kind, "warning", excluded=True)])
+                self.assertEqual(errors, [])
+                self.assertIn(f"excluded: 1 {kind}", said)
 
     def test_an_ignored_check_is_an_error(self):
         for key in ("unconnected_items", "net_conflict", "shorting_items", "clearance", "silk_overlap"):

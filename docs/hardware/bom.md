@@ -48,6 +48,30 @@ Notes:
 
 €3.5 to 4.2 for the three switches, excl. shipping; €0.48 without Snooze. The standby cap is printed.
 
+## Standby button board, JLCPCB
+
+First choice for the standby circuit, **not ordered yet**: [files and steps](../../hw/pcb/standby/README.md). Its B3F-4055 comes
+soldered, so the one above is not needed then. Strip board stays the way to do it by hand.
+
+| Reference | Item | Per board |
+|---|---|---|
+| Board 34 × 24 × 1.6 mm, two layers | assembled on one face | 1 |
+| Omron B3F-4055, LCSC C84931 | 12 × 12 tactile button | 1 |
+| JST SM02B-SRSS-TB(LF)(SN), LCSC C160402 | SH header, 2 pins, side entry | 1 |
+| JST SHR-02V-S housing with SSH-003T-P0.2-H contacts, or a ready-made SH cable | cable to the bridge board | 1 cable, 25 cm |
+
+## Snooze button board, JLCPCB
+
+**[Snooze]** First choice for the snooze circuit, **not ordered yet**: [files and steps](../../hw/pcb/snooze/README.md). Its two D2F-01F
+come soldered, so the ones above are not needed then. Strip board stays the way to do it by hand.
+
+| Reference | Item | Per board |
+|---|---|---|
+| Board 70 × 46 × 1.6 mm, two layers | assembled on one face | 1 |
+| Omron D2F-01F, LCSC C403989 | micro switch | 2 |
+| JST SM03B-SRSS-TB(LF)(SN), LCSC C160403 | SH header, 3 pins, side entry | 1 |
+| JST SHR-03V-S housing with SSH-003T-P0.2-H contacts, or a ready-made SH cable | cable to the bridge board | 1 cable, 25 cm |
+
 ## Amazon
 
 | Item | Price read | Note |
@@ -86,7 +110,7 @@ on the AYWHP board: red blinking for "no amp found" (2026-12-19,
 Parts of the board that plugs the RP2040-Zero onto the AMP Pro
 ([hw/bridge-board](../../hw/bridge-board/README.md): values, footprints and computations). It
 is built by hand on a prototyping board and plays
-([bench log](bench-log.md#2026-12-24)), no PCB is ordered. "Fitted part not noted": the board is
+([bench log](bench-log.md#2026-12-24)); the one to order is [below](#bridge-board-jlcpcb). "Fitted part not noted": the board is
 built, but the exact part soldered on it was not recorded. Prices not read: about €5 (estimated),
 inside the wiring line of the budget; the prototyping board itself is not priced.
 
@@ -113,6 +137,32 @@ inside the wiring line of the budget; the prototyping board itself is not priced
 Without a crimping tool: six ready-made female Dupont wires, 25 cm at least from the contact to the cut, their
 contacts moved into the 1×6 housing. Not priced. The bill of the project keeps one line for all of this,
 "Encoder, volume knob, switches, sensor, wiring".
+
+### Bridge board, JLCPCB
+
+Replaces the board above and its RP2040-Zero, and also takes the Amp4. **Not ordered yet**:
+[files and steps](../../hw/pcb/bridge/README.md). JLCPCB solders everything but the 40-pin
+socket, bought apart; the full list of what it solders is in `hw/pcb/bridge/fab/bridge-bom.csv`. All parts in stock there on 2027-01-01.
+
+Price of five boards assembled: about **$80.2**, $16.0 each, of which $78.32 at JLCPCB and $1.89 for the
+five sockets. Without shipping, VAT nor customs fees. Computed from the
+[rates of JLCPCB](https://jlcpcb.com/help/article/pcb-assembly-price) and its parts library, read on 2027-01-01: only its
+quote is final.
+
+| Reference | Item | Per board |
+|---|---|---|
+| Board 30.5 × 62 × 1.6 mm, two layers | assembled on its upper face | 1 |
+| Raspberry Pi RP2040, LCSC C2040 | bridge | 1 |
+| Winbond W25Q128JVSIQ, LCSC C97521 | flash | 1 |
+| Abracon ABM8-272-T3, LCSC C20625731 | 12 MHz crystal | 1 |
+| Diodes AP2112K-3.3, LCSC C51118 | 3.3 V regulator | 1 |
+| B5819W, LCSC C8598 | diode, one for each source of 5 V | 3 |
+| XL-2020RGBC-WS2812B, LCSC C5349955 | status light | 1 |
+| HC-PM254-8.5H-2x20PZ, LCSC C22373925, $0.38 by 5 (2027-01-01) | socket for the 40 pins of the amp, under the board, to solder by hand from above | 1 |
+| TYPE-C 16PIN 2MD(073), LCSC C2765186 | USB-C, for a computer | 1 |
+| JST SM02B to SM06B-SRSS-TB(LF)(SN), LCSC C160402, C160403, C160404, C136657, C160405 | SH headers, 2 to 6 pins, side entry | 1 of each |
+| TS-1187A-B-A-B, LCSC C318884 | BOOTSEL and RUN buttons | 2 |
+| Ready-made SH cables, 2, 3, 4 and 5 pins | to the buttons, the Luckfox and the encoder | 1 of each, in hand (wire order to be checked) |
 
 ## Battery to amp
 
@@ -167,7 +217,7 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | M2.5 × 14 screw: Luckfox, its front right hole left empty | 3 | | not read | |
 | Foam 1 mm thick, behind the screen | 1 | | not read | |
 | Sealant for the chamber back and the wire hole; **[Light sensor]** glue dot for its board | 1 each | | not read | |
-| Strip board 1.6 mm, for the standby circuit (34 × 24 mm) and, **[Snooze]**, the snooze circuit (70 × 46 mm) | 1 | | not read | |
+| Strip board 1.6 mm, for the standby circuit (34 × 24 mm) and, **[Snooze]**, the snooze circuit (70 × 46 mm), if their boards are not ordered | 1 | | not read | |
 
 - The speaker screws must be steel: the magnets of the ring stick to their heads. A stainless A2
   or A4 screw does not hold them: [how to tell](enclosure-a.md#screws-of-the-speaker). They go in
@@ -252,6 +302,9 @@ enclosure is in [enclosure-a.md](enclosure-a.md#bodies-without-an-option).
 | Snooze | 2 D2F-01F, €3.06 (TME) to €3.68 (DigiKey); the bag of M3 × 16, €1.80 | **€4.86 to 5.48** |
 | Light sensor | the GY-302 module | **€2.40** |
 | Both | | **€7.26 to 7.88** |
+
+With the [ordered Snooze board](#snooze-button-board-jlcpcb), the board and its cable are what is left out, in place of the two
+D2F-01F: no price read for them.
 
 Nothing is taken off for the rest: the bag of 100 inserts, the strip board and the two spools are bought anyway, and the
 wires, the housings, the tape and the glue have no price read. The pad and the stop are 37 g of filament, solid. The

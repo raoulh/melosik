@@ -26,7 +26,7 @@ LIGHT_WINDOW = 0.4  # mm, seen at least on each side of the centre of the BH1750
 LIGHT_STOP = 0.01  # mm, largest step between the light sensor board and its front stop
 # What the pad slides in or rests on, and what it only comes close to when it is pressed.
 PAD_FITS = ("body", "snooze-stop", "snooze-circuit", "snooze-screws")
-PAD_NEAR = ("encoder", "knob", "screen-clamp", "clamp-heads", "light-board")
+PAD_NEAR = ("snooze-plug", "encoder", "knob", "screen-clamp", "clamp-heads", "light-board")
 
 
 def pad_travel():
@@ -102,12 +102,15 @@ def check_pad_seats(report, parts, bought):
     anchors = around(snooze.ANCHORS)
     block = snooze.rounded(PAD["x"] - TOUCH["half_x"], PAD["x"] + TOUCH["half_x"], PAD["y"] - TOUCH["half_y"],
                            PAD["y"] + TOUCH["half_y"], TOUCH["corner"], z["base"], z["roof"] - TOUCH["relief"])
+    # The plug is soldered on the board: only its wires, in front of the housing, must keep clear of it.
+    cable = bought["snooze-plug"] & box(-FAR, FAR, -FAR, PAD["y"] + SNOOZE_PLUG["y"] - SH["out"], -FAR, FAR)
     for label, shape, other, minimum in (
             ("snooze pad in its opening / body", pad - below(z["roof"] + 0.05), body, TOUCH["play"] - 0.01),
             ("block of the snooze pad / body", pad & block, body, GAP / 2),
             ("snooze pad at rest / frame without its columns", pad, stop - anchors, GAP),
             ("snooze frame without its columns / body", stop - anchors, body, GAP),
-            ("snooze circuit / body", bought["snooze-circuit"], body, GAP)):
+            ("snooze circuit / body", bought["snooze-circuit"], body, GAP),
+            ("cable of the snooze plug / slot of its board", cable, bought["snooze-circuit"], GAP)):
         report.gap(label, shape, other, minimum)
 
 

@@ -4,6 +4,30 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-71 — Button boards ordered with their switches, logo and repository on every board (2027-01-01): decided
+JLCPCB solders the switches of the Standby and Snooze boards, so that they go into the printed bodies
+with nothing to solder by hand. The plug of the Snooze board is on its upper face, with the other
+parts: one face to assemble. The silkscreen of every board carries the Melosik logo and
+`github.com/raoulh/melosik`.
+
+## D-69 — Bridge board assembled by JLCPCB, its socket soldered by hand (2027-01-01): decided
+Five boards of `hw/pcb/bridge/` are ordered with every part soldered by JLCPCB but the 40-pin socket,
+which is bought apart and soldered by hand. Reason: the socket is on the other face than the parts,
+and two faces cost about $154 for five, in a panel still to be drawn, against $80 this way, $16 a
+board. Forty joints at 2.54 mm are easy by hand. Two boards assembled out of five would still cost
+$66. The order waits for the measurements of the Amp4
+([list](../hw/pcb/bridge/README.md#before-ordering)).
+
+No board is made for the light sensor nor for the encoder. Five sensor boards would cost about $24,
+$4.8 each, while the GY-302 module costs €2.40, is in hand and works. Five encoder boards would cost
+about $16 with a plug alone, $34 to 37 with the encoder soldered; the encoder is in hand, €3.00, and
+its cable is soldered on its five pins. The Standby and Snooze buttons have
+boards of their own, $21 to 24 and $25 to 28 for five of each with the switches soldered: ordered
+together, all the boards share the shipping.
+
+Prices computed from the rates of JLCPCB read on 2027-01-01, without shipping nor VAT: only its
+quote is final.
+
 ## D-68 — Radios without a battery, second amp, ordered circuits (2027-01-01): decided
 - **Supply without a battery**: 12 V goes to the amp, and the amp feeds the Luckfox, the screen
   and the bridge by the 5 V of its 40-pin header. One conversion, the amp's own. The makers of

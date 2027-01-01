@@ -496,6 +496,10 @@ State as of 2026-12-31.
   screens that show the translation (SQ-43).
 
 ## Waiting on the human
+- SQ-234: factory files of the [bridge board](../hw/pcb/bridge/README.md) ready, the board never made nor
+  tried; measure what [Before ordering](../hw/pcb/bridge/README.md#before-ordering) lists, then order and try it.
+- SQ-235: factory files of the [Standby](../hw/pcb/standby/README.md) and [Snooze](../hw/pcb/snooze/README.md)
+  boards ready, to be ordered and tried; the next radio needs Standby only, measure the Snooze cable first.
 - SQ-4: the image runs on the board; left in `scratch/SQ-4/notes.md`: power cuts, damaged `/data`, boot
   time, on the image now on the board. The player protocols below can be run.
 - SQ-14: most parts in hand, the AMP Pro and an Amp4 included (D-28); note what

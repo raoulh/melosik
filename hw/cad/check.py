@@ -375,6 +375,9 @@ def run(parts, folder):
     check_assembly(report, sanded, bought)
     for name, part in PARTS.items():
         check_mesh(report, name, part.flat(), folder / f"a-{name}.stl")
+    from check_mains import check_mains  # imports this module
+    print("drawer without a battery:")
+    check_mains(report, sanded, folder)
     check_form(report)
     plan = subprocess.run([sys.executable, HW / "enclosure-a" / "plan.py", "--check"],
                           capture_output=True, text=True)

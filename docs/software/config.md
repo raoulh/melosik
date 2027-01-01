@@ -58,7 +58,7 @@ Example files in the repository, both parsed by the tests of `melosik-config`:
 ### Parts left out
 
 The config of the board describes every part. A radio built without one of them keeps that config,
-and the log names each missing part once per start.
+and the log names once per start each missing part that it can detect.
 
 | Missing | What the radio does |
 |---|---|

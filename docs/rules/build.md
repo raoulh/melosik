@@ -20,6 +20,7 @@ container name.
 | `src/app/` (application) | Rust container built from `src/container/Dockerfile` (SQ-2): pinned Rust, cross linkers for aarch64 and armv7 hard-float, coverage, mutant and license tools |
 | `src/system/` (Buildroot, kernel) | Luckfox SDK container, to be created by SQ-4 |
 | `hw/cad/` (enclosure model) | CAD container built from `hw/cad/Dockerfile` (build123d, locked packages), `bin/lib/cad.sh` |
+| `hw/pcb/` (circuit boards) | official KiCad image pinned by digest, `bin/lib/kicad.sh` ([bin/README.md](../../bin/README.md#circuit-boards)) |
 | Acoustic simulation | container, to be created by the task that needs it |
 | `shellcheck` | its own image, pinned by digest (`bin/lib/tests.sh`) |
 | Test LMS | LMS bench: `lmscommunity/lyrionmusicserver` pinned by digest, and `src/container/bench/` (squeezelite, library tools), started by `bin/lib/lms_bench.sh` ([tests.md](../software/tests.md#lms-bench)) |
@@ -27,9 +28,11 @@ container name.
 Nothing is installed on the host without the human. Exception: `python3`, already present.
 
 ## Parallelism
-Host: 64 cores, 62 GB of RAM. `-j16` by default (`SQ_JOBS`, or `bin/build <wt> -jN`): four
-heavy builds at the same time fill the cores, so at most four Rust builds run together, and at
-most two Buildroot or SDK builds (each takes several GB of disk and RAM).
+Host, since 2027-01-01: a virtual machine with 48 threads and 62 GB of RAM. No board is plugged
+into it: flashing and the serial console are done from the PC of the human. `-j16` by default
+(`SQ_JOBS`, or `bin/build <wt> -jN`): three heavy builds at the same time fill the threads. At most
+four Rust builds run together, and at most two Buildroot or SDK builds (each takes several GB of
+disk and RAM).
 The Rust image is built once per Dockerfile version, under a lock, and shared; each worktree
 has its own Cargo target dir in `scratch/cache/target/<worktree>/`, so a second build without
 change compiles nothing.

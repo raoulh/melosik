@@ -197,6 +197,26 @@ printf '#!/bin/sh\n[ "$1" != run ]\n' >"$FX/failbin/docker"
 chmod +x "$FX/failbin/docker"
 expect 2 '' "build: --target cad fails with its container" \
     env PATH="$FX/failbin:$PATH" "$SQ_BIN/build" "$FX" --target cad
+
+# --target pcb alone. The fake docker makes no file: a container that leaves nothing behind is a
+# failed build, even with rc 0. bin/lib/test_pcb_kicad.sh has the real one.
+expect 3 'no board in' "build: no circuit board" "$SQ_BIN/build" "$FX" --target pcb
+mkdir -p "$FX/hw/pcb/fixture"
+cp "$SQ_LIB/testdata/pcb/"* "$FX/hw/pcb/fixture/"
+: >"$FX/docker.log"
+expect 2 'fixture: nothing to order' "build: --target pcb fails when KiCad makes nothing" \
+    env PATH="$FX/fakebin:$PATH" "$SQ_BIN/build" "$FX" --target pcb
+if grep -q -- "--network none .*-v $FX:/work:ro .*kicad_export.sh build fixture/sample\$" "$FX/docker.log" &&
+    ! grep -q 'cargo' "$FX/docker.log"; then
+    echo "ok   build: --target pcb runs KiCad on a read-only tree, without a Rust build"
+else
+    echo "FAIL build: --target pcb docker calls:"
+    cat "$FX/docker.log"
+    failed=1
+fi
+rm -f "$FX/hw/pcb/fixture/sample.kicad_pcb"
+expect 2 'sample.kicad_pcb not found' "build: --target pcb refuses a board without its layout" \
+    env PATH="$FX/fakebin:$PATH" "$SQ_BIN/build" "$FX" --target pcb
 rm -rf "$FX/hw"
 
 # A shallow clone refuses the image before any container runs; the Rust targets still build.

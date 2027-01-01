@@ -3,6 +3,27 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-21 — The guard of the orchestrator after the renaming of the folder    state: approved 2027-01-01
+- Repository: melosik (`.claude/orchestrator_guard.json`)
+- Revealed by: the resume of SQ-232 to SQ-236, 2027-01-01
+- Gap: the guard names the memory folder of the old checkout, so the notes of the session cannot be
+  read nor written; and after a move of the folder every worktree link is broken, which
+  `git worktree repair` mends, a command that the guard refuses.
+- Proposal: the new memory folder; `git worktree repair .wt/<task>-melosik` allowed.
+- Impact: no task blocked. Done with P-20, in the same branch.
+- Decision of the human: approved with the plan of the session, 2027-01-01.
+
+## P-20 — Circuit boards checked and exported by bin/    state: approved 2027-01-01
+- Repository: melosik (`bin/build`, `bin/test`, `bin/lib/kicad.sh`, `docs/rules/build.md`)
+- Revealed by: SQ-234 and SQ-235, 2027-01-01
+- Gap: boards are ordered from files of the repository (D-68), and nothing checks that they pass the
+  rules of KiCad, that the files to order follow the sources, or that they hold no private data.
+  KiCad is not on the host.
+- Proposal: the official KiCad image pinned by digest; `bin/build --target pcb` exports the files;
+  `bin/test hw_pcb` runs ERC and DRC and compares the committed files with the sources.
+- Impact: 1.5 GB of image, also pulled by the CI when the tree holds a board.
+- Decision of the human: approved with the plan of the session, 2027-01-01.
+
 ## P-19 — A HE-AAC file in the library of the LMS bench    state: proposed
 - Repository: melosik (`bin/lib/lms_bench.sh`, one line)
 - Revealed by: SQ-223, implementer, 2026-12-31

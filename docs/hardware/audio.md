@@ -23,21 +23,22 @@ Voltage sets the power. At 5 V, no amp without a boost converter exceeds about 3
 | Linux driver | pcm512x (the HiFiBerry DAC+ one) | tas5805m, in the kernel since 2022 | none: configured by the bridge over I2C (D-30) | ma120x0p | max98357a, in the kernel |
 | Max sample rate | to be checked | to be checked | 44.1 and 48 kHz through the bridge; board 44.1 to 192 kHz (manual p.2) | 48 kHz, 24 bits | to be checked |
 | Price | €84.90 (Audiophonics, 13 Dec 2026) | about $20 | $39 to 42 (Innomaker site, excl. shipping) | about $33, out of stock | €5 to 10 |
-| Status | proposed | cheaper alternative | alternative from 9 V | lead for a PoE version | fallback if PoE takes priority |
+| Status | second amp of the project (D-68), for the radio without a battery | cheaper alternative | amp of the first radio, from 9 V | lead for a PoE version | fallback if PoE takes priority |
 
-None of these boards has been tried on a Luckfox. The choice between Amp4 and AMP Pro is up to
-the human.
+The AMP Pro plays in the first radio. The Amp4 is the second amp of the project (D-68), not tried yet: one
+bridge board serves both, each has its own drawer.
 
 ### HiFiBerry Amp4
 
 - 65 × 56 mm; 13.85 mm above the circuit, 7 mm connector underneath; 12 mm standoffs in the
-  HiFiBerry 3D model. The enclosure uses four female/female M3 × 12 ([bom.md](bom.md)); whether
-  the board comes with standoffs is to be checked on receipt.
-- **The printed drawer does not take it as it is**: its supports are made for the AMP Pro (rear left post, rear
-  right seat, loose front spacer), whose holes are not those of the Amp4. Trying the Amp4 in the enclosure takes
-  another drawer; on the bench nothing changes.
+  HiFiBerry 3D model. Whether the board comes with standoffs is to be checked on receipt.
+- **It has its own drawer**, on a 12 V adapter, without a battery: [the radio without a
+  battery](enclosure-a.md#the-radio-without-a-battery). Its holes are not those of the AMP Pro, so neither
+  board goes in the drawer of the other. That drawer has printed posts: the M3 × 12 standoffs are for the bench.
 - Powered through the screw terminal, not the jack: a plug would stick out about 30 mm into the
   drawer.
+- **It feeds the Luckfox, the screen and the bridge** by the 5 V of its header (D-68). HiFiBerry publishes no current
+  for it: [to be measured first](power.md#what-to-measure-on-the-first-amp4).
 - HiFiBerry DAC+ driver (pcm512x), proven. EQ possible in the chip's DSP.
 - Price: €84.90 at Audiophonics (ref 19117), $64.90 at HiFiBerry.
 - **To be checked**: the battery drops to 9 V and HiFiBerry states 12 V minimum. If the board

@@ -155,6 +155,7 @@ task file goes to `archive/tasks/`.
 | [SQ-144](tasks/SQ-144.md) | The off view, the power key of the menu and the delay in Settings | merged (PR #120) | SQ-143, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: off view at night and the delay (`scratch/SQ-144/notes.md`); by day and the key: seen on 2026-12-28 |
 | [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | merged (PR #120) | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | ⏸ | human: zone and time changed on the board (`scratch/SQ-139/notes.md`), once SQ-142 has pages |
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
+| [SQ-238](tasks/SQ-238.md) | Leftovers of the board check: no test case for a failing `mkdir -p`, the old name of the repository in two docs | sq-238-pcb-leftovers | — | implementer-light | reviewer | 📋 | launch |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

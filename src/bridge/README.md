@@ -506,22 +506,25 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
 1. **Nothing powered.**
    - The Amp4 has a second header on top: find pin 1 of the one in use with the ohmmeter, from a
      ground pin.
-   - Pins 3, 5, 7, 12, 35 and 40: no short to GND, nor between two of them. About 2.2 kΩ from pin 7
-     to GND is the resistor above (R14 of the bridge board), not a short.
-   - Check + and − of the supply leads against the marks of the screw terminal.
+   - Pins 3, 5, 7, 12, 35 and 40, to GND and between two of them: **under 1 kΩ: stop**, it is a short,
+     maybe behind a 100 Ω resistor. About 2.2 kΩ from pin 7 to GND is the resistor above (R14 of the
+     bridge board).
+   - + and − of the supply leads on the same marks of the screw terminal. **Anything else: stop.**
 2. **Amp alone**, nothing on its header, 12.0 V, limit 0.5 A until step 6.
-   - Note the current, and the voltages on pins 1, 2, 3, 5 and 7 against pin 9.
+   - Note the current. **Supply at its 0.5 A limit: stop**, switch off.
+   - Note the voltages on pins 1, 2, 3, 5 and 7 against pin 9.
    - Pin 3, 5 or 7 **above 3.6 V: stop**, the RP2040 does not bear it.
    - Pin 1 **at 0 V: stop** and report it, connect nothing to pins 1 and 17. The amp may expect
      3.3 V there, which HiFiBerry does not publish.
    - Pins 3 and 5 at 0 V or floating: 2.2 kΩ from each to the bridge 3V3 (the bridge board has
      them).
    - Switch off.
-3. **Bridge connected**, amp supply, then USB from the PC.
+3. **Bridge connected.** Turn the notification sounds of the PC off and close its players, until the
+   end of step 6. Amp supply, then USB from the PC.
    - Within 2 s the [status line](#diagnostics) shows `amp=TAS5756M@` and `0x4C` to `0x4F`,
-     `state=ok`, `mute-line=held`. **`amp=none`: stop**, and use the
+     `state=ok`, `mute-line=held`. **Anything else: stop**; for `amp=none`, use the
      [scan tool](#i2c-scan-tool), which keeps this amp muted.
-   - Pin 7: under 0.3 V.
+   - Pin 7: under 0.3 V. **0.3 V or more: stop**, the bridge does not hold the line.
    - `echo bootsel > /dev/ttyACM0`: nothing drives pin 7 any more, still under 0.3 V. From 0.3 to
      0.99 V, note it: the amp pulls the line up, and still reads it low (30 % of 3.3 V, TAS5756M
      datasheet, 7.5). **Above 0.99 V: stop**, the 2.2 kΩ must be lower.
@@ -533,15 +536,18 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
        amixer -c bridge sset PCM 0dB
        aplay -D hw:CARD=bridge,DEV=0 sine-30.wav
 
-   - During the sound: pin 7 at about 3.16 V, `mute-line=released`.
+   - During the sound: pin 7 at about 3.16 V, `mute-line=released`. **Under 2.97 V** (90 % of 3.3 V,
+     TAS5756M datasheet, 7.3) **or `held`: stop.**
    - With wires: unplug GP12 during the sound, the AC voltage at the speaker terminals must vanish.
      If it does not, pin 7 does not mute this amp: note it, no radio before an answer.
-   - When the sound ends: pin 7 under 0.3 V, `mute-line=held`.
+   - When the sound ends: pin 7 under 0.3 V, `mute-line=held`. **Anything else: stop.**
 5. **Gain.** A wrong mixer level gives a wrong gain, and a second measure does not show it. So
    first, the sound playing:
    - `amixer -c bridge sget PCM` reads `[0.00dB]`. **Anything else: stop.**
-   - `echo d > /dev/ttyACM0` answers `0x3d=0x33 0x3e=0x33`, that is 0x30 less
-     `TAS5756M_TRIM_HALF_DB`. **Anything else: stop** (0xff: the sound has ended, play it again).
+   - In a second terminal, open the reader first: `stty -F /dev/ttyACM0 raw -echo`, then
+     `cat /dev/ttyACM0`. The answers show only there.
+   - In a third one, `echo d > /dev/ttyACM0`: the reader shows `0x3d=0x33 0x3e=0x33`, that is 0x30
+     less `TAS5756M_TRIM_HALF_DB`. **Anything else: stop** (0xff: the sound has ended, play it again).
 
    Then, between the two terminals of one output, then of the other. Both terminals are live: never
    a grounded probe.
@@ -568,6 +574,8 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
 6. **Speaker.** The limiter and the high-pass filter are in the radio, not in the PC: here only the
    mixer protects the speaker.
    - `amixer -c bridge -- sset PCM -30dB`
+   - The notification sounds of the PC are still off, its players closed: one of them could play
+     between the plug and the next line.
    - Stop, connect the speaker, start, in the order above.
    - **Set −30 dB again**, the PC may have put its own level back:
      `amixer -c bridge -- sset PCM -30dB`
@@ -591,8 +599,9 @@ In the radio, check the trim of its image with a silent stream:
     amixer -c bridge -- sset PCM -30dB
 
 - The last line shows `volume=0.00dB`, and `0x3d` and `0x3e` at 0x30 less the trim. **Anything else:
-  play nothing**, the image has another trim.
-- `/etc/init.d/S99melosik start`
+  do not start the app, power the radio off**: the image has another trim, and an alarm would ring by
+  itself, at the wrong level.
+- Only if all three are right: `/etc/init.d/S99melosik start`
 
 ### Steps
 
@@ -767,6 +776,13 @@ the terminal, take them off first, and do its checks 7 to 10 again when they go 
 is the output of the lab supply switched off, never a wire pulled from the terminal with the power on,
 and less than 0.1 V left between the two terminals before the USB is plugged.
 
+**No loud signal may reach the speaker**: there is no limiter here, and the PC may put back its own
+level, up to 0 dB, each time the bridge comes back. Before the first plug, turn the notification sounds
+of the PC off and close its players. Then play only this file, except in step 7: its peaks stay under
+−20 dBFS whatever the level. At −30 dB it is faint, listen close to the speaker.
+
+    sox long-48k.wav quiet-48k.wav gain -20
+
 0. **The right image.** Amp on first, then the bridge on the PC, and read the status line
    ([Diagnostics](#diagnostics)): it must carry the field `clocks=`. **No such field, or no status
    line: do not switch the amp off.** It is not this image; an older one runs its clocks into an amp
@@ -786,9 +802,11 @@ and less than 0.1 V left between the two terminals before the USB is plugged.
      1.2 mA computed;
    - the screw terminal: the voltage that these two currents lift on the supply of the amp. The lab
      supply, still connected, may hold it down.
-3. **Amp off, host playing.** Plug a PC instead of the charger and play `long-48k.wav` at once. LED
-   blinking red; the status line reads `error-line=low booster=off enable=off mute-line=held
-   clocks=stopped`, with no event line. Same levels as in step 2, for 5 min. `aplay` runs without an
+3. **Amp off, host playing.** Plug a PC instead of the charger. Before any sound, the amp still off:
+   `amixer -c bridge -- sset PCM -30dB`, then `amixer -c bridge sget PCM` reads `[-30.00dB]`.
+   **Anything else: stop, leave the amp off.** Play `quiet-48k.wav`. LED blinking red; the status
+   line reads `error-line=low booster=off enable=off mute-line=held clocks=stopped`, with no event
+   line. Same levels as in step 2, for 5 min. `aplay` runs without an
    error, `Momentary freq` stays within 200 ppm. The current of a line is the voltage across its series
    resistor divided by its value (100 Ohm for R1 to R3, 1 kOhm for R8 and R10): 0 V on each.
 4. **The amp comes after.** Still playing, at -30 dB, switch the amp on. It plays within about 1 s,
@@ -802,12 +820,15 @@ and less than 0.1 V left between the two terminals before the USB is plugged.
    after the switch, the time the capacitors of the amp keep it supplied. Same levels as in step 2
    afterwards.
 6. **Together.** The amp supply and a powered USB hub that carries the bridge on one switched power
-   strip, the PC playing in a loop at -30 dB (`aplay` started again if it stops). On for 20 s, off for
+   strip, the PC playing `quiet-48k.wav` in a loop (`aplay` started again if it stops), **no other
+   file**: the sound comes back before the level can be read. On for 20 s, off for
    10 s, ten times, listening close to the speaker: no click, no pop, no panic blink, the sound
    comes back each time. Then ten times without a stream.
-7. **Rate change.** Step 12 of the list above, then once more with the amp switched off during the
+7. **Rate change.** The files of this step are not quiet. So first, nothing playing, set −30 dB and
+   read it back as in step 3, **anything else: stop**; do it again after any unplug of the USB. Then
+   step 12 of the list above, then once more with the amp switched off during the
    change and on again 5 s later: the new file plays at the right speed.
-8. **One hour** of `long-48k.wav`, amp on: no dropout, `clocks=running` all along, `error-falls`,
+8. **One hour** of `quiet-48k.wav`, amp on: no dropout, `clocks=running` all along, `error-falls`,
    `underruns` and `overruns` unchanged.
 9. **Amp4**, if there is one, GP8 to GP11 unconnected: amp first, then USB. `amp=TAS5756M` and
    `state=ok` within 2 s, `error-line=unused`. If it stays at `amp=none`, the TAS5756M does not

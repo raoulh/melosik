@@ -204,11 +204,11 @@ mod tas {
 
 /// Level of the TAS5756M in half decibels, so that a sample gives the same voltage at the
 /// speaker on both boards and the limiter of the host fits both. The gain of the Amp4 is not
-/// published: this covers the highest of its possible values, and is not yet measured. The
-/// measurement that sets it is in `src/bridge/README.md`, "First power-up of an Amp4".
+/// published and not yet measured: `src/bridge/README.md`, "First power-up of an Amp4", sets it.
 pub const TAS5756M_TRIM_HALF_DB: i16 = -3;
-/// Volts RMS of the Amp4 at 0 dBFS without the trim: 26 dBV and its typical tolerance of 1 dB,
-/// not yet measured. The trim is computed from it, so the two change together.
+/// Volts RMS of the Amp4 at 0 dBFS without the trim, which is computed from it: the two change
+/// together. 26 dBV plus 1 dB, a typical tolerance of the datasheet and not a maximum: an amp may
+/// be louder, only the measure tells.
 pub const TAS5756M_FULL_SCALE_V: f64 = 22.4;
 const _: () = {
     let full = tas::VOL_0DB as i16 - TAS5756M_TRIM_HALF_DB;

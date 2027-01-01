@@ -903,15 +903,20 @@ mod on_sysfs {
         let (_, log) = paused(async {
             let sysfs = Sysfs::new();
             let f = sysfs.follow(CURRENT);
-            sleep(PERIOD * 3 / 2).await;
-            assert_eq!(f.take(), [], "two failures say nothing yet");
-            sleep(PERIOD * 20).await;
-            assert_eq!(f.take(), [LOST]);
+            sleep(PERIOD * 43 / 2).await;
+            assert_eq!(f.take(), [], "a radio without a battery shows none");
+            assert_eq!(*f.latest.borrow(), None);
             sysfs.bind(0, 11_164, -178);
             sleep(PERIOD).await;
             assert_eq!(f.take(), [on_battery(60)]);
+            sysfs.unbind(0);
+            sleep(PERIOD * 4).await;
+            assert_eq!(f.take(), [LOST], "a battery once seen is not forgotten");
         });
-        assert_eq!(log.matches(" WARN ").count(), 1, "{log}");
+        let absent = log.matches("battery: none found").count();
+        assert_eq!(absent, 1, "{log}");
+        assert_eq!(log.matches("does not answer").count(), 1, "{log}");
+        assert_eq!(log.matches(" WARN ").count(), 2, "{log}");
         assert!(log.contains(r#"battery.hwmon_name = "ina219""#), "{log}");
         assert_eq!(log.matches("state=OnBattery").count(), 1, "{log}");
     }
@@ -936,6 +941,17 @@ mod on_sysfs {
         assert_eq!(log.matches(" WARN ").count(), 1, "{log}");
         assert_eq!(log.matches("state=Charging").count(), 1, "{log}");
     }
+}
+
+#[test]
+fn a_gauge_that_is_there_but_never_answers_is_lost() {
+    let (_, log) = paused(async {
+        let gauge = FakeGauge::new([Err(io::ErrorKind::TimedOut); 10]);
+        let f = Followed::new(Some(battery(gauge)));
+        sleep(PERIOD * 5).await;
+        assert_eq!(f.take(), [LOST]);
+    });
+    assert_eq!(log.matches(" WARN ").count(), 1, "{log}");
 }
 
 /// Hangs in its driver until released, then answers.

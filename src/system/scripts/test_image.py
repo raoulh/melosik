@@ -21,6 +21,7 @@ BOARD = os.path.join(SYSTEM, "board/pico-ultra-w")
 CONFIG = os.path.join(SYSTEM, "melosik/enclosure-a.toml")
 DOCKERFILE = os.path.join(SYSTEM, "container/rauc/Dockerfile")
 APP_EQ = os.path.join(SYSTEM, "../app/crates/melosik/src/tests/enclosure-a-eq.toml")
+APP_DEVICES = os.path.join(SYSTEM, "../app/crates/melosik/src/tests/enclosure-a-devices.toml")
 with open(os.path.join(HERE, "testdata/board.dts")) as _f:
     DTS = _f.read()
 CODES = """#define KEY_POWER\t\t116\t/* SC System Power Down */
@@ -360,6 +361,13 @@ def eq_of(path):
         return tomllib.load(f).get("eq")
 
 
+def devices_of(path):
+    with open(path, "rb") as f:
+        config = tomllib.load(f)
+    return {name: config.get(name)
+            for name in ("backlight", "light_sensor", "night", "battery", "rtc", "inputs")}
+
+
 def knob_of(path):
     with open(path, "rb") as f:
         knob = tomllib.load(f)["inputs"]["knob"]
@@ -398,6 +406,10 @@ def main():
     # The response of the speaker filter is tested in the app, on its own copy of the section.
     if eq_of(CONFIG) is None or eq_of(CONFIG) != eq_of(APP_EQ):
         print(f"FAILED: [eq] of {CONFIG} and {APP_EQ} differ: change both")
+        failures += 1
+    # So is what the app does when one of these devices is not fitted.
+    if devices_of(CONFIG) != devices_of(APP_DEVICES):
+        print(f"FAILED: the devices of {CONFIG} and {APP_DEVICES} differ: change both")
         failures += 1
     with tempfile.TemporaryDirectory() as root:
         envdir = os.path.join(root, "flash")

@@ -1020,7 +1020,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - whether BOOT is needed again after the UPS module cuts by itself: not tested;
   - a drawer for the Amp4: another part, to draw if the Amp4 is chosen.
 - `field-offset` 0.3.6, brought in by Slint, was withdrawn from crates.io: `cargo deny` warns
-  about it. Look at each Slint release.
+  about it. 0.3.8 is not withdrawn and Slint 1.19.1 accepts it: to try, in `src/app/Cargo.lock`.
 - Rear cap, left out of SQ-156:
   - `bin/README.md` still says of `hw_cad` that overhangs "are reported, not blocking": false for the
     cap;

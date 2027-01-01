@@ -922,6 +922,23 @@ mod on_sysfs {
     }
 
     #[test]
+    fn a_gauge_found_without_one_of_its_files_is_lost_and_not_taken_for_absent() {
+        for file in ["in1_input", "curr1_input"] {
+            let (_, log) = paused(async {
+                let sysfs = Sysfs::new();
+                sysfs.bind(0, 11_164, -178);
+                fs::remove_file(sysfs.root().join("hwmon0").join(file)).unwrap();
+                let f = sysfs.follow(CURRENT);
+                sleep(PERIOD * 5).await;
+                assert_eq!(f.take(), [LOST], "without {file}");
+            });
+            assert_eq!(log.matches("battery: none found").count(), 0, "{log}");
+            assert_eq!(log.matches("does not answer").count(), 1, "{log}");
+            assert!(log.contains(file), "the log names the file: {log}");
+        }
+    }
+
+    #[test]
     fn a_gauge_removed_is_taken_up_again_under_another_number() {
         let (_, log) = paused(async {
             let sysfs = Sysfs::new();

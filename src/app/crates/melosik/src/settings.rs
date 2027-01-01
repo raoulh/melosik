@@ -482,7 +482,7 @@ impl Known {
             waveform: store.waveform(),
             night_theme: store.night_theme(),
             turn_off_when_idle: *store.idle_delay.borrow(),
-            battery_level: if self.battery_offered {
+            battery_level: if self.battery_awaited || self.battery_offered {
                 store.battery_level()
             } else {
                 BatteryLevel::default()
@@ -893,7 +893,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn the_battery_level_chosen_waits_for_the_gauge() {
+    async fn the_battery_level_kept_is_told_before_the_gauge_answers() {
         let dir = TempDir::new().unwrap();
         let gauge = "[battery]\nhwmon_name = \"ina219\"\nempty_mv = 9000\nfull_mv = 12600\n";
         let config = settings(dir.path(), gauge);
@@ -901,9 +901,11 @@ mod tests {
         store.apply(SettingChange::BatteryLevel(BatteryLevel::Percent));
         let mut task = start(&store, &config);
         let first = task.posts.recv().await.unwrap();
-        assert_eq!(first.battery_level, BatteryLevel::Bar);
+        assert!(!first.battery_offered);
+        assert_eq!(first.battery_level, BatteryLevel::Percent);
         task.battery.send_replace(battery_at(60));
         let found = task.posts.recv().await.unwrap();
+        assert!(found.battery_offered);
         assert_eq!(found.battery_level, BatteryLevel::Percent);
     }
 
@@ -922,7 +924,6 @@ mod tests {
             .change(SettingChange::BatteryLevel(BatteryLevel::Percent))
             .await;
         assert!(!changed.battery_offered);
-        assert_eq!(changed.battery_level, BatteryLevel::Bar);
     }
 
     #[test]

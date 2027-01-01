@@ -37,14 +37,15 @@ struct Seen {
     log: String,
 }
 
-/// Runs the radio for five minutes from `hour`, in a room at `lux`.
-fn run_radio(built: Built, hour: i8, lux: &str) -> Seen {
+/// Runs the radio for five minutes from `hour`, in a room at `lux`, on the settings `kept`.
+fn run_radio(built: Built, hour: i8, lux: &str, kept: &str) -> Seen {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     write(&d.join("backlight/max_brightness"), "255\n");
     write(&d.join("backlight/brightness"), "255\n");
     write(&d.join("rtc/rtc0/since_epoch"), "1000\n");
     write(&d.join("rtc/rtc0/wakealarm"), "\n");
+    write(&d.join("data").join(settings::FILE), kept);
     if built.light {
         write(&d.join("light/in_illuminance_input"), lux);
     }
@@ -155,7 +156,7 @@ fn a_radio_runs_with_what_it_was_built_with() {
         };
         // The room says the opposite of the hour.
         for (hour, lux) in [(23, "300\n"), (12, "0\n")] {
-            let seen = run_radio(built, hour, lux);
+            let seen = run_radio(built, hour, lux, "version = 1\n");
             let case = format!("{built:?} at {hour} h: {seen:?}");
 
             let alarm: &[_] = if built.snooze {
@@ -186,5 +187,19 @@ fn a_radio_runs_with_what_it_was_built_with() {
             let absent = usize::from(!built.light);
             assert_eq!(said("light_sensor: disabled"), absent, "{case}");
         }
+    }
+}
+
+#[test]
+fn a_radio_that_lost_its_sensor_follows_the_hours_whatever_was_kept() {
+    let built = Built {
+        battery: false,
+        light: false,
+        snooze: false,
+    };
+    for (hour, level) in [(23, DIM), (12, BRIGHT)] {
+        let seen = run_radio(built, hour, "", "night_mode = \"room\"\nversion = 1\n");
+        assert_eq!(seen.mode, NightMode::Hours, "{seen:?}");
+        assert_eq!(seen.backlight, level, "{seen:?}");
     }
 }

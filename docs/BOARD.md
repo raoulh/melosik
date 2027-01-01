@@ -1455,3 +1455,4 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   `melosik/tests/lms_player.rs`: windows read late still mark the run `[bench-load]` when Melosik
   restarted too, so a defect of Melosik that comes and goes could end green on the second run; the
   wiring of its restarts from the group has no host test.
+| [SQ-237](tasks/SQ-237.md) | zbus 5.19.3, for a security advisory | in progress | — | implementer-light | reviewer | 🔨 | `main` is red until it is merged |

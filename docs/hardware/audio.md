@@ -490,7 +490,9 @@ bridge drives it from GP12, together with /MUTE, through 100 Ω; driven high, th
 this line up is not published: against 10 kΩ to 3.3 V, 2.2 kΩ leaves 0.6 V, under the 0.99 V of a low
 level (30 % of DVDD, TAS5756M datasheet, 7.5), where 10 kΩ would leave 1.65 V. An Amp4 needs this wire
 in a radio: without it, it is at full level until its registers are written. **The hand-built board
-above does not bring it out: no Amp4 on it.** The AMP Pro leaves pin 7 free.
+above does not bring it out: no Amp4 on it.** The AMP Pro leaves pin 7 free. Before 12 V, the Amp4
+is checked for continuity from "−" of its screw terminal to header pin 9
+([first power-up](../../src/bridge/README.md#first-power-up-of-an-amp4)).
 
 Wiring rules and open points:
 - No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio

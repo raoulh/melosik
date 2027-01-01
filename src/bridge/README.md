@@ -526,15 +526,22 @@ written, at full level.
 
 Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
 
-1. **Nothing powered.**
-   - The Amp4 has a second header on top: find pin 1 of the one in use with the ohmmeter, from a
-     ground pin.
-   - Pins 3, 5, 7, 12, 35 and 40, to GND and between two of them: **under 1 kΩ: stop**, it is a short,
-     maybe behind a 100 Ω resistor. About 2.2 kΩ from pin 7 to GND is the resistor above (R14 of the
-     bridge board).
+1. **Nothing powered, no speaker.**
+   - First the amp alone: nothing on its header, nothing in its screw terminal.
+   - The Amp4 has a second header on top. On the one you will use, find the ground pins with the
+     ohmmeter: they beep together (6, 9, 14, 20, 25, 30, 34 and 39 of the Pi header). Their places
+     give pin 1.
+   - Clamp a bare wire in "−" of the screw terminal, screw tight: a loose screw makes no contact
+     and reads as an open ground. From this wire to pin 9: under 1 Ω. **Anything else: stop**, no
+     12 V and nothing on the header.
+   - Take the wire out. On the bridge board or the wires: pins 3, 5, 7, 12, 35 and 40, to GND and
+     between two of them. **Under 1 kΩ: stop**, it is a short, maybe behind a 100 Ω resistor. About
+     2.2 kΩ from pin 7 to GND is the resistor above (R14 of the bridge board).
    - + and − of the supply leads on the same marks of the screw terminal. **Anything else: stop.**
 2. **Amp alone**, nothing on its header, 12.0 V, limit 0.5 A until step 6.
    - Note the current. **Supply at its 0.5 A limit: stop**, switch off.
+   - Pin 9 against "−" of the screw terminal: near 0 V. Pin 2 against pin 9: near 5 V. **Anything
+     else: stop**, switch off, nothing on the header.
    - Note the voltages on pins 1, 2, 3, 5 and 7 against pin 9.
    - Pin 3, 5 or 7 **above 3.6 V: stop**, the RP2040 does not bear it.
    - Pin 1 **at 0 V: stop** and report it, connect nothing to pins 1 and 17. The amp may expect
@@ -565,6 +572,9 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
 4. **Mute line.** In a second terminal, open the reader first, and leave it open:
    `stty -F /dev/ttyACM0 raw -echo`, then `cat /dev/ttyACM0`. The answers show only there.
 
+   Before any sound, the meter on AC volts between the two terminals of one output: note this
+   reading, **idle**. Leave the meter there for the sound.
+
    If the multimeter is not specified at 1 kHz on AC volts, write 400 instead of
    1000:
 
@@ -574,13 +584,14 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
 
    - During the sound: pin 7 at about 3.16 V, `mute-line=released`. **Under 2.97 V** (90 % of 3.3 V,
      TAS5756M datasheet, 7.3) **or `held`: stop.**
-   - **Proof that pin 7 alone mutes.** Nothing else holds the amp silent when the bridge restarts. Put
-     the meter on AC volts between the two terminals of one output, and read it with the sound playing.
-     In a third terminal, `echo m > /dev/ttyACM0`. For 10 s, `mute-line=held-by-test` and the voltage
-     vanishes: it reads as it does when nothing plays. Then the sound comes back by itself. Once more
-     with the meter on pin 7: under 0.33 V during these 10 s.
-     **The voltage does not vanish: stop**, no speaker and no radio before an answer.
-     `refused: amplifier already muted ...`: the sound has ended, play it again.
+   - **Proof that pin 7 alone mutes.** Nothing else holds the amp silent when the bridge restarts.
+     Note the AC reading of the same output, **playing**. In a third terminal,
+     `echo m > /dev/ttyACM0`. For 10 s, `mute-line=held-by-test`: note the reading, **during `m`**.
+     Then the sound comes back by itself.
+   - During `m`, the output must read as idle, and at most one hundredth of the playing reading.
+     This limit is our choice, not a datasheet value. **Anything else: stop**, no speaker and no radio
+     before an answer. `refused: amplifier already muted ...`: the sound has ended, play it again.
+   - `m` once more, the meter on pin 7: under 0.33 V during these 10 s. **0.33 V or more: stop.**
    - When the sound ends: pin 7 under 0.33 V, `mute-line=held`. **Anything else: stop.**
 5. **Gain.** A wrong mixer level gives a wrong gain, and a second measure does not show it. So
    first, the sound playing:
@@ -879,8 +890,9 @@ of the PC off and close its players. Then play only this file, except in step 7:
    `state=ok` within 2 s, `error-line=unused`. If it stays at `amp=none`, the TAS5756M does not
    answer without clocks: note it, this wiring is not usable with this firmware.
 
-   **Without a host**, which steps 1 and 2 do not cover for this amp: speaker unplugged, pin 7 under
-   0.33 V at each reading. **0.33 V or more: stop**, no radio before an answer.
+   **Without a host**, which steps 1 and 2 do not cover for this amp. First USB out and amp off,
+   then unplug the speaker. Pin 7 under 0.33 V at each reading. **0.33 V or more: stop**, no radio
+   before an answer.
    - Amp on, USB out.
    - The Luckfox in place of the PC, supplied **after** the amp: a bridge board already runs, and
      feeds a little current into the USB lines of a board that is off. The Luckfox starts as usual,
@@ -888,7 +900,8 @@ of the PC off and close its players. Then play only this file, except in step 7:
      image must carry this firmware: at its start it writes its own into the bridge.
    - `poweroff` on the Luckfox, then pin 7; cut its supply, the amp still on, then pin 7 again.
 
-   Then steps 3 to 5 with the PC, with these differences:
+   Then amp off and USB out, connect the speaker. Then steps 3 to 5 with the PC: the level is set
+   and read back before any sound, as step 3 says. The differences:
    - these readings do not exist, since the lines are not wired: pins 8, 10, 11 and 16, GP10,
      `error-falls`, and the voltage across the series resistors of the bridge board. `booster` and
      `enable` tell only what the bridge drives. Pin 7 is read in place of pin 10: low whenever

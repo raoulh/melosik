@@ -104,7 +104,7 @@ VIEWS = {
 }
 
 MAINS_BOARDS = ("amp4", "amp4-screws", "bridge", "luckfox", "luckfox-plug", "power-plug", "usb-joints", "jack",
-                "jack-nut",                *(f"luckfox-screw-{name}" for name in LF_HOLES))
+                "jack-nut", *(f"luckfox-screw-{name}" for name in LF_HOLES))
 MAINS_WIRING = ("supply-wires", "power-wires", "usb-wires", "button-wires")
 MAINS_OWN = ("drawer-mains", "amp-post")
 MAINS_APART = {

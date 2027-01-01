@@ -410,6 +410,10 @@ amperes](#why-the-module-does-not-protect-the-wire) into a short circuit. Here t
 So no fuse, **as long as the adapter is one that limits its current at 5 A or less**. A fault that stays shows
 as a radio that does not start.
 
+This covers the 12 V only. Behind the converter of the amp, a short on the 5 V wires (AWG 28, JST SH contacts) sees
+a current limit that HiFiBerry does not publish. **Before the first start with these wires, check with an ohmmeter
+that 5 V and GND are not shorted**, and never try a short on purpose.
+
 ### Budget
 
 | Rail | Draw | Source |

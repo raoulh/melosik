@@ -1319,7 +1319,11 @@ read 2027-01-01). It publishes no panel cut-out: the seat is drawn from the size
 - The lip takes the pull of the plug, the nut takes its push. With the shortest thread, 0.6 mm of it still
   stands out of the nut.
 - **Nothing stops the jack turning in its seat**: hold its body with pliers from inside while the nut is
-  tightened. The nut is reached with the cap off: 0.6 mm is left around a socket of Ø16 (assumed).
+  tightened. The nut is reached with the cap off: the end of a socket of Ø16 (assumed) stops 0.6 mm from the plate,
+  nothing closer on its sides.
+- PLA creeps under a tight nut, which can then work loose. Once the test of the block is good, a small drop of glue
+  across the nut and the end of the thread; no threadlocker before a try on a scrap. After a few weeks, check
+  that the nut is still tight.
 - The plug goes in to its end, [figures](power.md#adapter). Its grip then stops in front of the nut.
 - Print [its block](#test-pieces) first, with the real jack and the real plug.
 
@@ -1364,7 +1368,9 @@ red for plus and black for minus.
    unpowered.
 7. The USB wires soldered under the Luckfox, board upside down beside the drawer. The Luckfox on its tray,
    three screws.
-8. The USB plug, then the 5 V plug, checked with a meter at the Luckfox end before it goes on the header.
+8. The USB plug. Then the 5 V plug on the bridge board: [no short](power.md#no-fuse) between its wires, adapter
+   plugged in, 5 V read with a meter at the Luckfox end, **adapter unplugged again**, and only then the housing
+   on the header.
 9. At the body: screen ribbon, encoder, standby, light sensor, speaker wires in their ways, drawer pulled
    out. Then the drawer home and its four screws.
 
@@ -1388,7 +1394,7 @@ Measured on the exported mesh of the drawer, `bin/test <worktree> hw_cad` fails 
 | USB-C plug, 12.8 × 7 mm, 3 mm of play either way along the depth / window | 1.6 |
 | Stick Ø5 to BOOT or RUN, from the right / window | 2.5 |
 | The same, from the front / drawer | 4.7 |
-| Socket Ø16 on the nut of the jack / drawer, at least 0.5 asked | 0.6 |
+| End of the socket Ø16 on the nut of the jack / plate, nothing closer on its sides, at least 0.5 asked | 0.6 |
 | Free room of 60 × 25 × 16 mm / right wall | 2.0 |
 | Loaded drawer / body, all along its way out | 2.7 |
 
@@ -1399,10 +1405,10 @@ of the Amp4 does not cut the drawer, the posts, the bridge board nor the wires.
 
 Before the drawer is printed, in this order:
 
-1. **Ground.** With the amp unpowered, a meter on the minus way of its terminal, then on each of the 40 pins of
-   its header: 6, 9, 14, 20, 25, 30, 34 and 39 must beep, and no other. Eight other pins that beep mean that
-   pin 1 was taken at the wrong place. If none beeps, stop: neither the bridge board nor the Luckfox goes on it
-   before this is explained.
+1. **Ground**, a check. Amp unpowered, **the screw of the minus way tightened first**: loose, it makes no contact
+   and nothing beeps. A meter on that screw, then on each of the 40 pins of the header: 6, 9, 14, 20, 25, 30, 34
+   and 39 must beep, and no other. Eight other pins that beep mean that pin 1 was taken at the wrong place. If none
+   beeps with that screw tight, stop: neither the bridge board nor the Luckfox goes on it.
 2. What is soldered under the board beside the tails and the socket: the model of the maker shows nothing there.
    The posts touch it within 3 mm of the holes, and 11 mm are free under it: any part near a hole, and the
    height of the tallest.

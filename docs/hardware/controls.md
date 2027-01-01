@@ -162,7 +162,7 @@ Order of the stack, from the top down. The screws come from below, into the inse
 
 - The frame of the stop, 6.4 mm high, lies on the snooze circuit. On the upper face, joints and wires stay in its
   window: X ±26, Y ±9. Everything else goes below, clear of the four heads. The pins stand out by 2.5 mm at
-  most there: 3.5 +0.4 in the Omron drawings, through the board.
+  most there: 3.5 +0.4 in the Omron drawings, through a board of 1.44, the thinnest of 1.6 ±10 %.
 - The upper face of the standby circuit stays bare around its two screw holes, over the Ø8.6 of the bosses.
 - Screw left in the insert hole: 5.4 mm for snooze and 4.4 mm for standby, less if the boards are thicker than 1.6; the
   holes are 6.7 deep.

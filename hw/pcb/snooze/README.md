@@ -26,7 +26,7 @@ mm, from the centre, X to the right, Y to the rear, seen from above, front at th
 
 | What | Where | From |
 |---|---|---|
-| Outline | 70 × 46, corners R3, 1.6 thick, two copper layers | `SNOOZE_BOARD`, `STRIP_T` in `hw/cad/params.py` |
+| Outline | 70 × 46, corners R3, 1.6 thick, two copper layers | `TOUCH_FRAME`, `STRIP_T` in `hw/cad/params.py` |
 | H1 to H4 | Ø3.4 at (±30.5, ±17.5), copper kept out of Ø8.6 | same |
 | SW1, SW2 | middle pins at (±10.05, 0), plungers 1.95 further out; 3 holes of 1.2 each | same; pins from the [Omron drawing](https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf) |
 | J1 | centre at X 21.2, its mouth at Y 1.5, to the front | chosen, see below |
@@ -35,7 +35,8 @@ mm, from the centre, X to the right, Y to the rear, seen from above, front at th
 The printed stop is screwed flat on this board: it covers it everywhere but in its window, ±26 by ±9.
 J1 is in that window, between the right switch and the edge, with the slot right in front of it. So every
 part is on one face, which the cheapest assembly asks for, and nothing but the terminals of the
-switches stands under the board, 2.3 mm at most.
+switches stands under the board, 2.5 mm at most: 3.5 +0.4 in the Omron
+drawings, through a board of 1.44, the thinnest of 1.6 ±10 %.
 
 ## Files
 
@@ -46,6 +47,10 @@ switches stands under the board, 2.3 mm at most.
 ## To order
 
 Nothing here has been ordered yet. Five boards is the smallest quantity; the smallest for assembly is two.
+
+**Before ordering**, measure a real cable: the slot is cut for wires of Ø0.8 that come 4 mm straight out of the
+housing, then turn down. JST does not publish this bend. If they turn down more than 4.5 mm in front of the
+housing, or if they are thicker, the slot is to be drawn again first.
 
 1. On https://cart.jlcpcb.com/quote, drop `fab/snooze-gerbers.zip`. Check: 70 × 46 mm, 2 layers, thickness
    **1.6 mm**, and the slot on the drawing. Keep the rest as proposed.

@@ -31,7 +31,8 @@ mm, from the front left corner, seen from above, front at the bottom.
 | J1 | centre at X 22.5, its mouth 0.7 behind the front edge | chosen: the plug and its wires keep clear of the body and of both screws |
 
 The plug enters from the front; its housing ends 1.3 mm in front of the board. Nothing but the
-terminals of the switch stands under it, 2.3 mm at most.
+terminals of the switch stands under it, 2.5 mm at most: 3.5 +0.4 in the Omron
+drawing, through a board of 1.44, the thinnest of 1.6 ±10 %.
 
 ## Files
 

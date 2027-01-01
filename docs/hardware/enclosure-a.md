@@ -143,7 +143,7 @@ Standby cap, feet and way out of the amp, checked on the 3D model:
 | Standby circuit / body | 1.06 |
 | Plug and cable of the ordered standby board / body, the nearest part | 4.79 |
 | Plug of the ordered snooze board / its right switch, frame of the stop, pad pressed | 1.75 / 1.80 / 3.45 |
-| Cable of the ordered snooze board / edges of its slot | 1.47 |
+| Cable of the ordered snooze board / rear edge, front edge of its slot | 1.19 / 1.50 |
 | Standby switch / body | 2.14 |
 | Feet / screw heads of the plinth, edges of the plinth | 1.30 / 1.04 |
 | Amp and bridge board, plugged together, on their way out of the drawer | 1.00, amp / drawer |
@@ -1097,6 +1097,11 @@ edges of the plinth (1.04 mm each), the UPS module beside the fuse holder (1.05 
 - **Controls**: height of the D2F and B3F once soldered, total travel of the B3F (not published, 1.0 mm
   taken), depth of the recess of the knob over the encoder nut and of its bore.
 - **Button circuits**: thickness of the boards, ordered or strip board (1.6 mm taken), length of the 2.5 mm key.
+- **Cable of the ordered button boards**, JST SH, not published: bend behind the plug (4 mm straight out of the
+  housing, then 8 mm down taken) and insulation of the wires (Ø0.8 mm taken). Two clearances depend on it: 1.19 and
+  1.50 mm to the edges of the snooze slot, 4.79 mm from the standby plug and cable to the body. Measure it on a real
+  cable before ordering the snooze board, whose slot is cut for it: wires that turn down more than 4.5 mm in front
+  of the housing come within 1 mm of the front edge.
 - **Feet**: height, 5 mm taken. The [vendor page](bom.md#screws-inserts-and-small-hardware) gives 5 and 6 mm;
   4.6 mm at least. Diameter, 20.6 mm taken, 1.04 mm to the edges of the plinth.
 - **Light sensor**: height of the printed slot, thickness of the bare board (1.6 mm taken), which part is the

@@ -320,7 +320,7 @@ PIN_TAIL = 2.5
 # JST SH header, side entry, with its housing in it, http://www.jst-mfg.com/product/pdf/eng/eSH.pdf.
 # l, h: header from its mouth, and height once mated; lead: its solder tails behind; out: housing past the
 # mouth; side: width past the number of pins, housing with protrusions. wire, run, drop: insulation, then
-# room kept for the wires, straight out of the housing and down; these last two assumed.
+# room kept for the wires, straight out of the housing and down; these three taken, to be measured.
 SH = dict(l=4.25, h=2.95, lead=0.7, out=2.0, side=3.0, wire=0.8, run=4.0, drop=8.0)
 
 # Omron D2F-01F, https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf. op: height of the

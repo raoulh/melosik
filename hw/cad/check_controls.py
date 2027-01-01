@@ -102,12 +102,15 @@ def check_control_seats(report, parts, bought):
     block = snooze.rounded(PAD["x"] - TOUCH["half_x"], PAD["x"] + TOUCH["half_x"], PAD["y"] - TOUCH["half_y"],
                            PAD["y"] + TOUCH["half_y"], TOUCH["corner"], z["base"], z["roof"] - TOUCH["relief"])
     plane = controls.heights(hull())["encoder"]
+    # The plug is soldered on the board: only its wires, in front of the housing, must keep clear of it.
+    cable = bought["snooze-plug"] & box(-FAR, FAR, -FAR, PAD["y"] + SNOOZE_PLUG["y"] - SH["out"], -FAR, FAR)
     for label, shape, other, minimum in (
             ("snooze pad in its opening / body", pad - below(z["roof"] + 0.05), body, TOUCH["play"] - 0.01),
             ("block of the snooze pad / body", pad & block, body, GAP / 2),
             ("snooze pad at rest / frame without its columns", pad, stop - anchors, GAP),
             ("snooze frame without its columns / body", stop - anchors, body, GAP),
             ("snooze circuit / body", bought["snooze-circuit"], body, GAP),
+            ("cable of the snooze plug / slot of its board", cable, bought["snooze-circuit"], GAP),
             ("standby board away from its bosses / body",
              bought["standby-circuit"] - around(STANDBY_BOARD["screws"]), body, GAP),
             ("standby switch / body", bought["standby-switch"], body, GAP),

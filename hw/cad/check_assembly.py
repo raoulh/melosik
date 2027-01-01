@@ -238,16 +238,20 @@ def turned_jack(shape, angle):
     return Pos(x, 0, z) * Rot(0, angle, 0) * Pos(-x, 0, -z) * shape
 
 
-def check_jack_seat(report, jack, key, others, path, j=d.JACK, seat=JACK_SEAT):
-    """The key goes out along path, then the jack by the groove of the key. others: what stays, the drawer first."""
-    drawer = next(iter(others.values()))
-    way_out(report, "bench, key of the jack", {"key": key}, {**others, "jack": jack}, path)
+def check_jack(report, every):
+    """The key goes out by the place of the UPS module, then the jack by the groove of the key."""
+    key, drawer = every["jack-key"], every["drawer"]
+    others = {n: every[n] for n in ("drawer", "amp", "amp-fuse")}
+    path = ((-20, 0, 0), (0, -140, 0))
+    way_out(report, "bench, key of the jack, UPS module out", {"key": key}, {**others, "jack": every["jack"]}, path)
     # Its wires bend: only what is rigid is walked.
-    y = jack_flange(j) - j["thread"] - j["smooth"][1]
-    rigid = jack & in_block(box(-FAR, FAR, y, FAR, -FAR, FAR))
+    y = jack_flange() - d.JACK["thread"] - d.JACK["smooth"][1]
+    rigid = every["jack"] & in_block(box(-FAR, FAR, y, FAR, -FAR, FAR))
     way_out(report, "bench, jack, its key out", {"jack": rigid}, others, ((0, -12, 0), (-25, 0, 0)))
+    held = {n: every[n] for n in ("ups", "cell-plate") if overlap(Pos(-2, 0, 0) * key, every[n]) > OVERLAP}
+    report.add(len(held) == 2, f"key of the jack, UPS module in: stopped by {' and '.join(held) or 'nothing'}")
     # Its flats look alike: the key must take it either way up, even if the drawing of the jack is wrong.
-    room = min(JACK_KEY["flat"], seat["axial"])
+    room = min(JACK_KEY["flat"], JACK_SEAT["axial"])
     for name, angle in (("one way up", 0), ("turned over", 180)):
         shape = turned_jack(rigid, angle)
         least = min((Pos(*at) * key).distance_to(shape) for at in (np.zeros(3), *along(path[:1])))
@@ -258,18 +262,9 @@ def check_jack_seat(report, jack, key, others, path, j=d.JACK, seat=JACK_SEAT):
                    f"jack turned by 15 degrees {name}: stopped by its key")
     for name, move, stop in (("pull", 0.5, drawer), ("push", -0.5, key)):
         report.add(overlap(Pos(0, move, 0) * rigid, stop) > OVERLAP, f"jack under a {name}: stopped at once")
-    loss = seat["lip"] + seat["axial"] + JACK_KEY["play"] - j["ring"]
-    report.add(loss <= seat["loss"], f"ring of the jack, pushed onto its key: {loss:.2f} mm below the rear "
-               f"face, lost by the plug (at most {seat['loss']:g})")
-
-
-def check_jack(report, every):
-    """The key goes out by the place of the UPS module."""
-    key = every["jack-key"]
-    check_jack_seat(report, every["jack"], key, {n: every[n] for n in ("drawer", "amp", "amp-fuse")},
-                    ((-20, 0, 0), (0, -140, 0)))
-    held = {n: every[n] for n in ("ups", "cell-plate") if overlap(Pos(-2, 0, 0) * key, every[n]) > OVERLAP}
-    report.add(len(held) == 2, f"key of the jack, UPS module in: stopped by {' and '.join(held) or 'nothing'}")
+    loss = JACK_SEAT["lip"] + JACK_SEAT["axial"] + JACK_KEY["play"] - d.JACK["ring"]
+    report.add(loss <= JACK_SEAT["loss"], f"ring of the jack, pushed onto its key: {loss:.2f} mm below the rear "
+               f"face, lost by the plug (at most {JACK_SEAT['loss']:g})")
 
 
 def check_assembly(report, parts, bought):

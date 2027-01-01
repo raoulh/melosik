@@ -11,7 +11,7 @@ from build123d import Compound, export_step
 import check
 import mains_envelopes
 from envelopes import ENVELOPES
-from mains import amp_post, drawer_mains, jack_key_mains
+from mains import amp_post, drawer_mains
 from params import *
 from parts import MAINS_PARTS, PARTS
 from render import mesh, render
@@ -104,11 +104,11 @@ VIEWS = {
 }
 
 MAINS_BOARDS = ("amp4", "amp4-screws", "bridge", "luckfox", "luckfox-plug", "power-plug", "usb-joints", "jack",
-                *(f"luckfox-screw-{name}" for name in LF_HOLES))
+                "jack-nut",                *(f"luckfox-screw-{name}" for name in LF_HOLES))
 MAINS_WIRING = ("supply-wires", "power-wires", "usb-wires", "button-wires")
-MAINS_OWN = ("drawer-mains", "amp-post-front", "amp-post-rear", "jack-key-mains")
+MAINS_OWN = ("drawer-mains", "amp-post")
 MAINS_APART = {
-    "jack": (0, 60, 0), "jack-key-mains": (0, 30, -45), "amp-post-front": (0, 0, 20), "amp-post-rear": (0, 0, 20),
+    "jack": (0, -60, 0), "jack-nut": (0, 40, 0), "amp-post": (0, 0, 20),
     "amp4": (0, -90, 0), "amp4-screws": (0, -90, 40), "bridge": (0, -90, 50),
     **{name: (0, 0, 60) for name in ("luckfox", "luckfox-plug", "power-plug", "usb-joints")},
     **{f"luckfox-screw-{name}": (0, 0, 90) for name in LF_HOLES},
@@ -129,8 +129,8 @@ MAINS_VIEWS = {
     "mains-under": ((*MAINS_OWN, *MAINS_BOARDS), 30, -35, None),
     "mains-bare": (MAINS_OWN, 30, 30, None),
     "mains-exploded": ((*MAINS_OWN, *MAINS_BOARDS), 35, 25, explode_mains),
-    "mains-jack-section": (("drawer-mains", "jack-key-mains", "jack", "supply-plug", "rear-cap", "amp4"), 270, 0,
-                           cut_at(d.JACK["x"])),
+    "mains-jack-section": (("drawer-mains", "jack", "jack-nut", "supply-plug", "rear-cap", "amp4"), 270, 0,
+                           cut_at(d.JACK_MAINS["x"])),
     "mains-open": ((*(name for name in OPENED if name not in ("drawer", "amp-spacer", "jack-key")), *MAINS_OWN,
                     *MAINS_BOARDS), 150, 22, None),
 }
@@ -160,8 +160,7 @@ def main():
     export_step(Compound(label="enclosure-a", children=list(parts.values())),
                 str(folder / "enclosure-a.step"))
     views(parts, folder, VIEWS, ENVELOPES)
-    own = {"drawer-mains": drawer_mains(), "amp-post-front": amp_post("front-right"), "amp-post-rear": amp_post(),
-           "jack-key-mains": jack_key_mains()}
+    own = {"drawer-mains": drawer_mains(), "amp-post": amp_post()}
     views({**parts, **own}, folder, MAINS_VIEWS,
           {**mains_envelopes.ENVELOPES, "computer-plug": mains_envelopes.computer_plug})
     return 0 if check.run(parts, folder) else 1

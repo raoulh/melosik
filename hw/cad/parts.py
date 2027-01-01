@@ -38,7 +38,7 @@ PARTS = {
     "standby-cap": Printed(lambda: standby_cap(hull()), (0, 0, 0)),
 }
 
-# Printed for the radio without a battery instead of the drawer and its spacer. Two posts: one file, twice.
+# Printed for the radio without a battery instead of the drawer, its spacer and its key.
 MAINS_PARTS = {
     "drawer-mains": Printed(drawer_mains, (-90, 0, 0)),
     "amp-post": Printed(amp_post, (0, 0, 0)),

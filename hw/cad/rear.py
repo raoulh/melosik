@@ -101,9 +101,9 @@ def ups_slots():
                 for z0, z1 in ((u["z0"], u["z0"] + u["pcb"] + UPS_SLOT["play"]), CELL_SLOT)), start=Part())
 
 
-def jack_flange(jack=d.JACK):
+def jack_flange():
     """y of the back of the flange of the jack, its front against the lip."""
-    return d.D - JACK_SEAT["lip"] - jack["flange_t"]
+    return d.D - JACK_SEAT["lip"] - d.JACK["flange_t"]
 
 
 def key_section(back, front, play):
@@ -114,11 +114,11 @@ def key_section(back, front, play):
             (front, z - narrow), (front + wide - narrow, z - wide)]
 
 
-def jack_key(jack=d.JACK):
-    """Fork behind the flange of the jack, a prong along each flat of its thread. The UPS module or the Amp4,
-    once in, leaves it no way out."""
-    k, j, x, z = JACK_KEY, jack, jack["x"], jack["z"]
-    back = jack_flange(jack) - JACK_SEAT["axial"]
+def jack_key():
+    """Fork behind the flange of the jack, a prong along each flat of its thread. The UPS module, once in,
+    leaves it no way out."""
+    k, j, x, z = JACK_KEY, d.JACK, d.JACK["x"], d.JACK["z"]
+    back = jack_flange() - JACK_SEAT["axial"]
     front = back - k["t"]
     s = prism_x(key_section(back, front, 0), k["x0"], k["x1"])
     half = j["flats"] / 2 + k["flat"]
@@ -130,10 +130,10 @@ def jack_key(jack=d.JACK):
     return single(in_block(s), "jack-key")
 
 
-def jack_housing(jack=d.JACK):
+def jack_housing():
     """Groove of the key, in front of the plate. Its lips narrow at 45 degrees, for the print."""
     k, play = JACK_KEY, JACK_KEY["play"]
-    back = jack_flange(jack)
+    back = jack_flange()
     front = back - JACK_SEAT["axial"] - k["t"] - play
     s = box(k["x0"], DRAWER_RIGHT["x0"], front - k["lip"], REAR, k["z0"], d.SHELF1["z0"])
     s -= prism_x(key_section(back, front, play), k["x0"] - 1, k["x1"] + play)

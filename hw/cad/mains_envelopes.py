@@ -6,9 +6,8 @@ from build123d import Circle, FilletPolyline, Part, Plane, Pos, Rot, import_step
 
 import envelopes as e
 from params import *
-from mains import hex_pocket
-from rear import jack_flange
-from shapes import FAR, box, cyl_z, in_block
+from mains import hex_pocket, jack_face
+from shapes import FAR, box, cyl_y, cyl_z, in_block
 
 # Parts that leave with the battery, or that this drawer draws in another way.
 LEFT_OUT = ("ups", "cell-plate", "ups-posts", "plate-screws", "amp", "amp-screw-rear", "amp-screw-front", "amp-fuse",
@@ -141,13 +140,35 @@ def usb_wires():
                           (c["x"], j["y0"], c["z"])), w["thin"][4]))
 
 
+def jack():
+    """Thread out of the plate, flange, then a circle round its housing and its tags."""
+    j, y = d.JACK_MAINS, jack_face()
+    (thread, out), (flange, _) = j["thread"], j["flange"]
+    return in_block(cyl_y(j["x"], j["z"], thread, y, y + out) + cyl_y(j["x"], j["z"], flange, y - j["back"], y))
+
+
+def jack_nut():
+    """With its washer, on the outer face of the plate; round, for any turn of the nut."""
+    j = d.JACK_MAINS
+    (washer, t), (nut, h) = j["washer"], j["nut"]
+    s = cyl_y(j["x"], j["z"], washer, d.D, d.D + t) + cyl_y(j["x"], j["z"], nut, d.D + t, d.D + t + h)
+    return in_block(s - cyl_y(j["x"], j["z"], j["thread"][0], d.D - 1, d.D + t + h + 1))
+
+
+def supply_plug():
+    """Grip of the plug of the adapter, its barrel the shortest one and home in the jack."""
+    j, c = d.JACK_MAINS, d.SUPPLY
+    y = jack_face() + j["thread"][1] + c["barrel"] - c["barrel_tol"] - j["depth"]
+    return in_block(cyl_y(j["x"], j["z"], c["grip"], y, y + c["grip_l"]))
+
+
 def supply_paths():
-    """From the tags of the jack to the two ways of the terminal of the amp, under it then over the rib."""
+    """From the tags of the jack to the two ways of the terminal of the amp, under it then over the rib. The pin
+    is plus, its tag towards the amp: the wires do not cross."""
     w, j, a = MAINS_WIRES["supply"], d.JACK_MAINS, d.AMP4
     size, face = d.AMP_WIRE["d"], d.derived()["amp4_face"]
-    back, tray, high = jack_flange(j) - j["back"], d.SHELF_MAINS["z1"] + size / 2, face + d.AMP4_WAYS["z"]
-    for way, y, side in zip(("minus", "plus"), w["y"], (-1, 1)):
-        x = j["x"] + side * 1.6
+    back, tray, high = jack_face() - j["back"], d.SHELF_MAINS["z1"] + size / 2, face + d.AMP4_WAYS["z"]
+    for x, y in zip((j["x"], j["x"] - j["tag"]), w["y"]):
         yield (x, back, j["z"]), (x, y, j["z"]), (x, y, tray), (133.0, y, tray), (126.0, y, w["z"]), \
             (w["x"], y, w["z"]), (w["x"], y, high), (a["terminals"]["x0"], y, high)
 
@@ -162,7 +183,7 @@ def speaker_wires():
     hole, a, face = WIRE_HOLE, d.AMP4_WAYS, d.derived()["amp4_face"]
     dy, dz = d.BLOCK
     s = Part()
-    for side, way in ((-1, "L +"), (1, "L -")):
+    for side, way in ((-1, "L -"), (1, "L +")):
         x = 117.5 - side
         end = (d.AMP4["terminals"]["x0"], a["y"][way] + dy, face + a["z"] + dz)
         s += wire(((d.DIV_X[1] + 0.2, hole["y"] + side, hole["z"]), (x, hole["y"] + side, hole["z"]),
@@ -190,8 +211,9 @@ ENVELOPES = {
     "supply-wires": supply_wires,
     "speaker-wires": speaker_wires,
     **{f"luckfox-screw-{name}": partial(luckfox_screw, at) for name, at in LF_HOLES.items()},
-    "jack": partial(e.jack, d.JACK_MAINS),
-    "supply-plug": partial(e.charger_plug, d.JACK_MAINS, d.SUPPLY),
+    "jack": jack,
+    "jack-nut": jack_nut,
+    "supply-plug": supply_plug,
     "spare-room": spare_room,
 }
 

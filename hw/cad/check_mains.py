@@ -11,44 +11,41 @@ import numpy as np
 from build123d import Compound, Face, Wire
 
 import check
-from check_assembly import BLADE, M3_SUNK, REACH_OUT, blade, check_jack_seat, sunk, tool, way_out
+from check_assembly import BLADE, M3_SUNK, REACH_OUT, blade, sunk, tool, way_out
 from check_drawer import near_pieces, ribbon_loop
 from fixings import DRAWER_Y, light_relief
 from front import hull
-from mains import amp_post, drawer_mains, jack_key_mains
+from mains import amp_post, drawer_mains
 from mains_envelopes import ENVELOPES, LEFT_OUT, amp4_model, computer_plug
 from measure import HW, OVERLAP, Report, overlap, spread
 from parts import MAINS_PARTS, PARTS
 from rear import PLATE
 from shapes import *  # noqa: F403
 
-OWN = ("drawer-mains", "amp-post-front", "amp-post-rear", "jack-key-mains")
+OWN = ("drawer-mains", "amp-post")
 OTHER_DRAWER = ("drawer", "amp-spacer", "jack-key")
 LF_SCREWS = tuple(f"luckfox-screw-{name}" for name in LF_HOLES)
 LUCKFOX = ("luckfox", "luckfox-plug", "power-plug", "usb-joints")
 FLEXIBLE = ("screen-ribbon", "light-wires", "button-wires", "supply-wires", "speaker-wires", "power-wires",
             "usb-wires", "spare-room")
-DRAWER = (*OWN, "amp4", "amp4-screws", "bridge", *LUCKFOX, *LF_SCREWS, "jack")
+DRAWER = (*OWN, "amp4", "amp4-screws", "bridge", *LUCKFOX, *LF_SCREWS, "jack", "jack-nut")
 # Ordinary L key for the M3 heads, 2.5 mm across its flats: larger than the 18 x 56 of ISO 2936. turn: least free
 # arc of its long arm, a flat of the head and a margin; lift: to leave the head.
 L_KEY = dict(d=3.0, short=22.0, long=65.0, turn=75, lift=3.0)
 STICK = 5.0  # mm, what presses BOOT and RUN, assumed: a pen
 CLAMP_BLADE = 4.0  # mm, flat driver of the screw terminals, assumed
+NUT_SOCKET = 16.0  # mm, outside of the socket that turns the nut of the jack, assumed
 MARGIN = 0.5  # mm, around every driver, on the exported mesh
 
 CONTACTS = {
     ("drawer-mains", "body"): "plate screwed on the body",
     ("drawer-mains", "rear-cap"): "cap on its pegs",
     ("drawer-mains", "chamber-back"): "edges side by side",
-    ("drawer-mains", "amp-post-front"): "loose post on the tray, in its rim",
-    ("drawer-mains", "amp-post-rear"): "loose post on the tray, in its rim",
-    ("drawer-mains", "jack-key-mains"): "key in its groove",
-    ("drawer-mains", "amp4"): "board on its left posts",
+    ("drawer-mains", "amp-post"): "loose post on the tray, in its rim",
+    ("drawer-mains", "amp4"): "board on its fixed posts",
     ("drawer-mains", "amp4-screws"): "screws through the tray, nuts in their pockets",
-    ("amp-post-front", "amp4"): "board on its post",
-    ("amp-post-rear", "amp4"): "board on its post",
-    ("amp-post-front", "amp4-screws"): "screw through the post",
-    ("amp-post-rear", "amp4-screws"): "screw through the post",
+    ("amp-post", "amp4"): "board on its post",
+    ("amp-post", "amp4-screws"): "screw through the post",
     ("amp4", "amp4-screws"): "heads on the board",
     ("amp4", "bridge"): "socket on the header",
     ("amp4", "supply-wires"): "wires in the terminal",
@@ -56,9 +53,9 @@ CONTACTS = {
     ("drawer-mains", "supply-wires"): "wires laid on the tray, tied",
     ("jack", "supply-wires"): "wires on the tags",
     ("drawer-mains", "jack"): "flange in its pocket, against the lip",
-    ("jack", "jack-key-mains"): "key behind the flange, along the flats",
-    ("jack", "supply-plug"): "grip against the ring of the jack",
-    ("drawer-mains", "supply-plug"): "grip against the ring, that stands out of the lip",
+    ("drawer-mains", "jack-nut"): "washer and nut tightened on the plate",
+    ("jack", "jack-nut"): "nut on its thread",
+    ("jack", "supply-plug"): "barrel home in the jack",
     ("bridge", "button-wires"): "wires of a plug of the board",
     ("bridge", "power-wires"): "wires of a plug of the board",
     ("bridge", "usb-wires"): "wires of a plug of the board",
@@ -230,11 +227,29 @@ def check_bench(report, parts, bought, meshes):
                                      f"the exported meshes (minimum {L_KEY['turn']})")
     stays = without("bridge", "amp4-screws", "amp4")
     way_out(report, "bench, amp, Luckfox in place", {"amp4": there["amp4"]}, stays, ((0, 0, 9), (0, -140, 0)))
-    way_out(report, "bench, rear post of the amp", {"post": there["amp-post-rear"]},
-            {n: s for n, s in stays.items() if n != "amp-post-rear"}, ((0, 0, 13), (0, -140, 0)))
-    left = {n: stays[n] for n in ("drawer-mains", "amp-post-front", *LUCKFOX)}
-    check_jack_seat(report, there["jack"], there["jack-key-mains"], left, ((-15, 0, 0), (0, 0, 12), (0, -140, 0)),
-                    d.JACK_MAINS, JACK_SEAT_MAINS)
+    check_jack(report, there, meshes)
+
+
+def check_jack(report, there, meshes):
+    """Every board in place: the nut leaves backwards, then the jack forwards, as they came."""
+    j, plug, lip, (dy, dz) = d.JACK_MAINS, d.SUPPLY, JACK_SEAT_MAINS["lip"], d.BLOCK
+    (thread, out), washer, nut = j["thread"], j["washer"][1], j["nut"][1]
+    drawer, body = there["drawer-mains"], there["jack"]
+    fixed = {n: s for n, s in there.items() if n not in ("jack", "jack-nut")}
+    driver(report, "nut of the jack, the cap off", [(j["x"], d.D + dy + washer + 0.1, j["z"] + dz)], (0, 1, 0),
+           NUT_SOCKET, fixed, meshes)
+    way_out(report, "bench, nut of the jack", {"nut": there["jack-nut"]}, {**fixed, "jack": body}, ((0, 60, 0),))
+    way_out(report, "bench, jack, its nut off", {"jack": body}, fixed, ((0, -140, 0),))
+    for name, move, part in (("pull", 0.5, body), ("push", -0.5, there["jack-nut"])):
+        report.add(overlap(Pos(0, move, 0) * part, drawer) > OVERLAP, f"jack under a {name}: stopped at once")
+    spare = out - j["thread_tol"] - lip - washer - nut
+    report.add(spare >= 0, f"nut of the jack: {spare:.2f} mm of the shortest thread stand out of it")
+    # With the shortest barrel, the grip stops this far behind the face of the jack: nothing else may stand there.
+    mouth, room = d.D + dy - lip + out, plug["barrel"] - plug["barrel_tol"] - j["depth"]
+    for name, shape in (("jack-nut", there["jack-nut"]), ("drawer-mains", drawer)):
+        past = shape.bounding_box().max.Y - mouth
+        report.add(past <= room, f"plug of the adapter home in the jack: {name} ends {-past:.2f} mm in front of its "
+                                 f"face (at most {room:.2f} behind it)")
 
 
 def check_room(report, there, meshes):
@@ -257,7 +272,7 @@ def check_computer(report, there, meshes):
     """Every board in place: the plug of a computer in the bridge board, a stick on BOOT and on RUN."""
     b, (dy, dz) = d.BRIDGE_MAINS, d.BLOCK
     play, top = b["usb_c"]["play"], d.derived()["mains_bridge"] + b["pcb"] + dz
-    grip, label = computer_plug(play), f"USB-C plug of a computer, {play:g} mm either way"
+    grip, label = computer_plug(play), f"USB-C plug of a computer, {play:g} mm either way along the depth"
     for name, still in there.items():
         if spread(grip, still) < 2 * GAP and name != "bridge":
             report.gap(f"{label} / {name}", grip, still)
@@ -290,7 +305,7 @@ def check_model(report, parts, bought):
     if model is None:
         report.info("model of the Amp4 missing from hw/vendor/: its envelope is not compared")
         return
-    for name in ("drawer-mains", *LUCKFOX[:1], "bridge", "supply-wires", "amp-post-front", "amp-post-rear"):
+    for name in ("drawer-mains", *LUCKFOX[:1], "bridge", "supply-wires", "amp-post"):
         part = {**parts, **bought}[name]
         pairs = list(near_pieces(model, part))
         common = sum(overlap(*pair) for pair in pairs)
@@ -308,8 +323,7 @@ def check_model(report, parts, bought):
 def check_mains(report, parts, folder):
     """parts: those of the other radio, sanded body; folder: where the meshes are, written when missing."""
     bought = {name: make() for name, make in ENVELOPES.items()}
-    own = {"drawer-mains": drawer_mains(), "amp-post-front": amp_post("front-right"),
-           "amp-post-rear": amp_post("rear-right"), "jack-key-mains": jack_key_mains()}
+    own = {"drawer-mains": drawer_mains(), "amp-post": amp_post()}
     parts = {**{name: shape for name, shape in parts.items() if name not in OTHER_DRAWER}, **own}
     meshes = {}
     for name, part in MAINS_PARTS.items():

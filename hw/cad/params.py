@@ -318,8 +318,8 @@ AMP4_HOLES = {f"{row}-{side}": (x, y)
 # glue keeps the nut there. access: hole of the upper tray over the rear right head.
 AMP4_SCREW = dict(d=3.0, length=16.0, head_d=5.5, head_k=3.0, nut=5.5, nut_h=2.4, seat=2.2, play=0.2, access=8.0)
 # What the board rests on. half: along X; out, inner: from the axis of the hole to the edge of the board and to the
-# parts behind it. The two right ones are loose: printed with the drawer, they would close the way of the key of
-# the jack, or hang over nothing. rim: what keeps them in place on the tray.
+# parts behind it. The front right one is loose: printed with the drawer, it would hang over nothing. rim: what
+# keeps it in place on the tray.
 AMP4_POST = dict(half=3.0, out=3.0, inner=2.55, rim=dict(t=1.2, h=1.0, play=0.2))
 # Slots of the lower tray, for the cable ties of the supply wires.
 MAINS_SLOTS = dict(x0=138.0, pitch=9.0, count=3, w=6.0, y0=62.0, y1=108.0)
@@ -332,8 +332,9 @@ MAINS_WALL = ((44.0, 11.0), (44.0, 50.0), (66.0, 72.0), (66.0, 106.0))
 MAINS_WINDOW = dict(y0=61.0, y1=100.0, z0=35.0, z1=62.0, flat=(36.5, 45.5))
 # Screws of the Luckfox from above, nuts sunk under the upper tray: the amp may stay in place.
 LF_SCREW_MAINS = dict(LF_SCREW, length=10.0, seat=2.1, play=0.2)
-# Seat of JACK_MAINS: pocket as wide as that of JACK, a wider hole for its ring.
-JACK_SEAT_MAINS = dict(JACK_SEAT, hole=9.2, pocket=0.65, loss=0.6)
+# Seat of JACK_MAINS, in the plate. lip: what its nut holds, thinner than the plate for the shortest thread to
+# take the whole nut; hole: for the thread; pocket: for the widest flange, 0.3 over the nominal one.
+JACK_SEAT_MAINS = dict(lip=2.4, hole=8.2, pocket=11.3)
 # Housing of three contacts on the other column of the Luckfox header: 5 V, 5 V, GND. Same base, height and
 # room of its wires as LF_I2C; they leave to the left above those of the sensor.
 LF_POWER = dict(LF_I2C, x=d.LF["x0"] + 45.96, pins=3)

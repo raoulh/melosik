@@ -1,12 +1,10 @@
 """Drawer of the radio without a battery: the Amp4 of HiFiBerry on a low tray, the Luckfox over it."""
 
 import controls
-from rear import (
-    REAR, USB_A_POCKET, drawer_plate, hull, jack_flange, jack_housing, jack_key, lf_standoffs, vent_slots,
-)
+from rear import REAR, USB_A_POCKET, drawer_plate, hull, lf_standoffs, vent_slots
 from shapes import *  # noqa: F403
 
-POST_LEFT, POST_RIGHT = ("front-left", "rear-left"), ("front-right", "rear-right")
+LOOSE_POST = "front-right"
 
 
 def hex_pocket(x, y, flats, z0, z1):
@@ -32,35 +30,35 @@ def lower_tray():
 
 
 def fixed_posts():
-    """Posts of the left holes. The front one is cut back behind the tails of the terminals: a short overhang
-    above its 45 degree ramp."""
+    """All but the loose one. The front left one is cut back behind the tails of the terminals: a short
+    overhang above its 45 degree ramp."""
     p, a, low, top = AMP4_POST, d.AMP4, d.SHELF_MAINS["z1"], d.derived()["amp4_pcb"]
     x, y = AMP4_HOLES["front-left"]
     front, back = y - p["out"], y + p["inner"]
     ramp = a["terminals"]["y0"] + top - a["tails"] - GAP * 2 ** 0.5  # y + z along it
     s = prism_x([(front, low), (front, top), (back, top), (back, ramp - back), (ramp - low, low)],
                 x - p["half"], x + p["half"])
-    x, y = AMP4_HOLES["rear-left"]
-    return s + box(x - p["half"], x + p["half"], y - p["inner"], REAR, low, top)
+    for x, y in (AMP4_HOLES["rear-left"], AMP4_HOLES["rear-right"]):
+        s += box(x - p["half"], x + p["half"], y - p["inner"], REAR, low, top)
+    return s
 
 
-def post_outline(at, grow=0.0):
-    """x0, x1, y0, y1 of a loose post: its long side goes to the edge of the board."""
-    p, (x, y) = AMP4_POST, AMP4_HOLES[at]
-    front, back = (p["out"], p["inner"]) if at.startswith("front") else (p["inner"], p["out"])
-    return x - p["half"] - grow, x + p["half"] + grow, y - front - grow, y + back + grow
+def post_outline(grow=0.0):
+    """x0, x1, y0, y1 of the loose post: its long side goes to the edge of the board."""
+    p, (x, y) = AMP4_POST, AMP4_HOLES[LOOSE_POST]
+    return x - p["half"] - grow, x + p["half"] + grow, y - p["out"] - grow, y + p["inner"] + grow
 
 
-def post_rim(at):
-    """Edge that holds a loose post in its place while the amp is set on it."""
+def post_rim():
+    """Edge that holds the loose post in its place while the amp is set on it."""
     r, z = AMP4_POST["rim"], d.SHELF_MAINS["z1"]
-    return (box(*post_outline(at, r["play"] + r["t"]), z, z + r["h"])
-            - box(*post_outline(at, r["play"]), z, z + r["h"] + 1))
+    return (box(*post_outline(r["play"] + r["t"]), z, z + r["h"])
+            - box(*post_outline(r["play"]), z, z + r["h"] + 1))
 
 
-def amp_post(at="rear-right"):
-    (x, y), low, top = AMP4_HOLES[at], d.SHELF_MAINS["z1"], d.derived()["amp4_pcb"]
-    s = box(*post_outline(at), low, top) - cyl_z(x, y, hole(M3), low - 1, top + 1)
+def amp_post():
+    (x, y), low, top = AMP4_HOLES[LOOSE_POST], d.SHELF_MAINS["z1"], d.derived()["amp4_pcb"]
+    s = box(*post_outline(), low, top) - cyl_z(x, y, hole(M3), low - 1, top + 1)
     return single(in_block(s), "amp-post")
 
 
@@ -85,9 +83,7 @@ def upper_tray():
 
 def trays():
     low, high = d.SHELF_MAINS, d.SHELF2
-    s = lower_tray() + upper_tray() + right_wall() + jack_housing(d.JACK_MAINS) + lf_standoffs() + fixed_posts()
-    for at in POST_RIGHT:
-        s += post_rim(at)
+    s = lower_tray() + upper_tray() + right_wall() + lf_standoffs() + fixed_posts() + post_rim()
     n = AMP4_SCREW
     for x, y in AMP4_HOLES.values():
         s -= cyl_z(x, y, hole(M3), low["z0"] - 1, d.derived()["amp4_pcb"] + 1)
@@ -99,6 +95,11 @@ def trays():
     return s
 
 
+def jack_face():
+    """y of the front of the flange of the jack, against the lip of its seat."""
+    return d.D - JACK_SEAT_MAINS["lip"]
+
+
 def plate_openings():
     """Connectors, pocket of the USB-A and air outlet: those of the other drawer, less its switch and its slits."""
     x, z0, face = d.LF["x0"], d.SHELF2["z1"], d.derived()["lf_face"]
@@ -107,8 +108,7 @@ def plate_openings():
         s += box(x + port["x0"], x + port["x1"], REAR, y1, z0, face + port["z1"])
     jack, seat = d.JACK_MAINS, JACK_SEAT_MAINS
     s += cyl_y(jack["x"], jack["z"], hole(seat["hole"]), REAR, d.D + 1)
-    s += cyl_y(jack["x"], jack["z"], hole(jack["flange"] + seat["pocket"]), jack_flange(jack) - 1,
-               d.D - seat["lip"])
+    s += cyl_y(jack["x"], jack["z"], hole(seat["pocket"]), REAR - 1, jack_face())
     return s + vent_slots(REAR - 1, d.D + 1)
 
 
@@ -118,7 +118,3 @@ def drawer_mains():
     for part, name in ((KNOB, "encoder"), (STANDBY, "button")):
         s -= cyl_z(part["x"], part["y"], part["land"] + 2 * GAP, under[name] - GAP, FAR)
     return single(s, "drawer-mains")
-
-
-def jack_key_mains():
-    return jack_key(d.JACK_MAINS)

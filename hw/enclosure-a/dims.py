@@ -180,7 +180,7 @@ AMP4 = dict(x0=126.9, x1=182.9, y0=53.5, y1=118.5, pcb=1.4, post=11.0, hole=3.5,
 # Its screw terminals along Y, from the front: x where the wire enters, y of each way, z of the wire above the
 # board. Order of the ways from the photo of the board of the manufacturer; z assumed: to be measured.
 AMP4_WAYS = dict(x=128.01, z=5.0, screw_x=133.0,
-                 y={"R -": 63.72, "R +": 68.8, "L +": 73.88, "L -": 78.96, "minus": 84.04, "plus": 89.12})
+                 y={"R +": 63.72, "R -": 68.8, "L -": 73.88, "L +": 78.96, "minus": 84.04, "plus": 89.12})
 # Lower tray, over the floor of the body: nothing of the battery module under it.
 SHELF_MAINS = dict(z0=11.0, z1=14.0, y0=44.0, x0=123.0)
 # Bridge board with its RP2040, parts upwards, plugged on the header of the Amp4 by the socket under it: z, its
@@ -192,13 +192,15 @@ BRIDGE_MAINS = dict(x0=169.5, x1=200.0, y0=51.0, y1=113.0, z=11.04, pcb=1.6, hig
                     socket=dict(x0=171.5, x1=176.5, y0=60.35, y1=111.65), pin=dict(x=174.0, y=86.0),
                     plugs=dict(encoder=174.25, snooze=182.25, standby=188.75, usb=195.75), plug_y=53.0,
                     power=dict(x=184.0, y=66.0), usb_c=dict(x=200.0, y=72.0, z=1.58, play=3.0),
-                    buttons=dict(x=195.0, y=(84.0, 90.0)), free=17.0, over=8.0, front=8.0)
-# HCTL HC-DC022B-F-2WB-2.0-HT-08, 5.5 x 2.1, drawing of the manufacturer (hw/vendor/README.md): same place and
-# same key as JACK. thread: its whole body behind the flange, cut by the two flats; smooth: a circle round its
-# tags, and the longest one; back: with the first bend of the wires, assumed, to be measured.
-JACK_MAINS = dict(JACK, flange=10.0, flange_t=3.3, ring=0.8, ring_d=8.9, thread=8.0, smooth=(7.2, 6.45), back=20.0)
-# Mean Well GST36E12-P1J: length of its barrel. Its grip is not published: taken as that of CHARGER.
-SUPPLY = dict(CHARGER, barrel=11.0)
+                    buttons=dict(x=195.8, y=(80.25, 86.0)), free=17.0, over=8.0, front=8.0)
+# Same Sky PJ-005A, 5.5 x 2.1, datasheet (hw/vendor/README.md), at the same place as JACK. Diameter and length of
+# the thread, in front of the flange, of the flange, of its washer and of its nut, this one across its corners.
+# back: from the front of the flange to the longest end of the tags, all of it behind the flange; tag: from the axis
+# to that of the pin, the other one in use is on the axis; depth: what it takes of the barrel of a plug.
+JACK_MAINS = dict(x=JACK["x"], z=JACK["z"], thread=(7.94, 5.7), thread_tol=0.2, flange=(10.8, 2.5), washer=(10.9, 0.5),
+                  nut=(10.8, 2.0), back=16.0, tag=3.8, depth=10.1)
+# Mean Well GST36E12-P1J: length of its barrel. Its grip is not published: taken as that of CHARGER, to be measured.
+SUPPLY = dict(CHARGER, barrel=11.0, barrel_tol=0.5)
 
 
 def face_y(z):

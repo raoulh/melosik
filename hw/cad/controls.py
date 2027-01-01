@@ -38,23 +38,24 @@ def pill(at, grow, z0, z1):
     return extrude(Plane.XY.offset(z0) * sketch, amount=z1 - z0)
 
 
-def openings(outer):
-    """(material added under the outer form, material removed)."""
+def openings(outer, snooze=True, light_sensor=True):
+    """(material added under the outer form, material removed), without what an option leaves out."""
     z = heights(outer)
     knob, button = (KNOB["x"], KNOB["y"]), (STANDBY["x"], STANDBY["y"])
-    add = pill(PAD, PAD["rim"], z["pad"], FAR)
+    add = pill(PAD, PAD["rim"], z["pad"], FAR) if snooze else Part()
     add += cyl_z(*knob, KNOB["land"], z["encoder"], FAR)
     add += cyl_z(*button, STANDBY["land"], z["button"], FAR)
     add &= outer
 
     depth = KNOB["dish"] + 12
     r = d.ENC["knob"] / 2 + KNOB["gap"]
-    cut = pill(PAD, 0, z["pad"] - 20, FAR)
+    cut = pill(PAD, 0, z["pad"] - 20, FAR) if snooze else Part()
     cut += Pos(*knob, z["dish"] + depth / 2) * Cone(r, r + KNOB["flare"] * depth, depth)
     cut += cyl_z(*knob, hole(ENC_HOLE), z["encoder"] - 1, z["dish"] + 1)
     cut += cyl_z(*button, STANDBY["hole"], z["button"] - 20, FAR)
-    roof = surface(outer, LIGHT["x"], LIGHT["y"]) - TOP_ROOF - 3
-    cut += cyl_z(LIGHT["x"], LIGHT["y"], LIGHT["d"], roof, FAR)
+    if light_sensor:
+        roof = surface(outer, LIGHT["x"], LIGHT["y"]) - TOP_ROOF - 3
+        cut += cyl_z(LIGHT["x"], LIGHT["y"], LIGHT["d"], roof, FAR)
     return add, cut
 
 

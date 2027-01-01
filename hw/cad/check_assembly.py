@@ -267,6 +267,17 @@ def check_jack(report, every):
                f"face, lost by the plug (at most {JACK_SEAT['loss']:g})")
 
 
+def check_ways_past(report, solids, changed):
+    """The same ways and drivers again, past what another body has of its own."""
+    blades = drivers(front.hull())
+    for label, names, path in WAYS:
+        moving = {name: solids[name] for name in names if name in solids}
+        if moving:
+            for what, group in blades.get(label, ()):
+                tool(report, what, group, changed)
+            way_out(report, label, moving, changed, path)
+
+
 def check_assembly(report, parts, bought):
     solids = {**parts, **bought}
     for name in FLEXIBLE:

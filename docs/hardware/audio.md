@@ -485,15 +485,17 @@ wires the amp control pins:
   needs a diode there, and runs as soon as the amp is supplied.
 
 The Amp4 is muted by header pin 7, GPIO4 of the Pi, low (HiFiBerry datasheet, "GPIO usage"): the
-bridge drives it from GP12, together with /MUTE, through 100 Ω; driven high, the pin reads about
-3.16 V. On the amp side, 2.2 kΩ to GND keeps it low while nothing drives it. Whether the Amp4 pulls
-this line up is not published: against 10 kΩ to 3.3 V, 2.2 kΩ leaves 0.6 V, under the 0.99 V of a low
-level (30 % of DVDD, TAS5756M datasheet, 7.5), where 10 kΩ would leave 1.65 V. The first power-up
-asks for more, under 0.33 V (10 % of DVDD, 7.3): with such a pull-up it stops, and the 2.2 kΩ is
-replaced by a lower one. An Amp4 needs this wire in a radio: without it, it is at full level until
-its registers are written. **The hand-built board above does not bring it out: no Amp4 on it.** The
-AMP Pro leaves pin 7 free. Before 12 V, the Amp4 is checked for continuity from "−" of its screw
-terminal to header pin 9 ([first power-up](../../src/bridge/README.md#first-power-up-of-an-amp4)).
+bridge drives it from GP12, set to 12 mA, together with /MUTE, through 150 Ω; driven high, the pin
+is at about 2.8 V (computed), over the 2.31 V of a high level (70 % of DVDD, TAS5756M datasheet,
+7.5). 150 Ω keeps the sum of the RP2040 pins under its 50 mA if the amp loses its supply while it
+plays. On the amp side, 1 kΩ to GND keeps the pin low while nothing drives it. The Amp4 pulls this
+line up by about 10 kΩ (measured 2027-01-01): 0.298 V with 1 kΩ, under the 0.33 V recommended for a
+low (10 % of DVDD, 7.3), where 2.2 kΩ leaves 0.60 V. Read that day on the Amp4 alone, 12 V, no
+speaker: pin 2 at 5 V, pin 1 at 0 V, pin 7 at 3.3 V with nothing on it. An Amp4 needs this wire in a
+radio: without it, it is at full level until its registers are written. **The hand-built board above
+does not bring it out: no Amp4 on it.** The AMP Pro leaves pin 7 free. Before 12 V, the Amp4 is
+checked for continuity from "−" of its screw terminal to header pin 9
+([first power-up](../../src/bridge/README.md#first-power-up-of-an-amp4)).
 
 Wiring rules and open points:
 - No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio

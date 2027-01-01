@@ -285,7 +285,7 @@ The Amp4 has one control line, on header pin 7, which the AMP Pro leaves free:
 
 | Line | RP2040 | Amp4 header pin | Levels at the RP2040 |
 |---|---|---|---|
-| mute | GP12, output, moves with GP9 | 7 (GPIO4 of the Pi), 100 Ω in series, 2.2 kΩ to GND on the amp side | low = power stage muted, high = playing |
+| mute | GP12, output, moves with GP9 | 7 (GPIO4 of the Pi), 150 Ω in series, 1 kΩ to GND on the amp side | low = power stage muted, high = playing |
 
 GP8, GP9, GP11 and GP12 are low from the first instructions on. Before that, in reset, in BOOTSEL
 and without supply, pull-downs on the board or on the wires must hold them low. On a board
@@ -466,9 +466,9 @@ error: note whether it is.
 
 1. Bridge board alone, unpowered: continuity from GP9 to header pin 10, GP10 to pin 16 and GP11
    to pin 11 (a series resistor shows its value); JP1 closed, about 100 Ohm from GP1 to pin 40,
-   GP2 to pin 12, GP3 to pin 35, and GP12 to pin 7 on a board that wires it; none from GP8 to
-   pin 8, none from any of these pins to 3V3 or to GND (pull resistors show their value, 2.2 kOhm
-   from pin 7 to GND).
+   GP2 to pin 12 and GP3 to pin 35, about 150 Ohm from GP12 to pin 7 on a board that wires it; none
+   from GP8 to pin 8, none from any of these pins to 3V3 or to GND (pull resistors show their
+   value, 1 kOhm from pin 7 to GND).
 2. Bridge board alone, a 10 kOhm resistor from header pin 8 to 3V3 in place of the amp's pull-up.
    Plug the USB with BOOTSEL held: pins 10 and 11 low, pin 8 high. Pin 8 low here means that the
    transistor conducts while the RP2040 is in reset: stop.
@@ -514,9 +514,11 @@ Connect, by one of the two:
   | RP2040 | GP1 | GP2 | GP3 | GP6 | GP7 | GP12 | GND |
   |---|---|---|---|---|---|---|---|
   | Amp4 pin | 40 | 12 | 35 | 3 | 5 | 7 | 9 |
-  | Between | 100 Ω | 100 Ω | 100 Ω | direct | direct | 100 Ω, and 2.2 kΩ from pin 7 to GND | direct |
+  | Between | 100 Ω | 100 Ω | 100 Ω | direct | direct | 150 Ω, and 1 kΩ from pin 7 to GND | direct |
 
-  The 2.2 kΩ goes on the amp side: it keeps the amp muted when the wire comes off.
+  The 1 kΩ goes on the amp side: it keeps the amp muted when the wire comes off. The Amp4 pulls
+  pin 7 up by about 10 kΩ (measured 2027-01-01): left free, it does not mute, and 2.2 kΩ leaves
+  0.60 V.
 
 **The USB-C socket of the bridge board and its plug to the Luckfox share the same lines: one of the
 two at a time, never both.**
@@ -535,8 +537,9 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
      and reads as an open ground. From this wire to pin 9: under 1 Ω. **Anything else: stop**, no
      12 V and nothing on the header.
    - Take the wire out. On the bridge board or the wires: pins 3, 5, 7, 12, 35 and 40, to GND and
-     between two of them. **Under 1 kΩ: stop**, it is a short, maybe behind a 100 Ω resistor. About
-     2.2 kΩ from pin 7 to GND is the resistor above (R14 of the bridge board).
+     between two of them. **Under 1 kΩ: stop**, it is a short, maybe behind a series resistor. One
+     exception: from pin 7 to GND, about 1 kΩ is the resistor above (R14 of the bridge board).
+     **Under 0.9 kΩ there: stop.**
    - + and − of the supply leads on the same marks of the screw terminal, screws tight: pull on each
      wire, it does not move. **Anything else: stop.**
 2. **Amp alone**, nothing on its header, 12.0 V, limit 0.5 A until step 6.
@@ -545,15 +548,15 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
      else: stop**, switch off, nothing on the header.
    - Note the voltages on pins 1, 2, 3, 5 and 7 against pin 9.
    - Pin 3, 5 or 7 **above 3.6 V: stop**, the RP2040 does not bear it.
-   - Pin 1 **at 0 V: stop** and report it, connect nothing to pins 1 and 17. The amp may expect
-     3.3 V there, which HiFiBerry does not publish.
+   - Pin 1 at 0 V is what this amp gives (measured 2027-01-01): go on, and connect nothing to
+     pins 1 and 17. On the bridge board JP3 stays open.
    - Pins 3 and 5 at 0 V or floating: 2.2 kΩ from each to the bridge 3V3 (the bridge board has
      them).
    - Switch off.
 3. **Bridge connected.** Turn the notification sounds of the PC off and close its players, until the
    end of step 6.
    - Amp supply on, **USB still out**. A bridge board runs already, on the 5 V of the amp; with wires,
-     only the 2.2 kΩ holds pin 7. Pin 7: under 0.33 V; no AC voltage between the two terminals of
+     only the 1 kΩ holds pin 7. Pin 7: under 0.33 V; no AC voltage between the two terminals of
      each speaker output. **Anything else: stop.**
    - Then the USB from the PC.
    - Within 2 s the [status line](#diagnostics) shows `amp=TAS5756M@` and `0x4C` to `0x4F`,
@@ -561,9 +564,9 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
      [scan tool](#i2c-scan-tool), which keeps this amp muted.
    - Pin 7: under 0.33 V (0.1 × 3.3 V, TAS5756M datasheet, 7.3). **0.33 V or more: stop**, the bridge
      does not hold the line.
-   - `echo bootsel > /dev/ttyACM0`: only the 2.2 kΩ holds pin 7 now. Still under 0.33 V.
-     **0.33 V or more: stop**, the amp pulls the line up: no speaker and no radio until this resistor
-     (R14 of the bridge board) is replaced by a lower one and the reading is under 0.33 V.
+   - `echo bootsel > /dev/ttyACM0`: only the 1 kΩ holds pin 7 now. Still under 0.33 V, about
+     0.30 V. **0.33 V or more: stop**, this resistor (R14 of the bridge board) has a wrong value or
+     a bad joint: no speaker and no radio until the reading is under 0.33 V.
    - Leave BOOTSEL: **press RUN.** No RUN button: unplug the USB, switch the amp supply off, then put
      back the amp supply, then the USB. Unplugging the USB alone is not enough: the amp also supplies
      the RP2040 of the bridge board. Not yet tried on a board.
@@ -583,8 +586,9 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
        amixer -c bridge sset PCM 0dB
        aplay -D hw:CARD=bridge,DEV=0 sine-30.wav
 
-   - During the sound: pin 7 at about 3.16 V, `mute-line=released`. **Under 2.97 V** (90 % of 3.3 V,
-     TAS5756M datasheet, 7.3) **or `held`: stop.**
+   - During the sound: pin 7 at about 2.8 V, `mute-line=released`. **Under 2.64 V or `held`:
+     stop.** 2.64 V is 80 % of 3.3 V, our choice; the chip takes a high from 70 %, 2.31 V
+     (TAS5756M datasheet, 7.5).
    - **Proof that pin 7 alone mutes.** Nothing else holds the amp silent when the bridge restarts.
      Meter back on AC volts between the same two terminals: note the reading, **playing**. In a third
      terminal, `echo m > /dev/ttyACM0`. For 10 s, `mute-line=held-by-test`: note the reading,

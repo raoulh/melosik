@@ -781,6 +781,8 @@ State as of 2026-12-31.
   visible screws, proud speaker guard) and chose the Hublot form (D-45) and its finish (D-46).
   The CAD carries it (SQ-110, SQ-111, SQ-118) and its parts are printed; the assembly comes next.
   SQ-12 is launchable.
+- Circuit boards: `bin/build <worktree> --target pcb` exports the files to order, and
+  `bin/test <worktree> hw_pcb` checks them (P-20). SQ-238, what that check left over, is launchable.
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

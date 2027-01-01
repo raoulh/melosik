@@ -4,12 +4,12 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
-## D-67 — The radio comes in versions, each with all its files in the repository (2027-01-01): decided
-One chooses a supply (battery module, PoE, or mains adapter alone) and two options, each on its own:
-the Snooze button and the light sensor. For each version the repository holds what it takes to build
-it: choice guide, bill of materials, wiring, assembly plan, and the STL and 3MF files, which were not
-tracked until now. Reason: not everyone needs a radio that plays without mains, and the battery
-module is the heaviest and the least simple part to wire.
+## D-67 — The radio comes in versions, all its files in the repository (2027-01-01): decided
+One chooses a supply (battery module, PoE, or mains adapter alone) and two options, each on its
+own: the Snooze button and the light sensor. For each version the repository holds what it takes
+to build it: choice guide, bill of materials, wiring, assembly plan, and the STL and 3MF files,
+which were not tracked until now. Reason: not everyone needs a radio that plays without mains, and
+the battery module is the heaviest and the least simple part to wire.
 
 Still open: how the versions without battery are powered, and their drawer.
 

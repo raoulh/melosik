@@ -347,15 +347,17 @@ Use the first one before the board meets an amp. The firmware and its build:
 
 1. The four checks above, then the firmware from a computer.
 2. Unplug. **Nothing on the amp yet**: the steps below start with the amp and the board apart, and say when to join them.
-   Then, everything off: pin 1 on pin 1, the square joint, in the corner marked 3V3.
+   When they say so, everything off: pin 1 on pin 1, the square joint, in the corner marked 3V3.
 3. The steps of [src/bridge/README.md](../../../src/bridge/README.md): "First power-up of the bridge board" for an AMP Pro,
    "First power-up of an Amp4" for an Amp4. **No speaker before they say so.** The amp supply first, then the USB; to stop, the USB first.
 4. Speaker unplugged, whichever the amp. Unplug J7 before J2 goes in: they share the data lines, which no diode protects.
    Amp supplied first, the Luckfox after, on J2: the Luckfox starts and sees the bridge. Until then the RP2040 is the only one
    running, and its USB pull-up sends about 2 mA into D+ of a Luckfox that is off.
-5. Unplug J2 before anything goes on J7 again. Then "[Supplies in any order](../../../src/bridge/README.md#supplies-in-any-order)", before the radio is
-   closed: there, both supplies start at once.
-6. In the radio: nothing in the USB-C, the Luckfox on J2, and J6 empty if there is a battery.
+5. Unplug J2 before anything goes on J7 again. For an AMP Pro: everything off, the speaker back, then
+   "[Supplies in any order](../../../src/bridge/README.md#supplies-in-any-order)", before the radio is closed: there, both supplies start at once.
+   For an Amp4, its step 9 only, already done if you followed the guide to its end: it holds the test of step 4 too.
+6. Everything off, connect the speaker; with an Amp4, only after the check of the trim in the radio
+   ([its guide](../../../src/bridge/README.md#first-power-up-of-an-amp4)). In the radio: nothing in the USB-C, the Luckfox on J2, and J6 empty if there is a battery.
 
 One difference with the board built by hand: here the 5 V of the amp supplies the RP2040. Where those steps say
 "amp on, bridge without USB", the RP2040 runs, and the pad 3V3 reads 3.3 V.

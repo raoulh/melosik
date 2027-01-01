@@ -474,7 +474,8 @@ error: note whether it is.
    GP2 to pin 12 and GP3 to pin 35, about 150 Ohm from GP12 to pin 7 on a board that wires it; none
    from GP8 to pin 8, none from any of these pins to 3V3 or to GND (pull resistors show their
    value, 1 kOhm from pin 7 to GND).
-2. Bridge board alone, a 10 kOhm resistor from header pin 8 to 3V3 in place of the amp's pull-up.
+2. Bridge board alone, a 10 kOhm resistor from header pin 8 to 3V3 (on the JLCPCB board the pad
+   3V3, not header pin 1, which JP3 leaves open) in place of the amp's pull-up.
    Plug the USB with BOOTSEL held: pins 10 and 11 low, pin 8 high. Pin 8 low here means that the
    transistor conducts while the RP2040 is in reset: stop.
 3. Copy the scan tool (`melosik-i2c-scan-grb.uf2`), which holds its levels, unlike the bridge
@@ -501,9 +502,12 @@ error: note whether it is.
     to 4.2 V and pin 10 low, then a new start. Then hold it low: the amp is cut and stays off, LED
     blinking red, since a low line also means an amp without supply. Release it: it starts again
     within 8 s.
-11. Current limit back to 3 A. Before the load: `amixer -c bridge -- sset PCM -30dB`, then
-    `amixer -c bridge sget PCM` reads `[-30.00dB]`. **Anything else: stop.** Then connect the load,
-    then the steps below; step 0 is for the jumper wiring.
+11. Stop the sound. USB out, then amp off: connect the load. Current limit back to 3 A, amp on,
+    then USB. The notification sounds of the PC off, its players closed. Before any sound:
+    `amixer -c bridge -- sset PCM -30dB`, then `amixer -c bridge sget PCM` reads `[-30.00dB]`.
+    **Anything else: stop, no sound.** Do both again each time the bridge comes back on the USB:
+    the PC may put its own level back. Then the steps below, from step 2: the firmware is already
+    in; step 0 is for the jumper wiring.
 
 ### First power-up of an Amp4
 

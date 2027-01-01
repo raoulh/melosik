@@ -26,8 +26,8 @@ status_port = "/dev/melosik-bridge"
 # Speaker protection. Both high-pass sections make one 4th-order Butterworth: without it the cone
 # travels past its Xmax below the tuning. The threshold holds a sine under 12 W, the limit as long
 # as the tuning is not measured. It comes from the voltage measured at the speaker terminals of the
-# AMP Pro, 19.8 V RMS at full scale: another amp may give more and needs its own threshold
-# (docs/hardware/audio.md, "Voltage at full scale").
+# AMP Pro, 19.8 V RMS at full scale; the bridge keeps the Amp4 under it. Any other amp needs its own
+# threshold (docs/hardware/audio.md, "Voltage at full scale").
 [eq]
 preamp_db = 0.0
 filters = [

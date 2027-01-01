@@ -17,7 +17,7 @@ State as of 2026-12-31.
   the whole is to be assembled. The speaker ring is to be printed again: the
   first one tore in front of the screw heads, its wall there is 1.4 mm now (SQ-170).
   The first printed face did not take the glass: its corners are square, the model follows (SQ-126).
-- Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; the Amp4 is ordered.
+- Most parts in hand, the Luckfox Pico Ultra W and the AMP Pro included; an Amp4 too.
 - On the bench since 2026-12-25, the Luckfox runs the board image and plays through the bridge and the
   AMP Pro: picture, touch and sound checked by the human, 107 minutes in a row without a crackle nor an
   amp error. The board is on the battery module since 2026-12-27, its PoE module removed: a powered
@@ -486,6 +486,8 @@ State as of 2026-12-31.
   /ENABLE, /MUTE and the booster (D-43, D-44, SQ-100): built by hand on a prototyping board, I2S on
   GP1 to GP3 (SQ-117), [hw/bridge-board/README.md](../hw/bridge-board/README.md). It plays at 48 and
   44.1 kHz since 2026-12-24, from a desktop.
+- The app and the bridge firmware support the Amp4 (level, mute on GP12), never tried with sound on
+  an Amp4; the human's readings on its pins 2, 1 and 7 are in [hardware/audio.md](hardware/audio.md).
 - Project renamed Melosik, published at github.com/raoulh/melosik (D-19); English language
   (D-20); license GPL-3.0-or-later (D-21). Docs, task files, skills and `bin/` are
   translated, and so are the concept page, the mockups and the drawing generator
@@ -496,7 +498,7 @@ State as of 2026-12-31.
 ## Waiting on the human
 - SQ-4: the image runs on the board; left in `scratch/SQ-4/notes.md`: power cuts, damaged `/data`, boot
   time, on the image now on the board. The player protocols below can be run.
-- SQ-14: most parts in hand, the AMP Pro included, and the Amp4 ordered (D-28); note what
+- SQ-14: most parts in hand, the AMP Pro and an Amp4 included (D-28); note what
   was bought and what is missing in `scratch/SQ-14/commande.md`.
 - SQ-15: measure the parts in hand into `scratch/SQ-15/mesures.md`; hw-designer carries them
   into `hw/enclosure-a/dims.py`.

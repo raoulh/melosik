@@ -8,6 +8,7 @@ use crate::command::{Clear, DataTest, Doubt};
 use crate::control::{Action, Outcome};
 use crate::format::SampleFormat;
 use crate::indicator::{AmpState, Status};
+use crate::mute_pin;
 
 /// Registers read per dump note, so that the amplifier task serves a dump in short bursts
 /// between its checks.
@@ -38,6 +39,8 @@ pub enum Command {
     Dump,
     Clear,
     DataTest,
+    /// Hold the mute pin low while the sound plays.
+    MuteTest,
     /// Restart in the ROM's USB boot mode.
     Bootsel,
 }
@@ -52,6 +55,8 @@ pub enum Refusal {
     DcProtection,
     NoDataTest,
     Muted,
+    NoMutePin,
+    AlreadyMuted,
     /// The error line cut the amplifier during the command.
     Cut,
 }
@@ -102,6 +107,7 @@ fn parse(line: &[u8]) -> Option<Result<Command, Refusal>> {
         b"d" => Some(Ok(Command::Dump)),
         b"c" => Some(Ok(Command::Clear)),
         b"t" => Some(Ok(Command::DataTest)),
+        b"m" => Some(Ok(Command::MuteTest)),
         b"bootsel" => Some(Ok(Command::Bootsel)),
         _ => Some(Err(Refusal::Unknown)),
     }
@@ -307,6 +313,8 @@ pub struct AmpView {
     pub accumulator: Read,
     /// What the control lines are driven to.
     pub lines: Lines,
+    /// A test holds the Amp4's mute pin low, whatever `lines.mute` says.
+    pub mute_test: bool,
 }
 
 impl AmpView {
@@ -316,6 +324,7 @@ impl AmpView {
             readings: Readings::new(),
             accumulator: Read::Unread,
             lines: Lines::SAFE,
+            mute_test: false,
         }
     }
 }
@@ -472,7 +481,11 @@ pub fn write_line(v: &View, event: Option<Event>, out: &mut impl Write) -> fmt::
         v.error_falls,
         on_off(v.amp.lines.booster),
         on_off(v.amp.lines.enable),
-        if v.amp.lines.mute { "held" } else { "released" },
+        match (v.amp.mute_test, v.amp.lines.mute) {
+            (true, _) => "held-by-test",
+            (false, true) => "held",
+            (false, false) => "released",
+        },
         if v.amp.lines.clocks {
             "running"
         } else {
@@ -525,6 +538,8 @@ pub enum Note {
     },
     Clear(Clear),
     DataTest(DataTest),
+    MuteTestStarted,
+    MuteTestOver,
     Refused(Refusal),
     Restarting,
 }
@@ -597,13 +612,19 @@ pub fn write_note(n: &Note, out: &mut impl Write) -> fmt::Result {
             writeln!(out)
         }
         Note::DataTest(t) => write_data_test(&t, out),
+        Note::MuteTestStarted => writeln!(
+            out,
+            "mute test: pin held low for {} s, the registers are left alone",
+            mute_pin::TEST_MS / 1000
+        ),
+        Note::MuteTestOver => writeln!(out, "mute test: over, the normal mute applies again"),
         Note::Restarting => writeln!(out, "bootsel: restarting"),
         Note::Refused(r) => writeln!(
             out,
             "refused: {}",
             match r {
                 Refusal::Unknown =>
-                    "unknown command; d dumps the registers, c clears the accumulator, t tests the I2S data, bootsel restarts for flashing",
+                    "unknown command; d dumps the registers, c clears the accumulator, t tests the I2S data, m tests the mute pin, bootsel restarts for flashing",
                 Refusal::TooLong => "line too long",
                 Refusal::NotPowered => "amplifier not powered",
                 Refusal::NoAccumulator => "this amplifier has no error accumulator",
@@ -614,6 +635,9 @@ pub fn write_note(n: &Note, out: &mut impl Write) -> fmt::Result {
                 Refusal::NoDataTest => "this amplifier has no data test",
                 Refusal::Muted =>
                     "amplifier muted (nothing playing, or volume too low), the test would see no data",
+                Refusal::NoMutePin => "this amplifier has no mute pin",
+                Refusal::AlreadyMuted =>
+                    "amplifier already muted (nothing playing, or volume too low), play a sound first",
                 Refusal::Cut =>
                     "the error line fell and cut the amplifier during the command, its registers are lost",
             }
@@ -722,7 +746,8 @@ mod tests {
         feed(&mut r, b"c\r\n", &[Ok(Command::Clear)]);
         feed(&mut r, b" d \r", &[Ok(Command::Dump)]);
         feed(&mut r, b"t\r\n", &[Ok(Command::DataTest)]);
-        feed(&mut r, b"x\nD\ndc\n", &[UNKNOWN; 3]);
+        feed(&mut r, b"m\n", &[Ok(Command::MuteTest)]);
+        feed(&mut r, b"x\nD\ndc\nM\nmm\n", &[UNKNOWN; 5]);
     }
 
     #[test]
@@ -977,6 +1002,7 @@ mod tests {
                     mute: false,
                     clocks: true,
                 },
+                mute_test: false,
             },
             reported: AmpState::Ok,
             error_line_low: Some(false),
@@ -1018,6 +1044,22 @@ mod tests {
              i2c-recoveries=5 failed-checks=1 dropped=6 \
              version=0.1.0+0123456789ab.grb\n"
         );
+    }
+
+    #[test]
+    fn a_status_line_tells_a_test_from_the_normal_mute() {
+        let mut v = view();
+        for (muted, test, want) in [
+            (false, false, "released"),
+            (true, false, "held"),
+            (false, true, "held-by-test"),
+            (true, true, "held-by-test"),
+        ] {
+            v.amp.lines.mute = muted;
+            v.amp.mute_test = test;
+            let l = line(&v, None);
+            assert!(l.contains(&format!(" mute-line={want} clocks=")), "{l}");
+        }
     }
 
     #[test]
@@ -1271,10 +1313,18 @@ mod tests {
             "not cleared: a register write failed, send c again\n"
         );
         assert_eq!(note(&Note::Restarting), "bootsel: restarting\n");
+        assert_eq!(
+            note(&Note::MuteTestStarted),
+            "mute test: pin held low for 10 s, the registers are left alone\n"
+        );
+        assert_eq!(
+            note(&Note::MuteTestOver),
+            "mute test: over, the normal mute applies again\n"
+        );
         let refused = |r| note(&Note::Refused(r));
         assert_eq!(
             refused(Refusal::Unknown),
-            "refused: unknown command; d dumps the registers, c clears the accumulator, t tests the I2S data, bootsel restarts for flashing\n"
+            "refused: unknown command; d dumps the registers, c clears the accumulator, t tests the I2S data, m tests the mute pin, bootsel restarts for flashing\n"
         );
         assert_eq!(refused(Refusal::TooLong), "refused: line too long\n");
         assert_eq!(
@@ -1300,6 +1350,14 @@ mod tests {
         assert_eq!(
             refused(Refusal::Muted),
             "refused: amplifier muted (nothing playing, or volume too low), the test would see no data\n"
+        );
+        assert_eq!(
+            refused(Refusal::NoMutePin),
+            "refused: this amplifier has no mute pin\n"
+        );
+        assert_eq!(
+            refused(Refusal::AlreadyMuted),
+            "refused: amplifier already muted (nothing playing, or volume too low), play a sound first\n"
         );
         assert_eq!(
             refused(Refusal::Cut),
@@ -1363,6 +1421,7 @@ mod tests {
             v.amp.readings.record(*r, Some(0));
         }
         v.amp.accumulator = Read::Value(0xFF);
+        v.amp.mute_test = true;
         v.reported = AmpState::Fault;
         v.led.amp = AmpState::Fault;
         v.error_line_low = None;

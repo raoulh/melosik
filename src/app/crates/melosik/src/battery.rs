@@ -216,7 +216,8 @@ fn state_of(reading: &BatteryReading) -> BatteryState {
 }
 
 /// Follows the gauge from an io task. The latest state is in the returned channel, `None` until
-/// something is known; `tell` gets each change. Without a battery nothing runs.
+/// something is known; `tell` gets each change. Without a battery nothing runs, and a gauge that
+/// is absent since the start tells nothing: it is looked for again at each period.
 pub fn start(
     tasks: &mut JoinSet<()>,
     battery: Option<Battery>,
@@ -237,6 +238,8 @@ async fn follow(
     let mut gauge = Blocking::new(battery.gauge, READ_TIMEOUT, |g| g.read());
     let mut tracker = Tracker::new(battery.low_percent);
     let mut logged = None;
+    let mut answered = false;
+    let mut absence_logged = false;
     let mut ticks = tokio::time::interval(battery.period);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
@@ -245,7 +248,17 @@ async fn follow(
             let failure = match gauge.read().await {
                 Ok(reading) => {
                     tracing::debug!(?reading, "battery");
+                    answered = true;
                     tracker.answered(&reading);
+                    None
+                }
+                // The kernel shows no gauge when its chip is silent at the boot: a radio built
+                // without a battery. One that is there but fails is a fault.
+                Err(e) if !answered && e.kind() == io::ErrorKind::NotFound => {
+                    if !absence_logged {
+                        absence_logged = true;
+                        tracing::warn!("battery: none found ({}): {e}", battery.setting);
+                    }
                     None
                 }
                 Err(e) => {

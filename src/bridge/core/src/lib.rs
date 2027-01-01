@@ -13,6 +13,7 @@ pub mod format;
 pub mod hid;
 pub mod indicator;
 pub mod lines;
+pub mod mute_pin;
 pub mod panel;
 pub mod ring;
 pub mod scan;

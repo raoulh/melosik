@@ -665,6 +665,33 @@ async fn snooze_then_stop_from_the_inputs() {
     r.task.abort();
 }
 
+/// The screen repeats what the Snooze button would; the standby button still stops.
+#[tokio::test(start_paused = true)]
+async fn an_alarm_is_repeated_and_stopped_without_a_snooze_button() {
+    let r = rig(Some(&toml_of(&saved(vec![seven(None)]))), None, 8).await;
+    let repeat = from_command(&UiCommand::Snooze).unwrap();
+    let on_screen = from_command(&UiCommand::StopAlarm).unwrap();
+    let press = HalEvent::Button {
+        id: ButtonId::Standby,
+        pressed: true,
+    };
+    let (button, _presses, _) = standby_button(true, false);
+    let on_standby = from_event(&press, &button).unwrap();
+    assert_eq!(on_standby, on_screen);
+
+    r.until("ringing", |r| r.ringing.borrow().is_some()).await;
+    r.inputs.send(repeat).await.unwrap();
+    r.until("snoozed", |r| r.ringing.borrow().is_none()).await;
+    tokio::time::sleep(cfg().snooze).await;
+    r.until("rings again", |r| r.ringing.borrow().is_some())
+        .await;
+    r.commands();
+    r.inputs.send(on_standby).await.unwrap();
+    r.until("stopped", |r| r.ringing.borrow().is_none()).await;
+    assert_eq!(r.commands(), SILENCED);
+    r.task.abort();
+}
+
 /// With a server too: only what this alarm plays is turned.
 #[tokio::test(start_paused = true)]
 async fn the_knob_turns_the_sound_of_a_ring_with_and_without_a_server() {

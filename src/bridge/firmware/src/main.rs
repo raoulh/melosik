@@ -51,6 +51,7 @@ use melosik_bridge_core::feedback::{self, Feedback};
 use melosik_bridge_core::format::{self, DEFAULT_RATE, SampleFormat};
 use melosik_bridge_core::hid::{self, REPORT_DESCRIPTOR, REPORT_LEN};
 use melosik_bridge_core::indicator::{self, AmpState, Indicator, Status};
+use melosik_bridge_core::mute_pin::MutePin;
 use melosik_bridge_core::panel::{Contacts, Panel, SAMPLE_US};
 use melosik_bridge_core::ring::Ring;
 use melosik_bridge_core::scan::Buf;
@@ -111,6 +112,8 @@ static APPLIED_RATE: AtomicU32 = AtomicU32::new(DEFAULT_RATE);
 static FEEDBACK: AtomicU32 = AtomicU32::new(0);
 static CONFIGURED: AtomicBool = AtomicBool::new(false);
 static BUS: AtomicBool = AtomicBool::new(false);
+/// Changes after `BUS` has gone false: read before it, it never hides a loss.
+static USB_LOSSES: AtomicU32 = AtomicU32::new(0);
 static PLAYING: AtomicBool = AtomicBool::new(false);
 static VOLUME: AtomicI16 = AtomicI16::new(volume::DEFAULT);
 static MUTE: AtomicBool = AtomicBool::new(false);
@@ -187,6 +190,11 @@ async fn main(spawner: Spawner) {
     let booster = Output::new(p.PIN_11, Level::Low);
     let enable = Output::new(p.PIN_8, Level::Low);
     let mute = Output::new(p.PIN_9, Level::Low);
+    // The mute of an Amp4, also low to mute. It goes nowhere on the other boards.
+    let mut amp4_mute = Output::new(p.PIN_12, Level::Low);
+    // The series resistor and the pull-down of this line divide its high: at the 2 mA that
+    // `Output::new` leaves, too little of it is left on the pin of the amp.
+    amp4_mute.set_drive_strength(Drive::_12mA);
     // Pulled down: only the pull-up of a supplied amplifier raises it, and the bridge feeds
     // nothing into one that has no supply.
     let error = Input::new(p.PIN_10, Pull::Down);
@@ -217,6 +225,8 @@ async fn main(spawner: Spawner) {
         booster,
         enable,
         mute,
+        amp4_mute,
+        mute_pin: MutePin::new(),
         clocks,
         state: Lines::SAFE,
     };
@@ -550,6 +560,10 @@ impl UacHandler {
 
 fn set_bus(active: bool) {
     BUS.store(active, Ordering::Relaxed);
+    if !active {
+        let losses = USB_LOSSES.load(Ordering::Relaxed);
+        USB_LOSSES.store(losses.wrapping_add(1), Ordering::Release);
+    }
     WAKE.signal(());
 }
 
@@ -616,6 +630,8 @@ struct AmpLines {
     booster: Output<'static>,
     enable: Output<'static>,
     mute: Output<'static>,
+    amp4_mute: Output<'static>,
+    mute_pin: MutePin,
     clocks: i2s::Gate,
     state: Lines,
 }
@@ -627,9 +643,30 @@ impl AmpLines {
             Line::Booster => self.booster.set_level(on.into()),
             Line::Enable => self.enable.set_level(on.into()),
             // /MUTE itself: low is muted.
-            Line::Mute => self.mute.set_level((!on).into()),
+            Line::Mute => {
+                self.mute.set_level((!on).into());
+                self.mute_pin.rule(on);
+                self.drive_amp4_mute();
+            }
             Line::Clocks => self.clocks.set(on),
         }
+    }
+
+    fn drive_amp4_mute(&mut self) {
+        self.amp4_mute.set_level((!self.mute_pin.is_low()).into());
+    }
+
+    fn start_mute_test(&mut self, usb_losses: u32) -> bool {
+        let started = self.mute_pin.start(now_ms(), usb_losses);
+        self.drive_amp4_mute();
+        started
+    }
+
+    /// Returns whether a test has ended since the last call.
+    fn update_mute_test(&mut self, bus: bool, usb_losses: u32) -> bool {
+        let over = self.mute_pin.update(now_ms(), bus, usb_losses);
+        self.drive_amp4_mute();
+        over
     }
 
     /// Silences the amplifier without I2C, which may be what failed.
@@ -918,6 +955,7 @@ async fn amplifier(mut i2c: Bus, mut lines: AmpLines, sys_hz: u32) -> ! {
             AMP_BEAT.load(Ordering::Relaxed).wrapping_add(1),
             Ordering::Relaxed,
         );
+        let usb_losses = USB_LOSSES.load(Ordering::Acquire);
         let w = Wanted {
             bus: BUS.load(Ordering::Relaxed),
             playing: PLAYING.load(Ordering::Relaxed),
@@ -935,7 +973,7 @@ async fn amplifier(mut i2c: Bus, mut lines: AmpLines, sys_hz: u32) -> ! {
             match (action, found) {
                 (Action::Wait(ms), _) => {
                     let powered = found.filter(|_| sup.powered());
-                    if !diag.serve(&mut i2c, powered).await {
+                    if !diag.serve(&mut i2c, &mut lines, powered, usb_losses).await {
                         select(WAKE.wait(), Timer::after_millis(ms.into())).await;
                     }
                     Outcome::Done
@@ -998,8 +1036,12 @@ async fn amplifier(mut i2c: Bus, mut lines: AmpLines, sys_hz: u32) -> ! {
         if !sup.powered() {
             diag.unpowered(outcome);
         }
+        if lines.update_mute_test(w.bus, usb_losses) {
+            post(Note::MuteTestOver);
+        }
         diag.view.amp = found;
         diag.view.lines = lines.state;
+        diag.view.mute_test = lines.mute_pin.testing();
         CHECK_FAILS.store(sup.check_fails(), Ordering::Relaxed);
         AMP_VIEW.lock(|v| v.set(diag.view));
         if let Some(e) = diag.tracker.on(action, outcome, safe) {
@@ -1111,7 +1153,13 @@ impl Diag {
 
     /// May be dropped at any wait, by a fall of the error line; `unpowered` then follows.
     /// Returns whether to come back without a wait.
-    async fn serve(&mut self, i2c: &mut Bus, powered: Option<(Amp, u8)>) -> bool {
+    async fn serve(
+        &mut self,
+        i2c: &mut Bus,
+        lines: &mut AmpLines,
+        powered: Option<(Amp, u8)>,
+        usb_losses: u32,
+    ) -> bool {
         // Ahead of the commands: a test would take the values it left for the original ones.
         if let Some((_, addr)) = powered
             && !self.unrestored.is_empty()
@@ -1142,6 +1190,16 @@ impl Diag {
                     let mut bus = CommandBus { bus: i2c, addr };
                     let note = command::data_test(&mut bus, amp, &mut self.unrestored).await;
                     self.answer(note);
+                    return true;
+                }
+                (Command::MuteTest, Some((amp, _))) => {
+                    self.answer(if !amp.has_mute_pin() {
+                        Note::Refused(Refusal::NoMutePin)
+                    } else if lines.start_mute_test(usb_losses) {
+                        Note::MuteTestStarted
+                    } else {
+                        Note::Refused(Refusal::AlreadyMuted)
+                    });
                     return true;
                 }
             }

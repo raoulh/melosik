@@ -8,8 +8,8 @@ from build123d import (
 
 import controls
 import fixings
-import snooze
 from shapes import *  # noqa: F403
+from snooze import bosses as snooze_bosses
 
 F = d.FORM
 BACK = d.FRONT + d.FACE["t"]  # back of the face, on the wall of the body
@@ -94,14 +94,21 @@ def clamp_screws():
             for s in (GLASS["s0"] - CLAMP["screw_low"], GLASS["s1"] + CLAMP["screw_top"])]
 
 
-def body():
+def shell():
+    """The walls of the body alone, before any opening or fixing."""
     seat = box(-FAR, BACK_SEAT_X, d.CHAMBER["y1"], F["split"], -FAR, FAR) & hull(BACK_SEAT)
-    s = (hull() & before_split()) - chamber_room() - electronics_room() - seat
+    return (hull() & before_split()) - chamber_room() - electronics_room() - seat
+
+
+def body(snooze=True, light_sensor=True):
+    """Without an option, the top is closed where its openings and its fixings were."""
+    s = shell()
     screws = around_speaker(SPK_BOLT, SPK_SCREWS)
     for at in screws:
         s += face_cyl(*at, BOSS, d.E - 1, SPK_BOSS_N)
     # The holes last: a boss would otherwise stand in the opening next to it.
-    parts = [part(hull()) for part in (controls.openings, controls.fixings_on_top, snooze.bosses, fixings.fixings)]
+    parts = [controls.openings(hull(), snooze, light_sensor), controls.fixings_on_top(hull()),
+             *([snooze_bosses(hull())] if snooze else []), fixings.fixings(hull(), light_sensor)]
     for add, _ in parts:
         s += add & before_split()
     for _, cut in parts:

@@ -108,6 +108,7 @@ task file goes to `archive/tasks/`.
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
 | [SQ-234](tasks/SQ-234.md) | The bridge as a board ordered with its parts soldered, for both amps | in progress | — | hw-designer | hw-reviewer, embedded-reviewer | 🔨 | JLCPCB, JST SH plugs, plugs on top of either amp |
+| [SQ-236](tasks/SQ-236.md) | One image plays safely on both amps, with or without battery, sensor and Snooze | `sq-236-amp4-software` | — | implementer | reviewer, embedded-reviewer | ⏸ | merged once green on the host; first power-up of the Amp4 to be run by the human: [guide](../src/bridge/README.md#first-power-up-of-an-amp4); rest of the protocol in `scratch/SQ-236/protocol-board.md` |
 | [SQ-223](tasks/SQ-223.md) | HE-AAC radios and files play at their full bandwidth | merged (PR #187) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board check in `scratch/SQ-223/notes.md`, about 31 min |
 | [SQ-230](tasks/SQ-230.md) | Short power cuts do not bring an older version back | merged (PR #186) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board check in `scratch/SQ-230/notes.md` (power cuts, serial console) |
 | [SQ-228](tasks/SQ-228.md) | A slow menu page no longer holds the keys | merged (PR #183) | — | implementer | reviewer | ⏸ | human: on-board check in `scratch/SQ-228/notes.md` (4 min), with a slow menu |
@@ -156,6 +157,9 @@ task file goes to `archive/tasks/`.
 | [SQ-144](tasks/SQ-144.md) | The off view, the power key of the menu and the delay in Settings | merged (PR #120) | SQ-143, SQ-140 | implementer | reviewer, ui-reviewer | ⏸ | human: off view at night and the delay (`scratch/SQ-144/notes.md`); by day and the key: seen on 2026-12-28 |
 | [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | merged (PR #120) | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | ⏸ | human: zone and time changed on the board (`scratch/SQ-139/notes.md`), once SQ-142 has pages |
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
+| [SQ-238](tasks/SQ-238.md) | Leftovers of the board check: no test case for a failing `mkdir -p`, the old name of the repository in two docs | sq-238-pcb-leftovers | — | implementer-light | reviewer | 📋 | launch |
+| [SQ-241](tasks/SQ-241.md) | Check the next radio as a whole in `hw_cad`: `body-no-snooze` with `drawer-mains` | sq-241-next-radio | SQ-232, SQ-233 | hw-designer | hw-reviewer | 📋 | after the merge of SQ-233 |
+| [SQ-242](tasks/SQ-242.md) | The new bridge board in `hw/enclosure-a/dims.py`, so that `plan.py --check` covers the gap under tray 2 | sq-242-bridge-dims | SQ-234, AMP Pro measurements | hw-designer | hw-reviewer | 📋 | after SQ-234 and the measurements of the AMP Pro |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.
@@ -1020,7 +1024,7 @@ SQ-46 (merged) announces accurate play points, so LMS corrects a group resume wi
   - whether BOOT is needed again after the UPS module cuts by itself: not tested;
   - a drawer for the Amp4: another part, to draw if the Amp4 is chosen.
 - `field-offset` 0.3.6, brought in by Slint, was withdrawn from crates.io: `cargo deny` warns
-  about it. Look at each Slint release.
+  about it. 0.3.8 is not withdrawn and Slint 1.19.1 accepts it: to try, in `src/app/Cargo.lock`.
 - Rear cap, left out of SQ-156:
   - `bin/README.md` still says of `hw_cad` that overhangs "are reported, not blocking": false for the
     cap;

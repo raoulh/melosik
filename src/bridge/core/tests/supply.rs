@@ -26,7 +26,7 @@ enum Wiring {
     Board,
     /// Jumper wires: an MA12070P always enabled, no line reaches it.
     Jumpers,
-    /// A TAS5756M, which has none of the lines.
+    /// A TAS5756M: of the lines, only the mute may reach it.
     Amp4,
 }
 
@@ -381,7 +381,7 @@ impl Bench {
         let expected = self.amp().expected(VOLUME, false);
         self.sup.powered()
             && self.lines.clocks
-            && !self.lines.mute == (self.amp() == Amp::Ma12070p)
+            && !self.lines.mute
             && expected.as_slice().iter().all(|e| self.regs.contains(e))
     }
 

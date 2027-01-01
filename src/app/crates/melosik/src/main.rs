@@ -128,11 +128,14 @@ fn run(
     last_save: &Arc<alarm::LastSave>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let Launch {
-        config, cli_name, ..
+        mut config,
+        cli_name,
+        ..
     } = launch;
     let env = |name| std::env::var(name).ok();
     // A screen that cannot be opened leaves the player and the local alarm running headless.
-    let screen = config.display.as_ref().and_then(|display| {
+    let display = config.display.clone();
+    let screen = display.as_ref().and_then(|display| {
         let backend = env("SLINT_BACKEND");
         let slint = ui::SlintEnv {
             backend: backend.as_deref(),
@@ -188,6 +191,7 @@ fn run(
         let _io = rt.enter();
         melosik::hardware::open(&config, &Roots::default())
     };
+    hw.leave_out_absent(&mut config);
     let sources = identity::Sources {
         config_mac: config.player.mac.clone(),
         cli_name,
@@ -349,7 +353,7 @@ fn run(
                 idle_delay: user.turn_off_when_idle(),
                 night_rules: user.night_rules(),
                 preview,
-                battery,
+                battery: battery.clone(),
                 streams: Box::new({
                     let status = status.clone();
                     move || status.stream_playing.load(Relaxed)
@@ -402,6 +406,7 @@ fn run(
             &config,
             target,
             server.clone(),
+            battery,
             player_name,
             name_lost,
             sources.name_is_fixed(),

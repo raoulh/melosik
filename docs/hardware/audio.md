@@ -450,7 +450,8 @@ A board carries the RP2040-Zero, soldered under it, and plugs onto the 40-pin he
 Pro. Schematic,
 values with their computation, parts and checks before ordering:
 [hw/bridge-board/README.md](../../hw/bridge-board/README.md). Built by hand on a
-prototyping board, no PCB yet. The I2S and I2C pins are those of the table above; the board also
+prototyping board; its successor is a real PCB, not ordered yet, which also takes the Amp4:
+[below](#bridge-board-to-order). The I2S and I2C pins are those of the table above; the board also
 wires the amp control pins:
 
 | Signal | RP2040 | RP2040-Zero pin | AMP Pro header pin | Between the two | RP2040 in reset, in BOOTSEL or without USB |
@@ -493,7 +494,8 @@ and same rule: the amp stays muted until the firmware runs. What differs from th
 - The 5 V of the amp is also on a 6-pin plug, for a radio without a battery. With a battery this plug
   **stays empty**.
 - **Pins 1 and 17** stay open. A solder jumper can give them 3.3 V, if the Amp4 turns out to need it: **to be
-  measured** on the amp alone.
+  measured** on the amp alone, with pin 7, before the order
+  ([how](../../hw/pcb/bridge/README.md#before-ordering)).
 - Two USB sockets on the same lines, **one at a time**: the Luckfox, or a computer.
 - Every part, plug and button is on the face that looks up; only the 40-pin socket is under the board. With
   the drawer out of the radio and the amp in it, the USB-C and the BOOT and RUN buttons are within

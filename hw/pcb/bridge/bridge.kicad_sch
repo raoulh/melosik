@@ -15720,7 +15720,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "WS2812B-2020"
+		(property "Value" "XL-2020RGBC-WS2812B"
 			(at 173.64 255.69 0)
 			(effects
 				(font
@@ -15765,7 +15765,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-2812B"
+		(property "MPN" "XL-2020RGBC-WS2812B"
 			(at 167.64 250.19 0)
 			(hide yes)
 			(effects

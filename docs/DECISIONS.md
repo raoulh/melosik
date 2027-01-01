@@ -4,6 +4,24 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-69 — Bridge board assembled by JLCPCB, its socket soldered by hand (2027-01-01): decided
+Five boards of `hw/pcb/bridge/` are ordered with every part soldered by JLCPCB but the 40-pin socket,
+which is bought apart and soldered by hand. Reason: the socket is on the other face than the parts,
+and two faces cost about $153 for five, in a panel still to be drawn, against $80 this way, $16 a
+board. Forty joints at 2.54 mm are easy by hand. Two boards assembled out of five would still cost
+$66. The order waits for the measurements of the Amp4
+([list](../hw/pcb/bridge/README.md#before-ordering)).
+
+No board is made for the light sensor nor for the encoder. Five sensor boards would cost about $24,
+$4.8 each, while the GY-302 module costs €2.40, is in hand and works. Five encoder boards would cost
+about $16 with a plug alone, $34 to 37 with the encoder soldered; the encoder is in hand, €3.00, and
+its cable is soldered on its five pins. The Standby and Snooze buttons have
+boards of their own, $21 to 24 and $25 to 28 for five of each with the switches soldered: ordered
+together, all the boards share the shipping.
+
+Prices computed from the rates of JLCPCB read on 2027-01-01, without shipping nor VAT: only its
+quote is final.
+
 ## D-66 — HE-AAC is decoded by our own copy of ruaac (2026-12-31): decided
 symphonia keeps AAC-LC. HE-AAC v1 and v2 go to a copy of the crate `ruaac` 0.2.0 (MIT) kept in
 `src/app/vendor/`, whose six `unsafe` blocks are replaced by checked accesses. Reasons: compared

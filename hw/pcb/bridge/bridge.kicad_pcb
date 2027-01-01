@@ -9273,7 +9273,7 @@
 				)
 			)
 		)
-		(property "Value" "WS2812B-2020"
+		(property "Value" "XL-2020RGBC-WS2812B"
 			(at 0 2.2 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -9322,7 +9322,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-2812B"
+		(property "MPN" "XL-2020RGBC-WS2812B"
 			(at 0 0 0)
 			(layer "F.SilkS")
 			(hide yes)
@@ -17779,6 +17779,61 @@
 		(at 126.25 140.45 0)
 		(layer "F.SilkS")
 		(uuid "91e37baf-165a-482d-a368-6eba70fdd9ac")
+		(effects
+			(font
+				(size 1 0.8)
+				(thickness 0.15)
+			)
+		)
+	)
+	(gr_text "1"
+		(at 123.45 141.75 0)
+		(layer "F.SilkS")
+		(uuid "31ef28e1-978f-4d9a-b1cd-904d990781b6")
+		(effects
+			(font
+				(size 1 0.8)
+				(thickness 0.15)
+			)
+		)
+	)
+	(gr_text "1"
+		(at 101.55 141.75 0)
+		(layer "F.SilkS")
+		(uuid "0240cb46-a580-43d1-b0e8-46567597e8a6")
+		(effects
+			(font
+				(size 1 0.8)
+				(thickness 0.15)
+			)
+		)
+	)
+	(gr_text "1"
+		(at 110.55 141.75 0)
+		(layer "F.SilkS")
+		(uuid "1eeff7ae-f46b-49af-9583-1516fd5046bd")
+		(effects
+			(font
+				(size 1 0.8)
+				(thickness 0.15)
+			)
+		)
+	)
+	(gr_text "1"
+		(at 117.45 141.75 0)
+		(layer "F.SilkS")
+		(uuid "0abd68fc-860d-46c7-bb4f-117f549d156c")
+		(effects
+			(font
+				(size 1 0.8)
+				(thickness 0.15)
+			)
+		)
+	)
+	(gr_text "1"
+		(at 110.8 128.9 0)
+		(layer "F.SilkS")
+		(uuid "c9e34172-05ac-4ae1-bc1d-68d3b8a4e6e6")
 		(effects
 			(font
 				(size 1 0.8)

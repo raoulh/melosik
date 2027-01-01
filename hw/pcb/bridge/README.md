@@ -20,7 +20,7 @@ upper face, in sight once the board is on the amp. Under it, only the socket.
 | U3 | AP2112K-3.3 | C51118 | 3.3 V |
 | Y1 | ABM8-272-T3, 12 MHz | C20625731 | the crystal the RP2040 guide was tried with |
 | D1, D2, D3 | B5819W | C8598 | one for each source of 5 V: none feeds another |
-| LED1 | WS2812B-2020 | C5349955 | status light, colours in the order G, R, B |
+| LED1 | XL-2020RGBC-WS2812B | C5349955 | status light, colours in the order G, R, B |
 | J1 | HC-PM254-8.5H-2x20PZ | C22373925 | socket for the amp, 8.5 mm high, through the board |
 
 The whole list is in `fab/bridge-bom.csv`, but for J1, which is bought apart.
@@ -28,7 +28,8 @@ The whole list is in `fab/bridge-bom.csv`, but for J1, which is bought apart.
 ### Plugs
 
 All JST SH, 1.0 mm pitch, side entry. Each has its own number of pins, so none fits in the place of
-another. Pin 1 is on the left seen from the front of the radio, board in place.
+another. Pin 1 is on the left seen from the front of the radio, board in place; a small **1** is printed
+next to it.
 
 | Plug | Name on the board | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|---|
@@ -58,6 +59,9 @@ Both are on the same two data lines. **Never plug both**: two hosts would drive 
 diodes keep the two 5 V apart, they do not protect the data lines. What the unused socket adds to the line,
 about 20 mm of copper for J2 and 8.5 mm at most for J7, does not matter at 12 Mbit/s.
 
+No part protects the USB-C from static discharge, by choice: it is a bench socket, used with the drawer out,
+and the Raspberry Pi Pico has none either.
+
 With the drawer out of the radio and the board on its amp, the USB-C and the buttons are within reach
 in the drawer without a battery. In the one with a battery they are not: a wall and the tray of the
 Luckfox hide them, and the amp comes out first, with its board.
@@ -71,7 +75,7 @@ Luckfox hide them, and the amp comes out first, with its board.
 | **JP3, AMP 3V3 OPEN** | **open** | gives the 3.3 V of the board to header pins 1 and 17 |
 
 **JP3 stays open.** HiFiBerry does not say whether the Amp4 waits for 3.3 V from the Raspberry Pi. To
-know: Amp4 alone, supplied, nothing on its header, and read pin 1 against pin 9.
+know: read pin 1 against pin 9 on the Amp4 alone, [with wires](#amp4-under-12-v-pins-1-and-7).
 - About 3.3 V: the amp makes its own. Leave JP3 open: closed, two supplies would fight.
 - 0 V: leave it open as well, go no further and report the value. The amp may wait for 3.3 V there; a
   drop of solder on JP3, everything unplugged, would then give it.
@@ -109,15 +113,7 @@ The names of the Amp4 pins come from its
 
 Five boards is the smallest quantity, two the smallest to assemble.
 
-**Before ordering**, measure on the amp you have:
-- the 40 pins: on the AMP Pro, how long they are and how high their plastic base is (the socket takes
-  the pins through 8.5 mm of plastic, and puts the board 8.5 mm above that base);
-- what stands beside the header: towards the middle of the amp, the board covers 4.5 mm from the middle
-  of the pins; on the other side it goes past the edge of the amp. On the AMP Pro, no part nor screw head above 7.5 mm there;
-- which corner is pin 1, with a meter: a ground pin (6, 9, 14, 20, 25, 30, 34, 39) reads 0 Ω to the − of
-  the supply terminal, pins 1, 2 and 4 do not.
-
-Then:
+**First measure the amp**: [Before ordering](#before-ordering). Then:
 
 1. On https://cart.jlcpcb.com/quote, drop `fab/bridge-gerbers.zip`. Check: 30.5 × 62 mm, **2 layers**,
    thickness **1.6 mm**, quantity 5. Keep the rest as proposed. A gold finish (ENIG) is flatter under the fine
@@ -136,6 +132,94 @@ Why the socket is apart: it sits on the other face than the parts, and JLCPCB so
 "Standard" assembly ([limits](https://jlcpcb.com/capabilities/pcb-assembly-capabilities), read 2027-01-01), about twice the price, for a
 board of 70 × 70 mm at least, so in a panel. These files are not made for it.
 
+### Before ordering
+
+The boards are ordered on the measurements of the **Amp4**. They prove nothing for an AMP Pro: its own list
+comes first, before one of these boards is plugged on it.
+
+#### Find pin 1, on both amps
+
+Without counting pins: their numbers are known only once pin 1 is found. Amp **unplugged from everything**, meter on continuity.
+One probe stays on the − of the supply terminal, the other goes on each of the 40 pins in turn. Write down the
+places that beep. Seen from above, G beeps and · does not:
+
+```
+place    1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17 18 19 20
+
+pin 2 →  ·  ·  G  ·  ·  ·  G  ·  ·  G  ·  ·  ·  ·  G  ·  G  ·  ·  ·  ← pin 40
+pin 1 →  ·  ·  ·  ·  G  ·  ·  ·  ·  ·  ·  ·  G  ·  ·  ·  ·  ·  ·  G  ← pin 39
+```
+
+- One row beeps 3 times, at places 5, 13 and 20: pins 9, 25 and 39. The other 5 times, at places 3, 7, 10,
+  15 and 17: pins 6, 14, 20, 30 and 34.
+- **Pin 1 is in the row of 3, at the end that does not beep.** Mark it on the amp.
+- On the amp, the row of 3 must be the one towards the middle of the amp: the board is drawn for that.
+- **Any other pattern, or none: stop.** Do not power the amp, do not order, and report the places that beep.
+
+#### Amp4, nothing powered
+
+1. Pin 1, as above.
+2. Continuity from the header on top to the socket below, same numbers: at least 1, 3, 12, 35 and 40. One
+   missing: report it before ordering.
+3. Height of the plastic base of the 40 pins, 2.54 mm in the
+   [3D model](../../vendor/README.md) of HiFiBerry, and length of the pins above it. The socket takes them through 8.5 mm of plastic.
+   Another height moves the board by as much: report it before ordering.
+4. What the board will cover: its underside is 11.04 mm over the amp with that base. Anything above 10 mm
+   there leaves less than 1 mm: do not order. The 2 × 2 header is 1.3 mm outside the left edge of the board in the
+   model: less than 1 mm on the amp, do not order.
+
+#### Amp4, under 12 V: pins 1 and 7
+
+Only once pin 1 is found. Amp alone: **no speaker**, nothing on its header but the wires below.
+
+How not to touch **pins 2 and 4, which carry 5 V**: they are the first two of the row of **5**. Pins 1, 7 and 9 are all in
+the row of **3**: pin 1 at its end, pin 9 at its first place that beeps, pin 7 just before pin 9 on the side of pin 1.
+Supply off, push a female Dupont wire on each of the three, and check with the meter that the one of pin 9
+beeps with the −. The meter and the resistor go on the far ends of the wires, which touch nothing else. No
+probe on the header itself while the amp is supplied; supply off before each change.
+
+1. Supply on: voltage of pin 7 against pin 9, V0, and of pin 1 against pin 9 (see [JP3](#solder-jumpers)).
+   - V0 under 0.33 V: nothing pulls pin 7 up, R14 stays at 2.2 kΩ. Done.
+   - V0 above 3.3 V: stop, do not order, report it.
+2. Otherwise, supply off, 2.2 kΩ between the wires of pins 7 and 9, supply on: the same voltage, V1.
+   - V1 under 0.33 V: R14 stays at 2.2 kΩ.
+   - **V1 at 0.33 V or more: R14 is lowered before the order.** It must be at most
+
+     R14 = 2.2 kΩ × (V0 − V1) / V1 × 0.33 / (V0 − 0.33)
+
+     Take the largest of 1.5, 1.2 and 1 kΩ that is not above the result, and make `fab/` again. Example, V0 = 3.3 V
+     and V1 = 0.6 V: 1.1 kΩ at most, so 1 kΩ.
+   - Result under 1 kΩ (with V0 = 3.3 V, V1 above about 0.65 V): no value suits. Do not order, report V0 and V1.
+
+Why these limits. The amplifier chip takes pin 7 for low for sure up to 10 % of its 3.3 V, 0.33 V, and for high from
+90 %, 2.97 V ([TAS5756M](https://www.ti.com/lit/ds/symlink/tas5756m.pdf), 7.3). GP12 drives the pin through 100 Ω:
+
+| R14 | Pin 7 when GP12 is high, 3.3 × R14 / (R14 + 100 Ω) |
+|---|---|
+| 2.2 kΩ | 3.16 V |
+| 1.5 kΩ | 3.09 V |
+| 1.2 kΩ | 3.05 V |
+| 1 kΩ | 3.00 V |
+| 0.9 kΩ | 2.97 V, the limit |
+
+This counts no loss in the RP2040, whose data sheet promises less: the high is measured on the finished board,
+in the steps of the firmware.
+
+#### AMP Pro, before a board goes on it
+
+1. Pin 1, as above. Innomaker does not publish its corner; the board built by hand plays with pin 1 at the back.
+2. Height of the plastic base of the 40 pins. It sets what is left under the tray of the Luckfox: 4.1 mm
+   with no base, 1.56 mm with a base of 2.54 mm. **Above 3.1 mm of base, less than 1 mm is left: do not
+   order for this amp.**
+3. Length of the pins above that base: the socket takes them through 8.5 mm of plastic.
+4. Middle of the 40 pins, front to back: 86.0 mm in the [drawing of the enclosure](../../enclosure-a/dims.py).
+5. Nothing above 7.5 mm, part or screw head, within 4.5 mm of the middle of the pins, towards the middle of
+   the amp.
+
+#### Both, before plugging the cables
+
+The order of the wires of the J2 and J6 cables, with the meter: [Plugs](#plugs).
+
 ### Parts to look at in the preview
 
 `bridge-cpl.csv` gives the angles of KiCad. JLCPCB counts its own from the way each part lies in its
@@ -152,7 +236,7 @@ Seen from above, the four plugs of the front at the bottom and the 40 holes of t
 | **U2**, flash | pin 1 at the **top left** | 0 | 270 |
 | **U3**, regulator | pin 1 at the **top left**; three pins on the left, two on the right | 0 | 270 |
 | **Q1**, transistor | pin 1 at the **top left**; two pins on the left, one on the right | 0 | 270 |
-| **LED1** | pin 1 at the **top left** | 0 | 90 |
+| **LED1** | round dot, at pin 1 (DO), at the **top left**; turned by a half turn, its supply is reversed | 0 | 90 |
 | **D1** | band (cathode) on the **right** | 180 | not in the table |
 | **D2** and **D3** | band (cathode) on the **left** | 0 | not in the table |
 | **J7**, USB-C | mouth on the **right** edge of the board | 90 | not in the table |
@@ -194,7 +278,8 @@ and the 40 joints of the socket. The names of the lines used are beside the join
 
 A new board holds none: its RP2040 waits on USB for one. Two ways:
 - **computer**: USB-C plugged, copy `melosik-bridge-grb.uf2` on the drive `RPI-RP2`. Later, to get this drive back: hold
-  BOOT, press and release RUN, release BOOT;
+  BOOT, press and release RUN, release BOOT. To leave it without writing anything, press RUN: unplugging the USB is not
+  enough once an amp supplies the board;
 - **radio**: at its start it writes the firmware of its own image when the version differs
   ([how](../../../docs/software/system.md#bridge-firmware)). `/etc/melosik/bridge.conf` must say `led=grb`.
 
@@ -207,9 +292,11 @@ Use the first one before the board meets an amp. The firmware and its build:
 2. Unplug. Board on the amp, nothing supplied. Pin 1 on pin 1: the square joint, in the corner marked 3V3.
 3. The steps of [src/bridge/README.md](../../../src/bridge/README.md): "First power-up of the bridge board" for an AMP Pro,
    "First power-up of an Amp4" for an Amp4. **No speaker before they say so.** The amp supply first, then the USB; to stop, the USB first.
-4. "[Supplies in any order](../../../src/bridge/README.md#supplies-in-any-order)", before the radio is
+4. Amp supplied first, the Luckfox after, on J2: the Luckfox starts and sees the bridge. Until then the RP2040 is the only one
+   running, and its USB pull-up sends about 2 mA into D+ of a Luckfox that is off.
+5. "[Supplies in any order](../../../src/bridge/README.md#supplies-in-any-order)", before the radio is
    closed: there, both supplies start at once.
-5. In the radio: nothing in the USB-C, the Luckfox on J2, and J6 empty if there is a battery.
+6. In the radio: nothing in the USB-C, the Luckfox on J2, and J6 empty if there is a battery.
 
 One difference with the board built by hand: here the 5 V of the amp supplies the RP2040. Where those steps say
 "amp on, bridge without USB", the RP2040 runs, and the pad 3V3 reads 3.3 V.

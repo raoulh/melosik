@@ -57,6 +57,18 @@ soldered, so the one above is not needed then. Strip board stays the way to do i
 | JST SM02B-SRSS-TB(LF)(SN), LCSC C160402 | SH header, 2 pins, side entry | 1 |
 | JST SHR-02V-S housing with SSH-003T-P0.2-H contacts, or a ready-made SH cable | cable to the bridge board | 1 cable, 25 cm |
 
+## Snooze button board, JLCPCB
+
+First choice for the snooze circuit, **not ordered yet**: [files and steps](../../hw/pcb/snooze/README.md). Its two D2F-01F
+come soldered, so the ones above are not needed then. Strip board stays the way to do it by hand.
+
+| Reference | Item | Per board |
+|---|---|---|
+| Board 70 × 46 × 1.6 mm, two layers | assembled on one face | 1 |
+| Omron D2F-01F, LCSC C403989 | micro switch | 2 |
+| JST SM03B-SRSS-TB(LF)(SN), LCSC C160403 | SH header, 3 pins, side entry | 1 |
+| JST SHR-03V-S housing with SSH-003T-P0.2-H contacts, or a ready-made SH cable | cable to the bridge board | 1 cable, 25 cm |
+
 ## Amazon
 
 | Item | Price read | Note |
@@ -176,7 +188,7 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | M2.5 × 14 screw: Luckfox, its front right hole left empty | 3 | | not read | |
 | Foam 1 mm thick, behind the screen | 1 | | not read | |
 | Sealant for the chamber back and the wire hole, glue dot for the light sensor board | 1 each | | not read | |
-| Strip board 1.6 mm, for the snooze circuit, and for the standby one (34 × 24 mm) if its board is not ordered | 1 | | not read | |
+| Strip board 1.6 mm, for the snooze circuit (70 × 46 mm) and the standby one (34 × 24 mm), if their boards are not ordered | 1 | | not read | |
 
 - The speaker screws must be steel: the magnets of the ring stick to their heads. A stainless A2
   or A4 screw does not hold them: [how to tell](enclosure-a.md#screws-of-the-speaker). They go in

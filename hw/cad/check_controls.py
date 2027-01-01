@@ -26,7 +26,7 @@ LIGHT_WINDOW = 0.4  # mm, seen at least on each side of the centre of the BH1750
 LIGHT_STOP = 0.01  # mm, largest step between the light sensor board and its front stop
 # What the pad slides in or rests on, and what it only comes close to when it is pressed.
 PAD_FITS = ("body", "snooze-stop", "snooze-circuit", "snooze-screws")
-PAD_NEAR = ("encoder", "knob", "screen-clamp", "clamp-heads", "light-board")
+PAD_NEAR = ("snooze-plug", "encoder", "knob", "screen-clamp", "clamp-heads", "light-board")
 
 
 def pad_travel():

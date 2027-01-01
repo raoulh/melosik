@@ -28,7 +28,7 @@ def leaned(x, y, z):
 
 FRONT = leaned(0, -1, 0)  # out of the front panel
 SCREEN = ("screen", "screen-adapter", "screen-tail", "screen-tail-deep")
-SNOOZE = ("snooze-pad", "snooze-stop", "snooze-circuit", "snooze-switches", "snooze-screws")
+SNOOZE = ("snooze-pad", "snooze-stop", "snooze-circuit", "snooze-plug", "snooze-switches", "snooze-screws")
 STANDBY_GROUP = ("standby-circuit", "standby-plug", "standby-switch", "standby-screws", "standby-cap")
 CLAMP_GROUP = ("screen-clamp", "clamp-foam", "clamp-heads")
 BRIDGE = ("bridge", "button-plug", "rp2040")

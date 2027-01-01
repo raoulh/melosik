@@ -142,6 +142,8 @@ Standby cap, feet and way out of the amp, checked on the 3D model:
 | Standby cap / body, all around, at rest and pressed 1 mm | 0.50, on purpose: the cap slides in its hole |
 | Standby circuit / body | 1.06 |
 | Plug and cable of the ordered standby board / body, the nearest part | 4.79 |
+| Plug of the ordered snooze board / its right switch, frame of the stop, pad pressed | 1.75 / 1.80 / 3.45 |
+| Cable of the ordered snooze board / edges of its slot | 1.47 |
 | Standby switch / body | 2.14 |
 | Feet / screw heads of the plinth, edges of the plinth | 1.30 / 1.04 |
 | Amp and bridge board, plugged together, on their way out of the drawer | 1.00, amp / drawer |
@@ -236,7 +238,7 @@ ribbon and the speaker are plugged, it is still inside, behind the Luckfox, out 
 | Wire | Soldered on | Straight line at most, drawer 112 mm out (mm) | Cut at (cm) |
 |---|---|---|---|
 | Encoder A, B, click, GND | encoder | 92 | 25 |
-| Snooze | snooze circuit | 154 | 25 |
+| Snooze | snooze circuit; plugged on the ordered board | 154 | 25 |
 | Standby | standby circuit; plugged on the ordered board | 86 | 25 |
 | GND bridges, encoder to standby and to snooze | in the top | | 10 each |
 
@@ -246,7 +248,9 @@ Six equal wires are the simplest: trim them at the top, once the plug has been t
 snooze circuit**, X 184 to 200, and about 8 mm above the Luckfox. The model keeps this room free, up to Z 108.5
 and Y 108.
 - Tie the six wires together, and fix the bundle under the top so that it comes down at X 190, not
-  under the snooze circuit: its four screw heads hang there, and a wire could be pinched.
+  under the snooze circuit: its four screw heads hang there, and a wire could be pinched. The cable of the ordered
+  snooze board comes down through its slot, X 166 to 173, Y 46 to 52: take it straight to the right from there,
+  halfway between the two right heads.
 - The spare length stays in that room, in a flat loop. Not in front of the plug, not on the ribbon, not on the
   top edge of the right wall of the drawer.
 - Keep them right of the USB cable of the bridge, away from the speaker wires.
@@ -785,7 +789,7 @@ clamp.
    into its two grooves, chip up, pins to the front, up to its stop; a dot of glue at its rear edge, its lead taped under the top.
 
    Before steps 7 and 8, on the bench: solder [their wires](#wires-of-the-buttons-and-of-the-encoder) on the
-   standby and snooze circuits and on the encoder (the ordered standby board takes a plug), and try them on the bridge board.
+   standby and snooze circuits and on the encoder (an ordered board takes a plug, snooze before its stop goes on), and try them on the bridge board.
 7. **Standby** cap from below, its flange inside, then its circuit, 2 screws from below; then snooze pad,
    stop and circuit, 4 screws from below: [the circuits and their order](controls.md#the-two-button-circuits).
 8. **Encoder** from below, its nut on the floor of the dish, then the knob.

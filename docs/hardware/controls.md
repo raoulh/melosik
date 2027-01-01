@@ -98,12 +98,22 @@ Mechanical principle:
 
 Two ways to make them, same places and same switches:
 
-- **Ordered, first choice**: a printed circuit assembled at JLCPCB, with a JST SH plug for the cable. Standby:
-  [hw/pcb/standby](../../hw/pcb/standby/README.md), files to send and steps to order. None has been ordered yet.
+- **Ordered, first choice**: a printed circuit assembled at JLCPCB, every part on its upper face, with a JST SH plug for
+  the cable: [hw/pcb/standby](../../hw/pcb/standby/README.md) and [hw/pcb/snooze](../../hw/pcb/snooze/README.md), files
+  to send and steps to order. None has been ordered yet.
 - **By hand**: a piece of strip board, cut, drilled and wired as below. No plug: the wires are soldered on it.
 
-The plug of the ordered standby board is at its front edge, centred at X 22.5, pin 1 (STANDBY) on the left, pin 2
-GND. The cable leaves forward, then goes down. Plug, cable and terminals are in the 3D model.
+The plugs of the ordered boards, in the 3D model with their cable and the terminals below:
+
+| | Snooze | Standby |
+|---|---|---|
+| Header | 3 pins, JST SM03B-SRSS-TB | 2 pins, JST SM02B-SRSS-TB: neither cable enters the other |
+| Pins, from the left | GND, SNOOZE, GND | STANDBY, GND |
+| Place | in the window of the stop, centred at X 21.2, its mouth at Y 1.5 | at the front edge, centred at X 22.5 |
+| Cable | forward, then down through a slot of the board, X 17.7 to 24.7, Y -6 to 0 | forward, then down in front of the board |
+
+The plug of snooze goes in **before** the stop is screwed on, which then covers it: afterwards, the cable comes out at
+its other end only.
 
 Places in mm, **seen from above**, the side of the switches,
 the front of the radio at the bottom; X to the right, Y to the rear. Sizes and screw holes come from
@@ -114,7 +124,7 @@ drawings of the Omron datasheets ([D2F](https://omronfs.omron.com/en_US/ecb/prod
 | | Snooze circuit, from its **centre** | Standby circuit, from its **front left corner** |
 |---|---|---|
 | Outline | 70 × 46, corners rounded by 3 | 34 × 24 |
-| Thickness | 1.6 taken, **to be measured** | 1.6 ±10 % when ordered ([JLCPCB](https://jlcpcb.com/capabilities/pcb-capabilities)); strip board 1.6 taken, **to be measured** |
+| Thickness | 1.6 ±10 % when ordered ([JLCPCB](https://jlcpcb.com/capabilities/pcb-capabilities)); strip board 1.6 taken, **to be measured** | the same |
 | Screw holes | 4 × Ø3.4 at X ±30.5, Y ±17.5 | 2 × Ø3.4 at (5.4, 4.9) and (27.4, 19.0) |
 | Switch | 2 × D2F-01F, on Y 0, bodies centred at X ±10.05, 12.8 × 5.8 | B3F-4055 centred at (14, 17), 12 × 12 |
 | Plungers | X ±12, on the outer side of each body | centre of the switch |
@@ -182,9 +192,9 @@ off ([Buttons and encoder](../../src/bridge/README.md#buttons-and-encoder)).
 - **No 3V3 nor 5V on the header**: plugged the wrong way round, the controls do not work and nothing is
   damaged. Mark GND on the plug and on the board.
 - One GND wire comes up to the encoder: to the middle lug of its three (common) and to one lug of the
-  click. Two bridges of 10 cm go on to standby and to snooze. The ordered standby board needs no bridge: its
-  cable brings GND from the bridge board, once that one has the same JST SH plug. With header J2, cut one end of the
-  cable and wire it there: STANDBY to pin 5, GND to pin 6.
+  click. Two bridges of 10 cm go on to standby and to snooze. The ordered boards need no bridge: their
+  cables bring GND from the bridge board, once that one has the same JST SH plugs. With header J2, cut one end of each
+  cable and wire it there: STANDBY to pin 5, SNOOZE to pin 4, GND to pin 6; one of the two GND of snooze is enough.
 - Clockwise, A changes before B (Bourns datasheet). An encoder that turns the volume the wrong way is set by
   `reversed` in [`[inputs.knob]`](../software/config.md#inputscontrol-absent-control-missing): no wire is swapped.
 - Without the bridge there is no button; the touchscreen still does everything.

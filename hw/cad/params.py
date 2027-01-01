@@ -342,6 +342,9 @@ TOUCH = dict(
     plungers=(-12.0, 12.0),  # from the centre of the pad, along X
 )
 TOUCH_FRAME = dict(x0=113.0, x1=183.0, y0=29.0, y1=75.0, corner=3.0, window=(26.0, 9.0))  # the board too
+# Its plug, from the centre of the board, as placed in hw/pcb/snooze: in the window of the stop, which covers
+# the rest of the upper face. y: mouth, to the front. slot: x0, x1, y0, y1, for the cable to go down.
+SNOOZE_PLUG = dict(pins=3, x=21.2, y=1.5, slot=(17.7, 24.7, -6.0, 0.0), corner=1.0)
 TOUCH_SCREW = 16.0  # M3 ISO 4762, from under the board to the inserts of the roof
 
 # Standby button. Omron B3F-4055, https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf.

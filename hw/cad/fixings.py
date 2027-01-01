@@ -57,9 +57,9 @@ def light_relief(outer):
     return box(r["x0"], r["x1"], r["y0"], FAR, roof - 1, roof + r["depth"])
 
 
-def fixings(outer):
-    """(material added inside the outer form, material removed)."""
-    rail, slot = light_seat(outer)
+def fixings(outer, light_sensor=True):
+    """(material added inside the outer form, material removed), with the seat of the light sensor or not."""
+    rail, slot = light_seat(outer) if light_sensor else (Part(), Part())
     add = (drawer_bosses() + plinth_bosses() + rail) & outer
     cut = slot
     for x, z in DRAWER_SCREWS:

@@ -679,6 +679,23 @@ In the radio, check the trim of its image with a silent stream:
 
 ### Steps
 
+**As long as the driver is connected**, set the level before any sound: there is no limiter here, and
+the PC may put back its own level, up to 0 dB, each time the bridge comes back on the USB, after a plug,
+a flash or a restart. This does not concern resistors alone.
+
+- Connect it, swap it or remove it with everything off: sound stopped, USB out, then amp off.
+- Before the first plug, turn the notification sounds of the PC off and close its players, until the
+  end. Only the commands of the steps play. Stop the sound before any flash.
+- Each time the bridge comes back, before any sound: `amixer -c bridge -- sset PCM -30dB`, then
+  `amixer -c bridge sget PCM` reads `[-30.00dB]`. **Anything else: stop, no sound.**
+- Then, if a step needs it, go up slowly, **to −16 dB at most**.
+
+Where the level cannot be set and read before the sound, play only these two files: their peaks stay
+under −20 dBFS whatever the level.
+
+    sox long-48k.wav quiet-48k.wav gain -20
+    sox long-44k.wav quiet-44k.wav gain -20
+
 0. I2C pull-ups and amp enable, before wiring SDA and SCL. Power the AMP Pro alone and
    measure SDA and SCL against GND:
    - about 3.3 V (3.0 to 3.6 V): the board has its pull-ups; wire them directly;
@@ -715,8 +732,8 @@ In the radio, check the trim of its image with a silent stream:
    (wMaxPacketSize 196 in alt 1, 294 in alt 2) and the feedback endpoint `0x81`
    (`Usage Type Feedback`, 3 bytes).
 4. `speaker-test -D hw:... -c 2 -t wav -r 48000` then `-r 44100`: "Front Left" is heard
-   from the driver only when it is on the left output; swap driver and resistor and check
-   "Front Right" the same way.
+   from the driver only when it is on the left output; swap driver and resistor, everything
+   off, set the level again and check "Front Right" the same way.
 5. Unsupported rate: `speaker-test -D hw:... -r 96000` is refused by ALSA (not advertised).
 6. 30 min of `aplay -D hw:... long-44k.wav`, then 30 min of `long-48k.wav`, then one minute
    each of `short-44k-24.wav` and `short-48k-16.wav`, so both formats play at both rates.
@@ -734,9 +751,10 @@ In the radio, check the trim of its image with a silent stream:
    - Flood during playback: `for i in $(seq 50); do amixer -c N set PCM 1dB-; done`, then
      `amixer -c N set PCM 70%`, then stop the stream at once. The amp ends at the last volume
      set and mutes; the next playback starts at that volume.
-9. Unplug and replug the USB during playback: no pop, the amp restarts muted.
+9. Unplug and replug the USB during playback: no pop, the amp restarts muted. Set the level
+   again before the next sound.
 10. Amp supply. Load: 4 Ohm resistors of at least 25 W, one per channel, or the driver in a
-    closed box with the volume limited to what it takes; wear hearing protection. Set 9.0 V
+    closed box, at −16 dB at most; wear hearing protection. Set 9.0 V
     on the screw terminal with the current limit at 3 A, power the amp, then plug the USB
     (power order above). Hum: at idle, no stream, default amp volume, USB on a laptop on
     battery then on mains, listen at 30 cm and note any hum with the setup (supply, USB host,
@@ -783,7 +801,8 @@ In the radio, check the trim of its image with a silent stream:
       0.25 s, doubling up to 8 s. On the jumper wiring only the clocks stop: note whether it pops.
       Once the wire is back, the amp is found
       within 9 s, powered up muted, then plays at -30 dB, not louder; no panic blink.
-15. Suspend and resume: `systemctl suspend` with the bridge playing. While suspended the amp is
+15. Suspend and resume: `systemctl suspend` with the bridge playing `quiet-48k.wav`: the sound
+    comes back before the level can be read. While suspended the amp is
     muted (no hiss); with the bridge board it is also disabled and its power stage off (the
     supply current drops); on resume the playback restarts muted,
     then unmutes. No panic blink.
@@ -805,7 +824,8 @@ In the radio, check the trim of its image with a silent stream:
 17. Amp4 (TAS5756M), once [its first power-up](#first-power-up-of-an-amp4) has passed: steps 1, 4,
     7, 8 and 9. The decoded I2C shows `0x0D` (PLL reference) at `0x10`
     (BCK; SCK is not wired), `0x28` at `0x03`, `0x02` at `0x00`, and `0x3D`, `0x3E` following
-    the volume, `0x33` at 0 dB with a trim of −1.5 dB; the amp plays without SCK. Then stop the
+    the volume, `0x6F` at −30 dB with a trim of −1.5 dB (0 dB was read in step 5 of that
+    power-up, without the speaker: do not set it here); the amp plays without SCK. Then stop the
     stream and note the idle supply current: the bridge does not put the TAS5756M in standby.
     The datasheet puts the standby request at `0x02` bit 5, the Linux driver at bit 4:
     - take the bridge off the bus: amp supply on, unplug the bridge's SDA and SCL wires and
@@ -822,9 +842,10 @@ In the radio, check the trim of its image with a silent stream:
     - bring the bridge back: unwire the Pi, reconnect the bridge's SDA and SCL, then
       [restart the bridge](#restart-and-bootsel-by-hand). The LED goes back to "USB configured";
       play `short-48k-16.wav` and say whether the amp plays.
-18. Windows and macOS: plug, play a 48 kHz then a 44.1 kHz file from the system player, with
-    the system output rate set to each. No wrong-speed start, no crackle in the first
-    seconds.
+18. Windows and macOS: turn the notification sounds of the system off, plug, play
+    `quiet-48k.wav` then `quiet-44k.wav` from the system player, with the system output rate set
+    to each. No other file: there is no `amixer` here to set and read the level. No wrong-speed
+    start, no crackle in the first seconds.
 19. Long run: 2 h of `long-48k.wav` in a loop. No underrun or overrun flash, no panic blink,
     `Momentary freq` within 200 ppm all along.
 20. RP2040-Zero: repeat steps 1, 2, 4, 8 and 14 with the RP2040-Zero wired the same way; the
@@ -985,8 +1006,9 @@ desktop may handle the key itself and switch the PC off all the same. So, up to 
 Other commands (`lsusb`, `aplay`) go in a third terminal.
 
 0. **Nothing plugged.** The button plugs empty, plug the bridge and start `evtest --grab`: it lists
-   `KEY_POWER`, `KEY_SLEEP`, `KEY_PLAYPAUSE` and `REL_DIAL`, and no event comes in 10 minutes, music
-   playing. An event here comes without a hand: unplug the USB and stop the protocol.
+   `KEY_POWER`, `KEY_SLEEP`, `KEY_PLAYPAUSE` and `REL_DIAL`, and no event comes in 10 minutes,
+   `quiet-48k.wav` of [Steps](#steps) playing. An event here comes without a hand: unplug the USB
+   and stop the protocol.
    `aplay -l` and the serial port read as in steps 2 and 3 of the first list.
    `sudo lsusb -v -d 1209:0001` reads `wTotalLength` 0x0117 (279 bytes), `bNumInterfaces` 5, and an
    endpoint 0x84 IN, interrupt, `wMaxPacketSize` 2 bytes, `bInterval` 8.
@@ -1017,7 +1039,7 @@ Other commands (`lsusb`, `aplay`) go in a third terminal.
      comes, apart from a release that was still to be read. Press again: one press, one release.
 6. **During music, with the knob and the encoder push only.** A restart of the bridge would end
    `evtest` in the middle of the presses: standby and snooze stay untouched. `evtest --grab`
-   running, `long-48k.wav` for 10 minutes while the knob is turned and pushed without a stop: no
+   running, `quiet-48k.wav` for 10 minutes while the knob is turned and pushed without a stop: no
    dropout, no underrun or overrun flash, `Momentary freq` within 200 ppm. Then, only once
    [Supplies in any order](#supplies-in-any-order) has passed, switch the amp off as in its step 5,
    the knob turning: the clocks stop as fast.

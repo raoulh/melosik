@@ -18,7 +18,9 @@ or the gate.
 A power cut or a `kill -9` leaves the lock of the SHA, `scratch/verify/melosik-<sha>.lock`: the
 next `bin/verify` of that SHA says that its process is gone and takes it over. Its steps hold the
 lock too: after a `kill -9` of `bin/verify` alone, the answer stays "verify already running" until
-they end. A lock that names no process comes from an older `bin/verify`: `rmdir` it when none runs.
+they end. A lock without an `owner` file names no process: an older `bin/verify` made it, or a run
+was cut in the instant between the folder and its `owner`, when it started or when it ended. It
+stays refused: `rmdir` it when no `bin/verify` of that SHA runs.
 `scratch/verify/owners.lock` and `bench.lock` end with their process and are never to be removed.
 
 Binaries: `scratch/cache/target/<worktree>/<triple>/release/melosik`; bridge firmware:

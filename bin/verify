@@ -101,7 +101,8 @@ take_lock() {
         exec 7<>"$owner" && flock -n 7 ||
             die "verify already running for $SHA: process ${old:-unknown}, or steps it left ($OUT.lock)"
         echo "taking over the lock of $SHA: process ${old:-unknown} is gone"
-        [ -z "$old" ] || stop_containers "melosik.verify=$SHA-$old"
+        [ -z "$old" ] || stop_containers "melosik.verify=$SHA-$old" ||
+            echo "docker did not stop the containers of process $old: some may still run" >&2
     fi
     exec 7>"$owner" && flock -n 7 && echo $$ >&7 || die "cannot write $owner"
     exec 6>&-
@@ -114,12 +115,20 @@ give_lock() {
     rmdir "$OUT.lock"
 }
 
+# Bounded: the runs of every SHA wait for owners.lock while a dead lock is taken over.
 stop_containers() {  # stop_containers <label>
-    docker ps -q --filter "label=$1" | xargs -r docker kill >/dev/null 2>&1
+    local ids
+    ids=$(timeout -k 5 10 docker ps -q --filter "label=$1" 2>/dev/null) || return 1
+    [ -z "$ids" ] || xargs timeout -k 5 30 docker kill <<<"$ids" >/dev/null 2>&1
 }
 
 take_lock
 trap give_lock EXIT
+# The run that held the lock may have ended since the first look.
+if known=$(recorded "$nobench"); then
+    echo "already verified: $OUT/summary.md"
+    exit "$known"
+fi
 rm -rf "$OUT" && mkdir "$OUT" || die "cannot empty $OUT"
 
 app=

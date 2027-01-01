@@ -122,6 +122,11 @@ cat >"$PV/fakebin/docker" <<EOF
 #!/usr/bin/env bash
 in_group docker
 echo "\$*" >>"$CTL/docker.log"
+if [ "\$1" = ps ]; then
+    lock=\$(echo "$RESULTS"/melosik-*.lock)
+    [ ! -d "$CTL/late" ] || mv "$CTL/late" "\${lock%.lock}"
+    [ ! -e "$CTL/mute" ] || { echo \$\$ >"$CTL/mute"; exec sleep 90; }
+fi
 [[ \$* != *"deny fetch"* ]] || [ ! -e "$CTL/fail-fetch" ]
 EOF
 # The CPUs of the fixture may not exist here, and the real taskset would then complain.
@@ -230,6 +235,26 @@ check "the program that has it now is left alone" kill -0 "$other"
 taken_over "an owner file cut short" '' 'taking over the lock .*process unknown'
 kill "$other"
 wait "$other" 2>/dev/null
+
+# Another run ends between the first look at the results and the lock: the stub of docker, called
+# while the lock is taken over, puts its result in place.
+rm "$CTL/calls.log"
+mv "${lock%.lock}" "$CTL/late"
+mkdir -p "$lock"
+echo 4194305 >"$lock/owner"
+expect 0 'already verified' "a result that comes before the lock is reused" pv --no-bench
+check "a result that comes before the lock: nothing runs" absent "$CTL/calls.log"
+check "a result that comes before the lock: it stays" [ -e "${lock%.lock}/rc.nobench" ]
+check "a result that comes before the lock: no lock left" absent "$lock"
+
+# A docker that does not answer, while the locks of every SHA wait.
+setup 4 mute
+mkdir -p "$lock"
+echo 4194305 >"$lock/owner"
+expect 0 'docker did not stop' "a mute docker: the run goes on, and says so" timeout 60 \
+    env "${PVENV[@]}" "$PV/bin/verify" "$PV" --no-bench
+check "a mute docker: its client is stopped" eval '! kill -0 "$(cat "$CTL/mute")" 2>/dev/null'
+check "a mute docker: no lock left" absent "$lock"
 
 # Two starts at the same moment on the lock of a dead run.
 for i in 1 2 3 4 5; do

@@ -91,12 +91,21 @@ Mechanical principle:
 | Cap | printed, Ø11, flush with the lowest edge of its hole; a flange keeps it in the body | `hw/cad/params.py` |
 | Hole | Ø12, 0.5 mm around the cap | `hw/cad/params.py` |
 | Position | X 179, Y 102 | params.py |
-| Circuit | strip board 34 × 24 mm, held by 2 M3 × 6 screws from below | params.py |
+| Circuit | board 34 × 24 × 1.6 mm, [ordered assembled](../../hw/pcb/standby/README.md) or cut from strip board, held by 2 M3 × 6 screws from below | params.py |
 | Price | €0.48 | DigiKey, Dec 2026 |
 
 ## The two button circuits
 
-Two pieces of strip board cut and drilled by hand. Places in mm, **seen from above**, the side of the switches,
+Two ways to make them, same places and same switches:
+
+- **Ordered, first choice**: a printed circuit assembled at JLCPCB, with a JST SH plug for the cable. Standby:
+  [hw/pcb/standby](../../hw/pcb/standby/README.md), files to send and steps to order. None has been ordered yet.
+- **By hand**: a piece of strip board, cut, drilled and wired as below. No plug: the wires are soldered on it.
+
+The plug of the ordered standby board is at its front edge, centred at X 22.5, pin 1 (STANDBY) on the left, pin 2
+GND. The cable leaves forward, then goes down. Plug, cable and terminals are in the 3D model.
+
+Places in mm, **seen from above**, the side of the switches,
 the front of the radio at the bottom; X to the right, Y to the rear. Sizes and screw holes come from
 `TOUCH_FRAME`, `TOUCH`, `STANDBY` and `STANDBY_BOARD` in `hw/cad/params.py`, the holes of the switches from the
 drawings of the Omron datasheets ([D2F](https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf),
@@ -105,7 +114,7 @@ drawings of the Omron datasheets ([D2F](https://omronfs.omron.com/en_US/ecb/prod
 | | Snooze circuit, from its **centre** | Standby circuit, from its **front left corner** |
 |---|---|---|
 | Outline | 70 × 46, corners rounded by 3 | 34 × 24 |
-| Thickness | 1.6 taken, **to be measured** | 1.6 taken, **to be measured** |
+| Thickness | 1.6 taken, **to be measured** | 1.6 ±10 % when ordered ([JLCPCB](https://jlcpcb.com/capabilities/pcb-capabilities)); strip board 1.6 taken, **to be measured** |
 | Screw holes | 4 × Ø3.4 at X ±30.5, Y ±17.5 | 2 × Ø3.4 at (5.4, 4.9) and (27.4, 19.0) |
 | Switch | 2 × D2F-01F, on Y 0, bodies centred at X ±10.05, 12.8 × 5.8 | B3F-4055 centred at (14, 17), 12 × 12 |
 | Plungers | X ±12, on the outer side of each body | centre of the switch |
@@ -119,13 +128,13 @@ drawings of the Omron datasheets ([D2F](https://omronfs.omron.com/en_US/ecb/prod
   soldering. The two switches are turned towards each other, plungers outwards.
 - **B3F**: the two pins that face each other over the 12.5 mm are one contact, joined inside. A half turn
   changes nothing; the pegs stop a quarter turn, which would short the button for good.
-- **Copper strips along X**: right for standby, the two pins of a strip are already one contact. On the snooze circuit
+- **Strip board, copper along X**: right for standby, the two pins of a strip are already one contact. On the snooze circuit
   they join the three pins of a switch: cut them between the pins. Strips along Y are right for snooze, but they join
   GND to Standby under the B3F: cut them between its two rows.
-- **Strips and screws of the standby circuit**: along X, the hole at (27.4, 19.0) cuts the GND strip of the rear pins:
+- **Strip board, strips and screws of the standby circuit**: along X, the hole at (27.4, 19.0) cuts the GND strip of the rear pins:
   solder the GND wire between the hole and the switch. Along Y, the head at (5.4, 4.9) touches the
   strip of the left pins: no GND on the other strips under this head.
-- **On a board drilled at 2.54**: the pins of a D2F fall on the holes, the two bodies 8 steps apart, 20.32 instead of
+- **Strip board drilled at 2.54**: the pins of a D2F fall on the holes, the two bodies 8 steps apart, 20.32 instead of
   20.1: each plunger is 0.11 mm further out, under its tab all the same. The pins of the B3F fall
   0.1 mm off in X and 0.04 mm in Y; its two pegs fall between the holes, to be drilled. Open the
   holes of the pins to 1.2 if they do not enter.
@@ -142,8 +151,8 @@ Order of the stack, from the top down. The screws come from below, into the inse
 | 5 | screw heads, 3.0 high | screw heads, 3.0 high |
 
 - The frame of the stop, 6.4 mm high, lies on the snooze circuit. On the upper face, joints and wires stay in its
-  window: X ±26, Y ±9. Everything else goes below, clear of the four heads. The pins stand out by about
-  2 mm there.
+  window: X ±26, Y ±9. Everything else goes below, clear of the four heads. The pins stand out by 2.5 mm at
+  most there: 3.5 +0.4 in the Omron drawings, through the board.
 - The upper face of the standby circuit stays bare around its two screw holes, over the Ø8.6 of the bosses.
 - Screw left in the insert hole: 5.4 mm for snooze and 4.4 mm for standby, less if the boards are thicker than 1.6; the
   holes are 6.7 deep.
@@ -173,7 +182,9 @@ off ([Buttons and encoder](../../src/bridge/README.md#buttons-and-encoder)).
 - **No 3V3 nor 5V on the header**: plugged the wrong way round, the controls do not work and nothing is
   damaged. Mark GND on the plug and on the board.
 - One GND wire comes up to the encoder: to the middle lug of its three (common) and to one lug of the
-  click. Two bridges of 10 cm go on to standby and to snooze.
+  click. Two bridges of 10 cm go on to standby and to snooze. The ordered standby board needs no bridge: its
+  cable brings GND from the bridge board, once that one has the same JST SH plug. With header J2, cut one end of the
+  cable and wire it there: STANDBY to pin 5, GND to pin 6.
 - Clockwise, A changes before B (Bourns datasheet). An encoder that turns the volume the wrong way is set by
   `reversed` in [`[inputs.knob]`](../software/config.md#inputscontrol-absent-control-missing): no wire is swapped.
 - Without the bridge there is no button; the touchscreen still does everything.

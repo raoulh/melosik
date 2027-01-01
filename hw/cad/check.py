@@ -124,6 +124,7 @@ CONTACTS = {
     ("standby-cap", "standby-switch"): "cap resting on the plunger",
     ("standby-circuit", "standby-switch"): "switch soldered on the board",
     ("standby-circuit", "standby-screws"): "heads under the board",
+    ("standby-circuit", "standby-plug"): "header soldered on the board",
     ("encoder", "knob"): "knob on the shaft, over the nut",
 }
 # The same tail, drawn at the two depths its fold may take.

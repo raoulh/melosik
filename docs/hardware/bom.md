@@ -45,6 +45,18 @@ Notes:
 
 €3.5 to 4.2 for the three switches, excl. shipping. The standby cap is printed.
 
+## Standby button board, JLCPCB
+
+First choice for the standby circuit, **not ordered yet**: [files and steps](../../hw/pcb/standby/README.md). Its B3F-4055 comes
+soldered, so the one above is not needed then. Strip board stays the way to do it by hand.
+
+| Reference | Item | Per board |
+|---|---|---|
+| Board 34 × 24 × 1.6 mm, two layers | assembled on one face | 1 |
+| Omron B3F-4055, LCSC C84931 | 12 × 12 tactile button | 1 |
+| JST SM02B-SRSS-TB(LF)(SN), LCSC C160402 | SH header, 2 pins, side entry | 1 |
+| JST SHR-02V-S housing with SSH-003T-P0.2-H contacts, or a ready-made SH cable | cable to the bridge board | 1 cable, 25 cm |
+
 ## Amazon
 
 | Item | Price read | Note |
@@ -164,7 +176,7 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | M2.5 × 14 screw: Luckfox, its front right hole left empty | 3 | | not read | |
 | Foam 1 mm thick, behind the screen | 1 | | not read | |
 | Sealant for the chamber back and the wire hole, glue dot for the light sensor board | 1 each | | not read | |
-| Strip board 1.6 mm, for the snooze and standby circuits (standby: 34 × 24 mm) | 1 | | not read | |
+| Strip board 1.6 mm, for the snooze circuit, and for the standby one (34 × 24 mm) if its board is not ordered | 1 | | not read | |
 
 - The speaker screws must be steel: the magnets of the ring stick to their heads. A stainless A2
   or A4 screw does not hold them: [how to tell](enclosure-a.md#screws-of-the-speaker). They go in

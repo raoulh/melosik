@@ -141,6 +141,7 @@ Standby cap, feet and way out of the amp, checked on the 3D model:
 |---|---|
 | Standby cap / body, all around, at rest and pressed 1 mm | 0.50, on purpose: the cap slides in its hole |
 | Standby circuit / body | 1.06 |
+| Plug and cable of the ordered standby board / body, the nearest part | 4.79 |
 | Standby switch / body | 2.14 |
 | Feet / screw heads of the plinth, edges of the plinth | 1.30 / 1.04 |
 | Amp and bridge board, plugged together, on their way out of the drawer | 1.00, amp / drawer |
@@ -236,7 +237,7 @@ ribbon and the speaker are plugged, it is still inside, behind the Luckfox, out 
 |---|---|---|---|
 | Encoder A, B, click, GND | encoder | 92 | 25 |
 | Snooze | snooze circuit | 154 | 25 |
-| Standby | standby circuit | 86 | 25 |
+| Standby | standby circuit; plugged on the ordered board | 86 | 25 |
 | GND bridges, encoder to standby and to snooze | in the top | | 10 each |
 
 Six equal wires are the simplest: trim them at the top, once the plug has been tried with the drawer out.
@@ -784,7 +785,7 @@ clamp.
    into its two grooves, chip up, pins to the front, up to its stop; a dot of glue at its rear edge, its lead taped under the top.
 
    Before steps 7 and 8, on the bench: solder [their wires](#wires-of-the-buttons-and-of-the-encoder) on the
-   standby and snooze circuits and on the encoder, and try them on the bridge board.
+   standby and snooze circuits and on the encoder (the ordered standby board takes a plug), and try them on the bridge board.
 7. **Standby** cap from below, its flange inside, then its circuit, 2 screws from below; then snooze pad,
    stop and circuit, 4 screws from below: [the circuits and their order](controls.md#the-two-button-circuits).
 8. **Encoder** from below, its nut on the floor of the dish, then the knob.
@@ -960,7 +961,7 @@ Parameters are in `hw/cad/params.py`.
    | `a-body` | tightened gasket of the speaker (1.5 mm) | speaker and ring stand out or sink by as much |
    | | **diameter of the speaker basket behind its flange**, for an opening of 78.2 mm; angle of the six holes | the speaker does not go in, to be filed; the screws miss their inserts |
    | | same module and tail of the screen as `a-face` | they touch the edge of the window of the body, 1.5 mm around the module |
-   | | B3F and D2F: height once soldered; thickness of the strip boards (1.6 mm) | standby cap and snooze pad stand proud, sink or do not click: correct them on `a-standby-cap` and `a-snooze-stop` |
+   | | B3F and D2F: height once soldered; thickness of the boards, ordered or strip board (1.6 mm) | standby cap and snooze pad stand proud, sink or do not click: correct them on `a-standby-cap` and `a-snooze-stop` |
    | | knob: depth of its recess over the encoder nut, and its bore | the knob rubs on its dish or stands high |
    | | light sensor: height of its slot, drawn at 2.6 mm in the first body, sanded by hand to 2.8; 2.95 proposed for the next one, not in the model | the board, 2.62 mm, does not go in its seat |
    | `a-chamber-back` | radiator: its holes (Ø128.7 mm) and its opening (99 mm), from the datasheet: lay the part on them. Nothing else is assumed: any gasket up to 3 mm is covered | the screws miss their inserts, the surround rubs |
@@ -1091,7 +1092,7 @@ edges of the plinth (1.04 mm each), the UPS module beside the fuse holder (1.05 
   (Ø1.5 mm taken), the room for a finger under the bridge board.
 - **Controls**: height of the D2F and B3F once soldered, total travel of the B3F (not published, 1.0 mm
   taken), depth of the recess of the knob over the encoder nut and of its bore.
-- **Button circuits**: thickness of the strip board (1.6 mm taken), length of the 2.5 mm key.
+- **Button circuits**: thickness of the boards, ordered or strip board (1.6 mm taken), length of the 2.5 mm key.
 - **Feet**: height, 5 mm taken. The [vendor page](bom.md#screws-inserts-and-small-hardware) gives 5 and 6 mm;
   4.6 mm at least. Diameter, 20.6 mm taken, 1.04 mm to the edges of the plinth.
 - **Light sensor**: height of the printed slot, thickness of the bare board (1.6 mm taken), which part is the

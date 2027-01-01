@@ -1122,7 +1122,9 @@ After the I2S phases comes a watch phase: the error register `0x7C` is read ever
 through the bridge's own transfer path (fresh controller, 20 ms bound, recovery and one more
 try), across five windows: 1 s with the clocks off, 2 s at 48000 Hz, 2 s after a switch to
 44100 Hz (divider changed with the clocks running, as the bridge does), 1 s with the clocks
-off again, 2 s at 48000 Hz with the I2S pins at 2 mA instead of 4 mA (restored afterwards). It writes nothing. Without an amp: `watch: skipped, no MA12070P answered`.
+off again, 2 s at 48000 Hz with the I2S pins at 2 mA instead of 4 mA (set again at
+the next start of the clocks). It writes nothing. Without an amp:
+`watch: skipped, no MA12070P answered`.
 
     watch [0x7c] at 0x20 every 5 ms, through the bridge's transfer and recovery:
     clocks on at 48 kHz, 2000 ms: reads 380, failed 0; tries ok 380, no ack 0, timeout 2, other 0; recoveries 2

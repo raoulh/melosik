@@ -2055,7 +2055,7 @@
 		(uuid "73df9199-d365-4eb1-b81e-e7d9dfd63617")
 	)
 	(embedded_fonts no)
-	(model "${KICAD10_3DMODEL_DIR}/Connector_PinSocket_2.54mm.3dshapes/PinSocket_2x20_P2.54mm_Vertical_SMD.step"
+	(model "${KIPRJMOD}/bridge.3dshapes/PinSocket_2x20_HC-PM254-8.5H.step"
 		(offset
 			(xyz 0 0 0)
 		)

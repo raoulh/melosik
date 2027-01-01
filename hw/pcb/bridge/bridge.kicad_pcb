@@ -3460,7 +3460,7 @@
 			(uuid "f408af78-956e-48c5-8d0c-7e5783cf2dcf")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/Connector_PinSocket_2.54mm.3dshapes/PinSocket_2x20_P2.54mm_Vertical_SMD.step"
+		(model "${KIPRJMOD}/bridge.3dshapes/PinSocket_2x20_HC-PM254-8.5H.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -6773,7 +6773,7 @@
 			(uuid "6ebe301f-d7b9-4659-8045-6b779d2db7d5")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/LED_SMD.3dshapes/LED_WS2812B-2020_PLCC4_2.0x2.0mm.step"
+		(model "${KIPRJMOD}/bridge.3dshapes/LED_WS2812B-2020.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -10489,7 +10489,7 @@
 			(uuid "b61ff4ad-564f-4c6a-8ddd-59449603d330")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/Button_Switch_SMD.3dshapes/SW_Push_1P1T_XKB_TS-1187A.step"
+		(model "${KIPRJMOD}/bridge.3dshapes/Button_TS-1187A_H1.5.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -13093,7 +13093,7 @@
 			(uuid "9440c23f-31aa-46fb-8599-41ea71160965")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/Connector_USB.3dshapes/USB_C_Receptacle_HRO_TYPE-C-31-M-12.step"
+		(model "${KIPRJMOD}/bridge.3dshapes/USB_C_TYPE-C_16PIN_2MD_073.step"
 			(offset
 				(xyz 0 0 0)
 			)
@@ -15264,7 +15264,7 @@
 			(uuid "507b88a3-a563-43a3-8d17-aa8ee6ce010c")
 		)
 		(embedded_fonts no)
-		(model "${KICAD10_3DMODEL_DIR}/Button_Switch_SMD.3dshapes/SW_Push_1P1T_XKB_TS-1187A.step"
+		(model "${KIPRJMOD}/bridge.3dshapes/Button_TS-1187A_H1.5.step"
 			(offset
 				(xyz 0 0 0)
 			)

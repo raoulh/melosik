@@ -346,10 +346,11 @@ Use the first one before the board meets an amp. The firmware and its build:
 ## First power-up, in order
 
 1. The four checks above, then the firmware from a computer.
-2. Unplug. Board on the amp, nothing supplied. Pin 1 on pin 1: the square joint, in the corner marked 3V3.
+2. Unplug. **Nothing on the amp yet**: the steps below start with the amp and the board apart, and say when to join them.
+   Then, everything off: pin 1 on pin 1, the square joint, in the corner marked 3V3.
 3. The steps of [src/bridge/README.md](../../../src/bridge/README.md): "First power-up of the bridge board" for an AMP Pro,
    "First power-up of an Amp4" for an Amp4. **No speaker before they say so.** The amp supply first, then the USB; to stop, the USB first.
-4. Amp supplied first, the Luckfox after, on J2: the Luckfox starts and sees the bridge. Until then the RP2040 is the only one
+4. For an Amp4, unplug the speaker. Amp supplied first, the Luckfox after, on J2: the Luckfox starts and sees the bridge. Until then the RP2040 is the only one
    running, and its USB pull-up sends about 2 mA into D+ of a Luckfox that is off.
 5. "[Supplies in any order](../../../src/bridge/README.md#supplies-in-any-order)", before the radio is
    closed: there, both supplies start at once.

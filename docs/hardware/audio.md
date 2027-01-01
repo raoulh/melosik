@@ -556,8 +556,8 @@ Wiring rules and open points:
   ([bench log](bench-log.md#error-registers-idle-and-playing), 2026-12-24) and the `0x04` left by
   the change of rate, which did not come back. The refusal, and the restart after a DC protection
   shutdown, are not yet checked on the board.
-- On the board built by hand, do not connect the 5 V: the AMP Pro drives header pins 2 and 4 to
-  power a Pi, and the RP2040-Zero 5V pin is tied to USB VBUS. That bridge takes its power from USB only; the amp
+- On the board built by hand, **and with jumper wires**, do not connect the 5 V: the amp drives header pins 2 and 4 to
+  power a Pi, and the 5V pin of the RP2040-Zero (VBUS of a Pico) is tied to the USB. These bridges take their power from USB only; the amp
   has its own 9 to 12.6 V supply. The AMP Pro minimum is 9 V in its readme and 12 V in its
   manual: **to be measured** at 9.0 V.
 - Bench wiring: one GND wire, short, next to the I2S wires; the bridge board uses the eight

@@ -509,6 +509,9 @@ error: note whether it is.
 **No speaker until step 6**: the gain of the Amp4 is not published, and the limiter that protects
 the speaker counts on it. Needed: a lab supply, a battery-powered multimeter, a PC.
 
+J3, J4 and J5 of the JLCPCB board empty: the buttons can switch the PC off
+([Buttons and encoder](#buttons-and-encoder)).
+
 Connect, by one of the two:
 
 - **A bridge board that wires pin 7**, on the 40-pin header of the Amp4. Write a current firmware
@@ -525,8 +528,8 @@ Connect, by one of the two:
   pin 7 up by about 10 kΩ (measured 2027-01-01): left free, it does not mute, and 2.2 kΩ leaves
   0.60 V.
 
-**The USB-C socket of the bridge board and its plug to the Luckfox share the same lines: one of the
-two at a time, never both.**
+**On the JLCPCB board, the USB-C socket (J7) and the plug of the Luckfox (J2, or the holes J8) share
+the same lines: one of the two at a time, never both.**
 
 **In a radio, pin 7 must be wired**: without it the amp is not muted until its registers are
 written, at full level.
@@ -560,10 +563,11 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
    - Switch off.
 3. **Bridge connected.** Turn the notification sounds of the PC off and close its players, until the
    end of step 6.
+   - Everything off: the bridge board on the header, pin 1 on pin 1, or the wires.
    - Amp supply on, **USB still out**. A bridge board runs already, on the 5 V of the amp; with wires,
      only the 1 kΩ holds pin 7. Pin 7: under 0.33 V; no AC voltage between the two terminals of
      each speaker output. **Anything else: stop.**
-   - Then the USB from the PC.
+   - Then the USB from the PC, on J7 of the JLCPCB board.
    - Within 2 s the [status line](#diagnostics) shows `amp=TAS5756M@` and `0x4C` to `0x4F`,
      `state=ok`, `mute-line=held`. **Anything else: stop**; for `amp=none`, use the
      [scan tool](#i2c-scan-tool), which keeps this amp muted.
@@ -856,7 +860,8 @@ of the PC off and close its players. Then play only this file, except in step 7:
    [by hand](#restart-and-bootsel-by-hand)), then do this step again. Do it again too after any other
    flash or change of module.
 1. **The sign of the supply.** Amp on, bridge on a USB charger, which is no host, `melosik-bridge`
-   running. Read pin 16, then the GP10 pin of the module: 2.0 V or more on GP10 (VIH of the RP2040),
+   running. Read pin 16, then the GP10 pin of the module (on the JLCPCB board, the end
+   of R12 that does not beep with pin 16): 2.0 V or more on GP10 (VIH of the RP2040),
    with 2.4 V a comfortable margin. Less: the bridge cannot tell that this amp is supplied. Note
    only: pin 16, then pin 16 again without the bridge board, about 3 V (USB unplugged, then amp off,
    to take the board off and to put it back). With the three values, the pull-up of the amp is 2.2 kOhm x (pin 16 without the bridge - pin 16 with
@@ -907,7 +912,8 @@ of the PC off and close its players. Then play only this file, except in step 7:
    speaker still unplugged. Pin 7 under 0.33 V at each reading. **0.33 V or more: stop**, no radio
    before an answer.
    - Amp on, USB out.
-   - The Luckfox in place of the PC, supplied **after** the amp: a bridge board already runs, and
+   - The Luckfox in place of the PC, on J2 of the JLCPCB board with nothing in its USB-C, supplied
+     **after** the amp: a bridge board already runs, and
      feeds a little current into the USB lines of a board that is off. The Luckfox starts as usual,
      and `/dev/melosik-bridge` is there. **It does not start, or the bridge is missing: stop.** Its
      image must carry this firmware: at its start it writes its own into the bridge.

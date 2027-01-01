@@ -15,8 +15,9 @@ Audio Class 1 and HID device: Linux drives it with snd-usb-audio and usbhid, no 
   [Bridge firmware](../../docs/software/system.md#bridge-firmware).
 
 Build: `bin/build <worktree> --target bridge` writes `melosik-bridge-grb.uf2` (standard WS2812B
-order: the AYWHP RP2040-Zero, measured 2026-12-19; the Pico has no WS2812, so both images
-behave the same there) and `melosik-bridge-rgb.uf2` (for a board whose LED is wired RGB).
+order: the AYWHP RP2040-Zero, measured 2026-12-19, and the bridge board that wires pin 7, whose
+bill of materials gives a WS2812B-2020, not yet checked on a board; the Pico has no WS2812, so
+both images behave the same there) and `melosik-bridge-rgb.uf2` (for a board whose LED is wired RGB).
 The same build also writes `melosik-i2c-scan-grb.uf2` and `-rgb.uf2`, the I2C scan tool below.
 
 On a board that runs the image, copy a `melosik-bridge-*.uf2` to it and give it to
@@ -187,7 +188,7 @@ Commands, each followed by Enter:
   [bridge board](../../hw/bridge-board/README.md) keep the amp disabled and muted. With GP8 to
   GP11 unconnected, only the I2C registers mute: the amp stays enabled in BOOTSEL. Stop the
   playback first.
-  To leave without copying anything, unplug and plug the USB again.
+  To leave without copying anything: [Restart and BOOTSEL by hand](#restart-and-bootsel-by-hand).
 
 Answers of `c`:
 
@@ -246,6 +247,20 @@ A command answers before the next is read. Refusals:
 | `refused: amplifier muted ...` | `t`: the bridge mutes the amp when nothing plays or the volume is too low, and the limiter then sees nothing |
 | `refused: unknown command; ...`, `refused: line too long` | |
 
+### Restart and BOOTSEL by hand
+
+The RP2040 restarts only when **every** supply of it is cut. A bridge board that takes the 5 V of
+the amp, on header pins 2 and 4, runs as soon as the amp is supplied: unplugging its USB alone
+restarts nothing, and plugging it with BOOT held does not enter BOOTSEL. Not yet tried on a board.
+
+| To | With a RUN button | Without |
+|---|---|---|
+| restart, or leave BOOTSEL | press RUN | cut every supply, the USB then the amp, and put them back, the amp then the USB |
+| enter BOOTSEL | hold BOOT, press and release RUN, release BOOT | the same, with BOOTSEL held while they come back |
+
+A board that only the USB supplies, as the one built by hand, needs only its USB unplugged: the amp
+can stay on.
+
 ## Wiring
 
 I2S, I2C, power and the sources of the header pins:
@@ -265,7 +280,7 @@ The Amp4 has one control line, on header pin 7, which the AMP Pro leaves free:
 | mute | GP12, output, moves with GP9 | 7 (GPIO4 of the Pi), 100 Ω in series, 2.2 kΩ to GND on the amp side | low = power stage muted, high = playing |
 
 GP8, GP9, GP11 and GP12 are low from the first instructions on. Before that, in reset, in BOOTSEL
-and without USB power, pull-downs on the board or on the wires must hold them low. On a board
+and without supply, pull-downs on the board or on the wires must hold them low. On a board
 without a wire on GP12, nothing changes.
 
 **Never wire GP8 to header pin 8**, directly or through a resistor: it is pulled up
@@ -484,8 +499,8 @@ the speaker counts on it. Needed: a lab supply, a battery-powered multimeter, a 
 Connect, by one of the two:
 
 - **A bridge board that wires pin 7**, on the 40-pin header of the Amp4. Write a current firmware
-  first (`melosik-bridge-grb.uf2`), on a table, without an amp. Its solder jumper JP3, to pins 1
-  and 17, stays open.
+  first (`melosik-bridge-grb.uf2`, the image of this board), on a table, without an amp. Its solder
+  jumper JP3, to pins 1 and 17, stays open.
 - **Wires**, as short as possible, with GP8 to GP11 and header pins 1, 2, 4 and 17 unconnected:
 
   | RP2040 | GP1 | GP2 | GP3 | GP6 | GP7 | GP12 | GND |
@@ -528,7 +543,12 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
    - `echo bootsel > /dev/ttyACM0`: nothing drives pin 7 any more, still under 0.3 V. From 0.3 to
      0.99 V, note it: the amp pulls the line up, and still reads it low (30 % of 3.3 V, TAS5756M
      datasheet, 7.5). **Above 0.99 V: stop**, the 2.2 kΩ must be lower.
-   - Unplug the USB and plug it again.
+   - Leave BOOTSEL: **press RUN.** No RUN button: unplug the USB, switch the amp supply off, then put
+     back the amp supply, then the USB. Unplugging the USB alone is not enough: the amp also supplies
+     the RP2040 of the bridge board. Not yet tried on a board.
+   - Before going on, the proof: the `RPI-RP2` drive is gone, and the status line is back with a `t`
+     that started again from 0, `state=ok` and `mute-line=held`. **Anything else: stop**, the bridge
+     is still in BOOTSEL or does not find the amp.
 4. **Mute line.** If the multimeter is not specified at 1 kHz on AC volts, write 400 instead of
    1000:
 
@@ -627,8 +647,8 @@ In the radio, check the trim of its image with a silent stream:
    with the scan tool. Sources and figures: docs/hardware/audio.md.
 1. Flash: with a bridge firmware already running, send `echo bootsel > /dev/ttyACM0`. With
    the jumper wiring, stop the playback first: the amp stays enabled in BOOTSEL. On a blank or
-   broken board, hold BOOTSEL and plug the USB. Then copy `melosik-bridge-grb.uf2`
-   to the `RPI-RP2` drive.
+   broken board, [enter BOOTSEL by hand](#restart-and-bootsel-by-hand). Then copy
+   `melosik-bridge-grb.uf2` to the `RPI-RP2` drive.
    With the amp supplied, the LED shows "USB configured" (see the LED table); with the amp
    supply off, "no amp found". From a USB charger it stays dim grey, amp supplied or not. The
    panic blink (magenta, or the Pico LED inverted for 0.3 s
@@ -745,9 +765,9 @@ In the radio, check the trim of its image with a silent stream:
       `i2cget -y 1 <addr> 0x02` reads `0x10`; note the current. Then the same with `0x20`
       (reads `0x20`), note it again, and `0x02` = `0x00` to finish. The standby bit is the one
       that drops the current well below that reference; say which, or that neither does;
-    - bring the bridge back: unwire the Pi, reconnect the bridge's SDA and SCL, unplug and
-      replug its USB. The LED goes back to "USB configured"; play `short-48k-16.wav` and say
-      whether the amp plays.
+    - bring the bridge back: unwire the Pi, reconnect the bridge's SDA and SCL, then
+      [restart the bridge](#restart-and-bootsel-by-hand). The LED goes back to "USB configured";
+      play `short-48k-16.wav` and say whether the amp plays.
 18. Windows and macOS: plug, play a 48 kHz then a 44.1 kHz file from the system player, with
     the system output rate set to each. No wrong-speed start, no crackle in the first
     seconds.
@@ -787,8 +807,9 @@ of the PC off and close its players. Then play only this file, except in step 7:
    ([Diagnostics](#diagnostics)): it must carry the field `clocks=`. **No such field, or no status
    line: do not switch the amp off.** It is not this image; an older one runs its clocks into an amp
    without supply, and step 1 would pass with it all the same. Leave the amp on, flash
-   `melosik-bridge` (`echo bootsel > /dev/ttyACM0`, or the BOOT button), then do this step again. Do
-   it again too after any other flash or change of module.
+   `melosik-bridge` (`echo bootsel > /dev/ttyACM0`, or
+   [by hand](#restart-and-bootsel-by-hand)), then do this step again. Do it again too after any other
+   flash or change of module.
 1. **The sign of the supply.** Amp on, bridge on a USB charger, which is no host, `melosik-bridge`
    running. Read pin 16, then the GP10 pin of the module: 2.0 V or more on GP10 (VIH of the RP2040),
    with 2.4 V a comfortable margin. Less: the bridge cannot tell that this amp is supplied. Note
@@ -876,7 +897,7 @@ desktop may handle the key itself and switch the PC off all the same. So, up to 
 - never touch GP28 nor GP27, by a button or by a wire, unless `evtest --grab` is running;
 - plug the USB with header J2 empty or every contact open. The one exception is the encoder push
   (GP26) in step 5: its key, play/pause, at worst starts or pauses a music player;
-- plug or unplug J2 with the USB unplugged;
+- plug or unplug J2 with the USB unplugged and the amp supply off: either may supply the bridge;
 - after a plug, press the encoder push first (GP26 to GND). No `KEY_PLAYPAUSE` line in the second
   terminal: `evtest` is not on the bridge, do not touch the other two;
 - watch the second terminal while you press: each press prints its lines before the next one. No new
@@ -897,10 +918,10 @@ Other commands (`lsusb`, `aplay`) go in a third terminal.
 2. **Without the amp**, only once [Supplies in any order](#supplies-in-any-order) has passed. Unplug
    the USB, switch the amp supply off, plug the USB, start `evtest --grab` again. LED blinking red:
    step 1 gives the same events, with no visible delay.
-3. **Buttons.** Take the wire off, unplug the USB, switch the amp supply on, plug the buttons and
-   the encoder on J2, hands off. Plug the USB, start `evtest --grab` again. No event for 1 minute,
-   then twenty short presses on each button, the encoder push first: twenty presses and twenty
-   releases, never two for one.
+3. **Buttons.** Take the wire off, unplug the USB, the amp supply still off, plug the buttons and
+   the encoder on J2, hands off. Switch the amp supply on, plug the USB, start `evtest --grab` again.
+   No event for 1 minute, then twenty short presses on each button, the encoder push first: twenty
+   presses and twenty releases, never two for one.
 4. **Encoder.** With the encoder fitted, one turn clockwise, detent by detent: 48 times
    `REL_DIAL` -1, two a detent. One turn back: 48 times 1. A turn as fast as the hand can: the
    sum of the values is about twice the number of detents (47 has been seen for 48). The sign
@@ -941,14 +962,14 @@ register of an amp the bridge already drives, the bridge's own serial port
 ([Diagnostics](#diagnostics)) suffices; the scan tool is for a bus that does not answer and
 for the 5 ms watch below.
 
-1. Flash: hold BOOTSEL, plug the USB, copy `melosik-i2c-scan-grb.uf2` (or `-rgb.uf2`, same
-   rule as the bridge) to the RPI-RP2 drive.
+1. Flash: [enter BOOTSEL by hand](#restart-and-bootsel-by-hand), copy `melosik-i2c-scan-grb.uf2`
+   (or `-rgb.uf2`, same rule as the bridge) to the RPI-RP2 drive.
 2. Read: a serial port `Melosik I2C scan` (1209:0002) appears. `cat /dev/ttyACM0`, after
    `stty -F /dev/ttyACM0 raw` if the terminal mangles the lines. A report comes every 2 s.
-3. Return to the bridge: unplug the USB and, on a PC, empty header J2, because the buttons become
-   the PC's power and sleep keys as soon as the bridge firmware runs
-   ([Buttons and encoder](#buttons-and-encoder)). Then BOOTSEL again and copy
-   `melosik-bridge-grb.uf2`.
+3. Return to the bridge: unplug the USB, switch the amp supply off and, on a PC, empty header J2,
+   because the buttons become the PC's power and sleep keys as soon as the bridge firmware runs
+   ([Buttons and encoder](#buttons-and-encoder)). Then the amp supply, the USB, BOOTSEL again, and
+   copy `melosik-bridge-grb.uf2`.
 
 LED: blue if at least one address answered in the last scan, red otherwise.
 

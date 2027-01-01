@@ -10,6 +10,10 @@ confirmed by a test or by the human. Interface choices are in
   both amps write that they feed a Raspberry Pi this way; neither publishes the current, which is
   measured on the first unit. What is lost: no alarm during a power cut, and the time comes back
   with the network.
+- **12 V jack Same Sky PJ-005A, adapter Mean Well GST36E12-P1J, no fuse.** The jack carries 5 A. The adapter
+  gives 3 A and limits itself at 110 to 150 % of that, 4.5 A at most: a short circuit never asks the jack
+  for more than it carries (both datasheets, [power.md](hardware/power.md#no-fuse)). Another adapter
+  only if its datasheet states a limit of 5 A at most.
 - **PoE** goes inside the enclosure only if a small module fits cleanly; the drawer then opens on
   the network socket. Otherwise that version waits.
 - **The HiFiBerry Amp4 is a second amp of the project**, with its drawer, beside the AMP Pro.

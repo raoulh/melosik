@@ -378,14 +378,23 @@ radio.
 
 ### Adapter
 
-Mean Well GST36E12-P1J, proposed: 12 V, 3 A, plug 5.5 × 2.1 × 11 mm, centre positive. It limits its overload
-at 110 to 150 % of its rating, by hiccup, and starts again by itself (datasheet, read 2027-01-01). Another
-12 V adapter may replace it only if its datasheet states an overload limit of 5 A at most and the same plug.
+Mean Well GST36E12-P1J, decided (D-68): 12 V, 3 A, plug 5.5 × 2.1 × 11 mm, centre positive. It limits its
+overload at 110 to 150 % of its rating, by hiccup, and starts again by itself (datasheet, read 2027-01-01).
+Another 12 V adapter may replace it only if its datasheet states an overload limit of 5 A at most and the same
+plug.
 
-**Another jack than that of the battery module**: HCTL HC-DC022B-F-2WB-2.0, 5.5 × 2.1, 30 V 2 A, a panel
-jack with the same flange (Ø10) and the same flats, in the seat and with the key that hold well today. 2 A
-is above the 1.6 A computed below, and under the 3 A of the adapter: see [the
-choice](bom.md#radio-without-a-battery).
+**Its jack is not that of the battery module**: Same Sky PJ-005A, 24 V, 5 A, decided too. The plug fits, by
+both datasheets:
+
+| | Plug of the adapter | Jack | Left |
+|---|---|---|---|
+| Outside | Ø5.5 | bore Ø5.70 ± 0.1 | 0.1 to 0.3 mm |
+| Inside | Ø2.1 | pin Ø2.0, +0/−0.1 | 0.1 to 0.2 mm |
+| Length | 11 ± 0.5 mm | takes 10.1 mm | the barrel goes to the end; its grip stops 0.4 to 1.4 mm before the jack |
+| Polarity | centre plus | terminal 1 is the pin | **1 is plus, 2 is minus, 3 stays free** |
+
+Its seat is in [enclosure-a.md](enclosure-a.md#jack-of-that-drawer), its price in
+[bom.md](bom.md#radio-without-a-battery).
 
 ### No fuse
 
@@ -395,11 +404,11 @@ amperes](#why-the-module-does-not-protect-the-wire) into a short circuit. Here t
 - at most 3 × 1.5 = 4.5 A, then cuts and retries (Mean Well datasheet);
 - the AWG 22 wire takes 11 A in free air (Belden 9921): 4.5 A does not harm it;
 - a 3.15 A time-lag fuse would not even blow: 4.5 A is 1.43 times its rating, and the 215 series holds 1.5
-  times for an hour at least (Littelfuse 215).
+  times for an hour at least (Littelfuse 215);
+- the jack carries 5 A (Same Sky PJ-005A): 4.5 A does not harm it either, even if it lasts.
 
-So no fuse, **as long as the adapter is one that limits its current**. The jack is the weak part during a
-fault, 2 A stated: 4.5 A would pass only by bursts, and a fault that stays shows as a radio that does not
-start.
+So no fuse, **as long as the adapter is one that limits its current at 5 A or less**. A fault that stays shows
+as a radio that does not start.
 
 ### Budget
 
@@ -485,7 +494,7 @@ Radios without a battery are decided, on a 12 V adapter (D-68). PoE goes inside 
   https://cdn-reichelt.de/documents/datenblatt/C400/ESKA-SICHERUNGSHALTER.pdf (read 2026-12-24)
 - Mean Well GST36E12: [datasheet of the GST36E series](https://meanwellaustralia.com.au/sites/default/files/2024-11/MEAN%20WELL%20GST36E%20Data%20Sheet.pdf)
   (read 2027-01-01)
-- Panel jack HCTL HC-DC022B-F-2WB-2.0: [drawing](https://datasheet.lcsc.com/datasheet/pdf/80e407c7b14e468e084fab4b61e52a4d.pdf)
+- Panel jack Same Sky PJ-005A: [datasheet](https://www.sameskydevices.com/product/resource/pj-005a.pdf), rev. 1.09
   (read 2027-01-01)
 - Amp4 and the 5 V it gives: [datasheet](https://www.hifiberry.com/docs/data-sheets/datasheet-amp4/),
   [warning on the 5 V of the header](https://hifiberry.com/?p=199816) (read 2027-01-01)

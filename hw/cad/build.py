@@ -11,9 +11,8 @@ from build123d import Compound, export_step
 import check
 import mains_envelopes
 from envelopes import ENVELOPES
-from mains import amp_post, drawer_mains
 from params import *
-from parts import MAINS_PARTS, PARTS
+from parts import BODIES, MAINS_PARTS, PARTS, PRINTED, kept
 from render import mesh, render
 from shapes import FAR, Pos, box
 
@@ -136,16 +135,34 @@ MAINS_VIEWS = {
 }
 
 
-def views(parts, folder, shots, bought):
-    colours = {name: COLOURS[i % len(COLOURS)] for i, name in enumerate(parts)}
-    for view, (names, azimuth, elevation, change) in shots.items():
-        shown = []
-        for name in names:
-            shape = parts[name] if name in parts else bought[name]()
-            shape = change(name, shape) if change else shape
-            if shape.solids():
-                shown.append((*mesh(shape), colours.get(name, BOUGHT)))
-        render(shown, folder / f"a-{view}.png", azimuth, elevation, 700)
+# Of each other body, without the parts it leaves out.
+BODY_VIEWS = ("top", "body-inside", "controls-section", "snooze-section")
+
+
+def views(parts, folder):
+    for view in VIEWS:
+        draw(parts, VIEWS[view], folder / f"a-{view}.png")
+    for name in BODIES:
+        mine = kept(name, parts | {"body": PRINTED[name].shape()})
+        for view in BODY_VIEWS:
+            names, *how = VIEWS[view]
+            draw(mine, (kept(name, dict.fromkeys(names)), *how), folder / f"a-{name}-{view.removeprefix('body-')}.png")
+    bought = {**mains_envelopes.ENVELOPES, "computer-plug": mains_envelopes.computer_plug}
+    parts = parts | {name: part.shape() for name, part in MAINS_PARTS.items()}
+    for view in MAINS_VIEWS:
+        draw(parts, MAINS_VIEWS[view], folder / f"a-{view}.png", bought)
+
+
+def draw(parts, view, path, bought=ENVELOPES):
+    names, azimuth, elevation, change = view
+    colours = {name: COLOURS[i % len(COLOURS)] for i, name in enumerate([*PARTS, *MAINS_PARTS])}
+    shown = []
+    for name in names:
+        shape = parts[name] if name in parts else bought[name]()
+        shape = change(name, shape) if change else shape
+        if shape.solids():
+            shown.append((*mesh(shape), colours.get(name, BOUGHT)))
+    render(shown, path, azimuth, elevation, 700)
 
 
 def main():
@@ -153,16 +170,13 @@ def main():
         sys.exit(__doc__)
     folder = Path(sys.argv[1])
     folder.mkdir(parents=True, exist_ok=True)
-    parts = {name: part.build() for name, part in PARTS.items()}
-    for name, part in {**PARTS, **MAINS_PARTS}.items():
+    parts = {name: part.shape() for name, part in PARTS.items()}
+    for name, part in {**PRINTED, **MAINS_PARTS}.items():
         check.write_stl(folder, name, part.flat())
         export_step(part.flat(), str(folder / f"a-{name}.step"))
     export_step(Compound(label="enclosure-a", children=list(parts.values())),
                 str(folder / "enclosure-a.step"))
-    views(parts, folder, VIEWS, ENVELOPES)
-    own = {"drawer-mains": drawer_mains(), "amp-post": amp_post()}
-    views({**parts, **own}, folder, MAINS_VIEWS,
-          {**mains_envelopes.ENVELOPES, "computer-plug": mains_envelopes.computer_plug})
+    views(parts, folder)
     return 0 if check.run(parts, folder) else 1
 
 

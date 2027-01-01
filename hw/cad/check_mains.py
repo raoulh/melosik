@@ -18,7 +18,7 @@ from front import hull
 from mains import amp_post, drawer_mains
 from mains_envelopes import ENVELOPES, LEFT_OUT, amp4_model, computer_plug
 from measure import HW, OVERLAP, Report, overlap, spread
-from parts import MAINS_PARTS, PARTS
+from parts import BODIES, MAINS_PARTS, PARTS, PRINTED, kept
 from rear import PLATE
 from shapes import *  # noqa: F403
 
@@ -80,10 +80,15 @@ CONTACTS = {
 }
 
 
+def of_this_radio(solids):
+    """The parts that the other radio does not have, or has elsewhere."""
+    return [name for name in solids if name in OWN or name not in PARTS and name not in check.ENVELOPES
+            or name in LEFT_OUT]
+
+
 def check_pairs(report, parts, bought):
     solids = {**parts, **bought}
-    mine = [name for name in solids if name in OWN or name in bought and name not in check.ENVELOPES
-            or name in LEFT_OUT]
+    mine = of_this_radio(solids)
     for i, a in enumerate(mine):
         for b in (*mine[i + 1:], *(name for name in solids if name not in mine)):
             check.check_pair(report, (a, b), solids[a], solids[b], CONTACTS)
@@ -299,6 +304,26 @@ def check_closed(report, parts, bought, meshes):
         way_out(report, label, moving, solids, (path,))
 
 
+def check_bodies(report, parts, bought):
+    """This drawer in each body without an option, against what that body changes: check.py has the rest."""
+    for name in BODIES:
+        body = PRINTED[name].shape()
+        changed = check.difference(PARTS["body"].shape(), body)
+        report.info(f"--- {name}, drawer without a battery")
+        mine, others = kept(name, {**parts, "body": body}), kept(name, bought)
+        solids = {**mine, **others}
+        # The closed end of the slot of the light sensor is part of the seat of the plate.
+        seat = "light_sensor" in BODIES[name]
+        for other in of_this_radio(solids):
+            names = ("body" if seat and other == "drawer-mains" else name, other)
+            check.check_pair(report, names, changed, solids[other], CONTACTS)
+        if seat:
+            check_seats(report, mine, others)
+        heads = [sunk((x, PLATE, z), (0, 1, 0)) for x, z in DRAWER_SCREWS]
+        tool(report, "drawer", heads, {name: changed})
+        way_out(report, "loaded drawer", {part: solids[part] for part in DRAWER}, {name: changed}, ((0, 112, 0),))
+
+
 def check_model(report, parts, bought):
     """The box of the amp against the manufacturer model, when it is downloaded."""
     model = amp4_model(HW / "vendor")
@@ -336,6 +361,7 @@ def check_mains(report, parts, folder):
     check_pairs(report, parts, bought)
     check_seats(report, parts, bought)
     check_closed(report, parts, bought, meshes)
+    check_bodies(report, parts, bought)
     check_bench(report, parts, bought, meshes)
     check_model(report, parts, bought)
 

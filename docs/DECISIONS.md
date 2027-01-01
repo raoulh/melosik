@@ -31,6 +31,17 @@ confirmed by a test or by the human. Interface choices are in
 
 Still open: a board on which the Luckfox and the amp both plug, so that hardly any wire is left.
 
+## D-67 — The radio comes in versions, all its files in the repository (2027-01-01): decided
+One chooses a supply (battery module, mains adapter alone, or PoE) and two options, each on its
+own: the Snooze button and the light sensor. PoE depends on a small module that fits cleanly inside
+the enclosure; without one, that version waits. For each version the repository holds what it takes
+to build it: choice guide, bill of materials, wiring, assembly plan, and the STL and 3MF files,
+which were not tracked until now. Reason: not everyone needs a radio that plays without mains, and
+the battery module is the heaviest and the least simple part to wire.
+
+How the versions without a battery are powered, the condition on PoE, and the second amp one can
+choose, are in D-68.
+
 ## D-66 — HE-AAC is decoded by our own copy of ruaac (2026-12-31): decided
 symphonia keeps AAC-LC. HE-AAC v1 and v2 go to a copy of the crate `ruaac` 0.2.0 (MIT) kept in
 `src/app/vendor/`, whose six `unsafe` blocks are replaced by checked accesses. Reasons: compared

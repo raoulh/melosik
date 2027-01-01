@@ -13,25 +13,28 @@ from pathlib import Path
 import numpy as np
 from build123d import export_stl
 
-from check_assembly import check_assembly
+from check_assembly import check_assembly, check_ways_past
 from check_controls import check_controls
 from check_drawer import (check_amp_holes, check_amp_supply, check_button_wires, check_drawer,
                           check_light_wires, check_luckfox_nuts, check_ribbon, check_usb_link,
                           check_vendor)
 from check_form import check_form
 from check_ring import check_ring
+from controls import heights, pill
 from envelopes import ENVELOPES
-from fixings import DRAWER_Y, FLOOR, light_relief
-from front import SPK_AT, hull
+from fixings import DRAWER_Y, FLOOR, light_relief, light_roof, light_seat
+from front import SPK_AT, hull, shell
 from measure import HW, OVERLAP, Report, overlap, spread
-from parts import MAINS_PARTS, PARTS
+from parts import BODIES, MAINS_PARTS, PARTS, PRINTED, kept
 from rear import PLATE, SPLIT, grille_holes, radiator_screws
 from shapes import *  # noqa: F403
+from snooze import bosses as snooze_bosses
 
 INSIDE = (56, 60, 60)  # a point of the acoustic chamber
 SKIN = 0.05  # mm, cut away so that two faces that touch are not measured
 DEPTH_TOL = 0.01  # mm, noise of the boolean operations on a depth deduced from a volume
 STEEP = np.sin(np.radians(46))  # 45 degrees, plus the facets of the curved faces
+REAR = ("chamber-back", "drawer", "rear-cap")
 NO_SUPPORT = {"rear-cap"}  # its edge above the bed is visible: supports would mark it
 
 # Pairs that touch or fit by design. They may be closer than GAP, never overlap.
@@ -268,7 +271,7 @@ def check_grille(report):
 
 def on_bed(name, shape):
     """The part as printed: turned, then laid on Z = 0."""
-    turned = Rot(*{**PARTS, **MAINS_PARTS}[name].turn) * shape
+    turned = Rot(*{**PRINTED, **MAINS_PARTS}[name].turn) * shape
     low = turned.bounding_box().min
     return turned.translate((-low.X, -low.Y, -low.Z))
 
@@ -346,6 +349,62 @@ def check_feet(report, parts):
                                 f"(slots of the floor {need:.0f} mm2)")
 
 
+def option_places():
+    """Where each option stands in a body that has it. Not read from a body: one whose option could not be
+    left out would show no difference with the full one, and nowhere to look."""
+    outer = hull()
+    return {
+        "snooze": pill(PAD, PAD["rim"], heights(outer)["pad"], FAR) + snooze_bosses(outer)[0],
+        "light_sensor": sum(light_seat(outer), cyl_z(LIGHT["x"], LIGHT["y"], LIGHT["d"], light_roof(outer), FAR)),
+    }
+
+
+def check_closed(report, name, body, changed):
+    """Nothing but the plain wall where an option was: no hole left, nothing hanging under it."""
+    plain, places = shell(), option_places()
+    # The dish of the knob and the material under it, in every body, reach over the seat of the light sensor.
+    knob = cyl_z(KNOB["x"], KNOB["y"], KNOB["land"] + SKIN, heights(hull())["encoder"] - SKIN, FAR)
+    spots = {f"at the place of {option}": [places[option]] for option in BODIES[name]}
+    for where, pieces in (spots | {"where it differs from the full body": changed.solids()}).items():
+        missing, extra = 0.0, 0.0
+        for piece in pieces:
+            b = piece.bounding_box()
+            place = box(b.min.X, b.max.X, b.min.Y, b.max.Y, b.min.Z, FAR) - knob
+            here, wall = body & place, plain & place
+            missing += sum(solid.volume for solid in (wall - here).solids())
+            extra += sum(solid.volume for solid in (here - wall).solids())
+        report.add(max(missing, extra) <= OVERLAP,
+                   f"{name}: plain wall {where} ({missing:.2f} mm3 missing, {extra:.2f} mm3 too many)")
+    if "snooze" in BODIES[name]:
+        probe = cyl_z(PAD["x"], PAD["y"], 1, 90, FAR)
+        thick = overlap(body, probe) / (np.pi / 4)
+        report.add(thick >= d.E - DEPTH_TOL,
+                   f"{name}: top {thick:.2f} mm thick, upright, in the middle of the place of the pad (at least {d.E:g})")
+
+
+def difference(full, body):
+    return Part() + [*(full - body).solids(), *(body - full).solids()]
+
+
+def check_body(report, name, parts, bought):
+    """A body without an option. What it shares with the full one is checked there: only what differs is
+    measured against the parts that stay. Away from it, they keep their seats and their ways."""
+    full, body = parts["body"], PRINTED[name].shape()
+    report.info(f"--- {name}")
+    changed = difference(full, body)
+    check_closed(report, name, body, changed)
+    parts, bought = kept(name, parts | {"body": body}), kept(name, bought)
+    around = {other: solid for other, solid in (parts | bought).items() if other != "body"}
+    for other, solid in around.items():
+        # The slot of the light sensor is open to the rear: closed, its end is part of the seats there.
+        check_pair(report, ("body" if other in REAR else name, other), changed, solid)
+    report.info(f"{name}: {len(around)} parts, those not listed are at least {GAP:g} mm from what changes")
+    check_chamber(report, parts)
+    check_rear_seats(report, parts, bought)
+    check_controls(report, parts, bought)
+    check_ways_past(report, around, {name: changed})
+
+
 def run(parts, folder):
     """Runs every check on the built parts, whose STL files are in folder. True if all pass."""
     report = Report()
@@ -373,7 +432,9 @@ def run(parts, folder):
     check_vendor(report, parts, bought)
     check_controls(report, parts, bought)
     check_assembly(report, sanded, bought)
-    for name, part in PARTS.items():
+    for name in BODIES:
+        check_body(report, name, parts, bought)
+    for name, part in PRINTED.items():
         check_mesh(report, name, part.flat(), folder / f"a-{name}.stl")
     from check_mains import check_mains  # imports this module
     print("drawer without a battery:")
@@ -389,9 +450,9 @@ def run(parts, folder):
 
 
 def main():
-    parts = {name: part.build() for name, part in PARTS.items()}
+    parts = {name: part.shape() for name, part in PARTS.items()}
     with tempfile.TemporaryDirectory() as folder:
-        for name, part in PARTS.items():
+        for name, part in PRINTED.items():
             write_stl(Path(folder), name, part.flat())
         return 0 if run(parts, Path(folder)) else 1
 

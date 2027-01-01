@@ -17,11 +17,14 @@ for table in sym-lib-table fp-lib-table; do
     echo ')' >>"$HOME/.config/kicad/10.0/$table"
 done
 
-# At its first start kicad-cli makes its folders. Started side by side, two of them try the same
-# one, and the DRC that fails to skips the schematic without its usual message. So: all of them
-# are made before, by one command, and the two that only the exports of the build make.
-kicad-cli version >/dev/null
-mkdir -p "$HOME/.cache/kicad/10.0/3d" "$HOME/.config/kicad/10.0/3d"
+# At its first start kicad-cli makes its folders. Started side by side, several try to make the
+# same one, and those that lose can fail. So: all of them are made before, by one command, and the
+# two that only the exports of the build make.
+if ! kicad-cli version >/dev/null ||
+    ! mkdir -p "$HOME/.cache/kicad/10.0/3d" "$HOME/.config/kicad/10.0/3d"; then
+    echo "error: kicad-cli does not start, or its folders cannot be made"
+    exit 1
+fi
 
 # kicad-cli leaves out, without a word, a layer that the board does not have.
 layers=F.Cu,B.Cu,F.Mask,B.Mask,F.Paste,B.Paste,F.Silkscreen,B.Silkscreen,Edge.Cuts
@@ -43,14 +46,18 @@ run() {
     fi
 }
 
-# Without the netlist of the schematic, kicad-cli skips the comparison, finds no difference and
-# ends with rc 0.
+# When kicad-cli skips the comparison with the schematic, it ends with rc 0 and its report is that
+# of a layout without a difference. Only this line says that it compared.
+compared=$'(^|\n)Found [0-9]+ schematic parity issues(\n|$)'
 drc() {
     local said rc
     said=$(kicad-cli pcb drc --format json --severity-all --schematic-parity --refill-zones "$@" 2>&1)
     rc=$?
     echo "$said"
-    [[ $said != *"Failed to fetch schematic netlist"* && $said != *"couldn't be created"* ]] || rc=1
+    if ! [[ $said =~ $compared ]]; then
+        echo "error: $board: the layout was not compared with its schematic"
+        rc=1
+    fi
     return $rc
 }
 

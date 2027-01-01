@@ -283,6 +283,31 @@ class Private(Tree):
             with self.subTest(text):
                 self.assertEqual(self.found(text), [])
 
+    def test_the_address_of_the_repository(self):
+        address = "github.com/raoulh/melosik"
+        names = ("raoul", "raoulh")
+        for text in (address, f'(gr_text "{address}"', f'(gr_text "Melosik\\n{address}\\nrev A"'):
+            with self.subTest(text):
+                self.assertEqual(self.found(text, names=names), [])
+                self.assertEqual(self.found(text, names=()), [])
+        for text in (
+            "raoulh", "by raoulh", '"Melosik\\nraoulh"', f"{address} raoulh", f"{address}/issues", f"{address}.git",
+            f"{address}-old", f"{address}2", f"{address}?a=b", f"https://{address}", f"www.{address}",
+            f"not{address}", "github.com/raoulh", "github.com/raoulh/other", "gitlab.com/raoulh/melosik",
+            "GitHub.com/raoulh/melosik", "github.com/Raoulh/melosik",
+        ):
+            with self.subTest(text):
+                # Without a name from the machine, as in the CI.
+                self.assertEqual(self.found(text, names=()), ["hw/pcb/b/b.kicad_sch:1: user name"])
+
+    def test_the_address_does_not_cover_the_rest_of_the_file(self):
+        text = '(gr_text "github.com/raoulh/melosik")\n(company "raoulh")\n(model "/home/raoulh/a.step")'
+        self.assertEqual(self.found(text, names=()), [
+            "hw/pcb/b/b.kicad_sch:2: user name",
+            "hw/pcb/b/b.kicad_sch:3: path of a home folder",
+            "hw/pcb/b/b.kicad_sch:3: user name",
+        ])
+
     def test_inside_the_archive_to_order(self):
         errors = self.found({"a.gtl": "G04 /home/abc/b.kicad_pcb*"}, "hw/pcb/b/fab/b-gerbers.zip")
         self.assertEqual(errors, ["hw/pcb/b/fab/b-gerbers.zip(a.gtl):1: path of a home folder"])

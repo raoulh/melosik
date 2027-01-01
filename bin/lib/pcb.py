@@ -51,6 +51,10 @@ PRIVATE = {
         r"/(?:home|Users)/[\w.-]+|(?<![\w.-])(?:/run)?/media/[\w.-]+|/root/|\b[A-Z]:[\\/]+Users\b", re.I),
     "e-mail address": re.compile(r"[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}\b"),
 }
+# The public address of the project, printed on the boards. Its owner is a name to refuse anywhere
+# else, a longer path or another site included. A line break in a KiCad text is the two characters \n.
+REPOSITORY = re.compile(r"(?:(?<=\\n)|(?<![\w./:@%~+-]))github\.com/raoulh/melosik(?![\w./:@%~+?#&=-])")
+OWNER = "raoulh"
 SHARED_ACCOUNTS = {"root", "runner", "user", "ubuntu", "debian", "kicad", "builder"}
 
 
@@ -267,9 +271,9 @@ def user_names(wt):
 def private_data(wt, names):
     """file:line and kind; the value itself stays out of a log that the CI publishes."""
     kinds = dict(PRIVATE)
-    if names:
-        kinds["user name"] = re.compile(
-            r"(?<![\w-])(?:" + "|".join(re.escape(n) for n in sorted(names)) + r")(?![\w-])", re.I)
+    kinds["user name"] = re.compile(
+        r"(?:(?<=\\n)|(?<![\w-]))(?:" + "|".join(re.escape(n) for n in sorted({OWNER, *names}))
+        + r")(?![\w-])", re.I)
     errors = []
     root = wt / "hw/pcb"
     for path in sorted(root.rglob("*")):
@@ -289,6 +293,7 @@ def private_data(wt, names):
             if b"\0" in data:
                 continue
             for number, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
+                line = REPOSITORY.sub(" ", line)
                 errors += [f"{label}:{number}: {kind}" for kind, r in kinds.items() if r.search(line)]
     return errors
 

@@ -681,7 +681,7 @@ In the radio, check the trim of its image with a silent stream:
 
 **As long as the driver is connected**, set the level before any sound: there is no limiter here, and
 the PC may put back its own level, up to 0 dB, each time the bridge comes back on the USB, after a plug,
-a flash or a restart. This does not concern resistors alone.
+a flash or a restart. With only resistors connected, none of this applies.
 
 - Connect it, swap it or remove it with everything off: sound stopped, USB out, then amp off.
 - Before the first plug, turn the notification sounds of the PC off and close its players, until the

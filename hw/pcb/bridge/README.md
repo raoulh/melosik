@@ -20,7 +20,7 @@ upper face, in sight once the board is on the amp. Under it, only the socket.
 | U3 | AP2112K-3.3 | C51118 | 3.3 V |
 | Y1 | ABM8-272-T3, 12 MHz | C20625731 | the crystal the RP2040 guide was tried with |
 | D1, D2, D3 | B5819W | C8598 | one for each source of 5 V: none feeds another |
-| LED1 | XL-2020RGBC-WS2812B | C5349955 | status light, colours in the order G, R, B |
+| LED1 | XL-2020RGBC-WS2812B | C5349955 | status light, colours in the order G, R, B, to be checked on the board |
 | J1 | HC-PM254-8.5H-2x20PZ | C22373925 | socket for the amp, 8.5 mm high, through the board |
 
 The whole list is in `fab/bridge-bom.csv`, but for J1, which is bought apart.
@@ -243,18 +243,18 @@ the full current of each setting, both with 3.3 V on each side. "At worst" adds 
 | 100 Ω | 12 mA | 2.94 V, 89.2 % | 2.86 V, 86.6 % | 83.9 % | 50 mA |
 | 120 Ω | 12 mA | 2.89 V, 87.6 % | 2.81 V, 85.2 % | 82.5 % | 47 mA |
 | **150 Ω** | **12 mA** | **2.82 V, 85.5 %** | **2.74 V, 83.2 %** | **80.4 %** | **44 mA** |
-| 150 Ω | 4 mA, the default of the chip | 2.77 V, 84.0 % | 2.52 V, 76.3 % | 73.8 % | 42 mA |
+| 150 Ω | 4 mA | 2.77 V, 84.0 % | 2.52 V, 76.3 % | 73.8 % | 42 mA |
 | 180 Ω | 12 mA | 2.75 V, 83.4 % | 2.68 V, 81.2 % | 78.5 % | 42 mA |
 
-- The sum: 15.6 mA for GP12, 26.9 mA for the three I2S lines, each high half of the time, and about 1.5 mA for GP8, GP9 and GP11
-  (estimated). The input of the amp is taken as a diode to its dead rail, 0.6 V, without any resistor in the amp; the 22 Ω counted in
-  the [board built by hand](../../bridge-board/README.md) would give 41 mA.
+- The sum: 15.6 mA for GP12, 26.9 mA for the three I2S lines, set to 4 mA by the firmware, each high half of the time, and
+  about 1.5 mA for GP8, GP9 and GP11 (estimated). The input of the amp is taken as a diode to its dead rail, 0.6 V, without any
+  resistor in the amp; the 22 Ω counted in the [board built by hand](../../bridge-board/README.md) would give 41 mA.
 - It is an average, with typical outputs: the data sheet gives no strongest one. 1 % on the resistors and 3.35 V on the board give
   45.1 mA, a diode of 0.3 V 48.5 mA. While the three I2S lines are high together it is about 71 mA, 54 mA of them from the I2S,
   whatever R13 is. The data sheet gives no averaging time: read literally, the peaks of about 71 mA exceed it, for 1.3 s at
   most, in this fault only. Accepted by judgement.
-- At 4 mA, the setting of the chip at reset, the high stays above the specified 70 %, even at worst. embassy sets a pin to
-  2 mA by default, for which nothing is computed here: the firmware has to set the 12 mA.
+- With GP12 at 4 mA, the high would stay above the specified 70 %, even at worst. The firmware sets the 12 mA itself: a pin for
+  which it sets nothing gets 2 mA from embassy, its library, and nothing is computed here for 2 mA.
 - R14 takes 10 mW, for a part of 62.5 mW. R13 is [C25082](https://jlcpcb.com/partdetail/25825-0402WGF1500TCE/C25082), 428,694 in
   stock, an extended part of the "promotional" list, which pays
   [no fee for its reel](https://jlcpcb.com/help/article/pcb-assembly-faqs) in Economic assembly; R14 is C11702, 17.7 million, already

@@ -51,7 +51,7 @@ the human.
 - Wired like the Amp4 for about $40. 9 to 24 V jack input (19 to 20 V advised): covers the 3S
   battery down to 3 V per cell.
 - It powers the Raspberry Pi back through its connector: from the bridge, connect only I2S,
-  I2C, ground and the 3.3 V to header pin 11 (booster); never the 5 V. Header pin 1 (3V3) is
+  I2C, ground and the 3.3 V to header pin 11 (booster); never feed its 5 V. Header pin 1 (3V3) is
   not needed.
 - No Linux driver: the bridge sets the MA12070P up over I2C (D-30). The `ma120x0p` driver
   (overlay `merus-amp`) of the Raspberry Pi kernel is not used.
@@ -456,7 +456,8 @@ A board carries the RP2040-Zero, soldered under it, and plugs onto the 40-pin he
 Pro. Schematic,
 values with their computation, parts and checks before ordering:
 [hw/bridge-board/README.md](../../hw/bridge-board/README.md). Built by hand on a
-prototyping board, no PCB yet. The I2S and I2C pins are those of the table above; the board also
+prototyping board; its successor is a real PCB, not ordered yet, which also takes the Amp4:
+[below](#bridge-board-to-order). The I2S and I2C pins are those of the table above; the board also
 wires the amp control pins:
 
 | Signal | RP2040 | RP2040-Zero pin | AMP Pro header pin | Between the two | RP2040 in reset, in BOOTSEL or without USB |
@@ -497,6 +498,35 @@ does not bring it out: no Amp4 on it.** The AMP Pro leaves pin 7 free. Before 12
 checked for continuity from "−" of its screw terminal to header pin 9
 ([first power-up](../../src/bridge/README.md#first-power-up-of-an-amp4)).
 
+### Bridge board to order
+
+The same bridge with a bare RP2040, ordered assembled at JLCPCB, for the AMP Pro **and** the Amp4:
+[hw/pcb/bridge/README.md](../../hw/pcb/bridge/README.md). Not ordered yet. Same GPIO, same resistors
+and same rule: the amp stays muted until the firmware runs. What differs from the board built by hand:
+
+- **Pin 7** goes to GP12 through 150 Ω, with 1 kΩ to GND: low, it mutes the power stage of the
+  Amp4 (HiFiBerry, "GPIO usage"). The Amp4 pulls it up to 3.3 V by about 10 kΩ, so left free it does not
+  mute: 0.298 V with 1 kΩ, 0.60 V with 2.2 kΩ (measured 2027-01-01), for a recommended low of 0.33 V at most.
+  150 Ω keeps the average sum of the RP2040 pins under its 50 mA if the amp loses its supply while it plays. The data
+  sheet gives no averaging time: read literally, the peaks of about 71 mA exceed it, for 1.3 s at most, in this fault
+  only. Accepted by judgement. The firmware sets GP12 to 12 mA
+  ([levels](../../hw/pcb/bridge/README.md#r13-and-r14-the-level-of-pin-7)).
+  The AMP Pro does not use this pin.
+- **Pins 2 and 4**, the 5 V of the amp, are connected, in one direction only: the RP2040 takes its
+  supply there through a diode, and nothing on the board feeds these pins. It is the load they are made
+  for, a few tens of mA instead of a Raspberry Pi. The RP2040 then runs as soon as the amp is
+  supplied, USB or not.
+- The 5 V of the amp, of the Luckfox and of a computer each have their own diode: none feeds another.
+- The 5 V of the amp is also on a 6-pin plug, for a radio without a battery. With a battery this plug
+  **stays empty**.
+- **Pins 1 and 17** stay open, and so does the solder jumper that could give them 3.3 V: on the Amp4 alone, pin 1
+  reads 0 V while the amp pulls pin 7 up to 3.3 V, so it makes its own (measured 2027-01-01, pin 17
+  not read; [detail](../../hw/pcb/bridge/README.md#solder-jumpers)).
+- Two USB sockets on the same lines, **one at a time**: the Luckfox, or a computer.
+- Every part, plug and button is on the face that looks up; only the 40-pin socket is under the board. With
+  the drawer out of the radio and the amp in it, the USB-C and the BOOT and RUN buttons are within
+  reach in the drawer without a battery. In the one with a battery, the amp comes out first.
+
 Wiring rules and open points:
 - No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio
   (datasheet p.5); how the AMP Pro feeds it is not published (oscillator or derived from
@@ -526,8 +556,8 @@ Wiring rules and open points:
   ([bench log](bench-log.md#error-registers-idle-and-playing), 2026-12-24) and the `0x04` left by
   the change of rate, which did not come back. The refusal, and the restart after a DC protection
   shutdown, are not yet checked on the board.
-- Do not connect the 5 V: the AMP Pro drives header pins 2 and 4 to power a Pi, and the
-  RP2040-Zero 5V pin is tied to USB VBUS. The hand-built bridge takes its power from USB only; the amp
+- On the board built by hand, **and with jumper wires**, do not connect the 5 V: the amp drives header pins 2 and 4 to
+  power a Pi, and the 5V pin of the RP2040-Zero (VBUS of a Pico) is tied to the USB. These bridges take their power from USB only; the amp
   has its own 9 to 12.6 V supply. The AMP Pro minimum is 9 V in its readme and 12 V in its
   manual: **to be measured** at 9.0 V.
 - Bench wiring: one GND wire, short, next to the I2S wires; the bridge board uses the eight

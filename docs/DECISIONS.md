@@ -10,6 +10,24 @@ with nothing to solder by hand. The plug of the Snooze board is on its upper fac
 parts: one face to assemble. The silkscreen of every board carries the Melosik logo and
 `github.com/raoulh/melosik`.
 
+## D-69 — Bridge board assembled by JLCPCB, its socket soldered by hand (2027-01-01): decided
+Five boards of `hw/pcb/bridge/` are ordered with every part soldered by JLCPCB but the 40-pin socket,
+which is bought apart and soldered by hand. Reason: the socket is on the other face than the parts,
+and two faces cost about $154 for five, in a panel still to be drawn, against $80 this way, $16 a
+board. Forty joints at 2.54 mm are easy by hand. Two boards assembled out of five would still cost
+$66. The order waits for the measurements of the Amp4
+([list](../hw/pcb/bridge/README.md#before-ordering)).
+
+No board is made for the light sensor nor for the encoder. Five sensor boards would cost about $24,
+$4.8 each, while the GY-302 module costs €2.40, is in hand and works. Five encoder boards would cost
+about $16 with a plug alone, $34 to 37 with the encoder soldered; the encoder is in hand, €3.00, and
+its cable is soldered on its five pins. The Standby and Snooze buttons have
+boards of their own, $21 to 24 and $25 to 28 for five of each with the switches soldered: ordered
+together, all the boards share the shipping.
+
+Prices computed from the rates of JLCPCB read on 2027-01-01, without shipping nor VAT: only its
+quote is final.
+
 ## D-67 — The radio comes in versions, all its files in the repository (2027-01-01): decided
 One chooses a supply (battery module, mains adapter alone, or PoE) and two options, each on its
 own: the Snooze button and the light sensor. PoE depends on a small module that fits cleanly inside

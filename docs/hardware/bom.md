@@ -3,6 +3,9 @@
 Prices read on 12 and 13 Dec 2026, unless another date is given or marked "estimated". Reconfirm before each order:
 stock and prices move (the ND91-4 first planned disappeared between two readings).
 
+The quantities are those of the full radio. **[Snooze]** and **[Light sensor]** mark the rows of an option, not bought
+for a radio without it: [what each option takes off](#options).
+
 ## Audiophonics
 
 Basket checked on 13 Dec 2026: everything "In stock", shipping announced for 15 Dec 2026.
@@ -39,11 +42,11 @@ Notes:
 
 | Reference | Item | Qty | Price read |
 |---|---|---|---|
-| Omron D2F-01F | snooze pad micro switch | 2 | €1.53 (TME), €1.84 (DigiKey) |
+| Omron D2F-01F | **[Snooze]** micro switch of the pad | 2 | €1.53 (TME), €1.84 (DigiKey) |
 | Omron B3F-4055 | 12 × 12 tactile button, standby | 1 | €0.48 (DigiKey) |
 | Bourns PEC11R-4215F-S0012 | spare encoder, 12 pulses per turn: it takes [`steps_per_notch = 1`](controls.md#volume-bourns-pec11r-encoder), the part bought 2 | option | £1.47 excl. VAT ([Farnell UK](https://uk.farnell.com/bourns/pec11r-4215f-s0012/incremental-encoder-2ch-12pulse/dp/2474845), seen in a search result of 2026-12-27, page not opened) |
 
-€3.5 to 4.2 for the three switches, excl. shipping. The standby cap is printed.
+€3.5 to 4.2 for the three switches, excl. shipping; €0.48 without Snooze. The standby cap is printed.
 
 ## Amazon
 
@@ -148,12 +151,12 @@ date they were read; "not read" means no vendor page was read, and the line is n
 
 | Item | Needed | Pack read | Price | Read |
 |---|---|---|---|---|
-| M3 × 5.7 heat-set insert, hole Ø4.0 × 6.7 mm | 30 | ruthex RX-M3x5.7, bag of 100 (3DJake) | €8.99 | 2026-12-22 |
+| M3 × 5.7 heat-set insert, hole Ø4.0 × 6.7 mm | 30, of which 4 **[Snooze]** | ruthex RX-M3x5.7, bag of 100 (3DJake) | €8.99 | 2026-12-22 |
 | ISO 10642 countersunk screw M3 × 8: chamber back, drawer, plinth | 14 | Audiophonics 10932, 2 bags of 10 at €1.90 | €3.80 | 2026-12-24 |
 | ISO 4762 cap screw M3 × 6: standby circuit | 2 | Audiophonics 14737, bag of 10 | €0.51 | 2026-12-24 |
 | ISO 4762 cap screw M3 × 8: screen clamp | 4 | Audiophonics 8109, bag of 10, last items | €0.60 | 2026-12-22 |
 | ISO 4762 cap screw M3 × 10: radiator | 4 | Audiophonics 6212, stainless, bag of 10 | €0.70 | 2026-12-24 |
-| ISO 4762 cap screw M3 × 16: snooze pad | 4 | Audiophonics 12328, black steel 8.8, bag of 10 | €1.80 | 2026-12-24 |
+| **[Snooze]** ISO 4762 cap screw M3 × 16: pad, stop and circuit | 4 | Audiophonics 12328, black steel 8.8, bag of 10 | €1.80 | 2026-12-24 |
 | ISO 7380-1 button head screw M3 × 10, **steel**: speaker | 6 | Audiophonics 6210, black steel 10.9, bag of 10 | €1.20 | 2026-12-24 |
 | M2.5 nut, 2 mm high: Luckfox (3), amp (2) | 5 | Audiophonics 10274, stainless DIN 934, bag of 10 | €0.70 | 2026-12-24 |
 | Female/female M3 × 12 mm standoff, for the Amp4 | 4 | Audiophonics 14754, brass, bag of 10 | €1.30 | 2026-12-24 |
@@ -163,8 +166,8 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | ISO 4762 cap screw M2.5 × 20: AMP Pro | 2 | | not read | |
 | M2.5 × 14 screw: Luckfox, its front right hole left empty | 3 | | not read | |
 | Foam 1 mm thick, behind the screen | 1 | | not read | |
-| Sealant for the chamber back and the wire hole, glue dot for the light sensor board | 1 each | | not read | |
-| Strip board 1.6 mm, for the snooze and standby circuits (standby: 34 × 24 mm) | 1 | | not read | |
+| Sealant for the chamber back and the wire hole; **[Light sensor]** glue dot for its board | 1 each | | not read | |
+| Strip board 1.6 mm, for the standby circuit (34 × 24 mm) and, **[Snooze]**, the snooze circuit (70 × 46 mm) | 1 | | not read | |
 
 - The speaker screws must be steel: the magnets of the ring stick to their heads. A stainless A2
   or A4 screw does not hold them: [how to tell](enclosure-a.md#screws-of-the-speaker). They go in
@@ -204,15 +207,30 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | 3 unprotected 18650 cells, 67 mm at most | about €18 (estimated) | module + cells budgeted at €46 |
 | 12.6 V 2 A mains adapter, 5.5 × 2.1 plug | €10 (estimated) | model not chosen |
 | 40-pin 0.5 mm pitch FFC ribbon, **200 mm**, not bought yet | estimated in the wiring line, price not read | for example [LCSC C6936368](https://www.lcsc.com/product-detail/C6936368.html), contacts on the same side (page read 2026-12-24, no price shown). Contact direction to be checked on the two connectors first. 250 mm if the connector cannot be reached: [enclosure-a.md](enclosure-a.md#choices-of-the-print) |
-| Ambient light sensor: BH1750 on a GY-302 module, received, measured on 2026-12-28 | €2.40 incl. VAT (BerryBase, read 2026-12-19) | I2C 0x23, [controls.md](controls.md#light-sensor); alternatives Adafruit 4681 €4.50, M5Stack U136 €6.50 (BerryBase, same day) |
-| Lead of the light sensor: four supple wires 26 to 28 AWG, 15 cm to the plug and 8 cm after it; Dupont housings 1×4 male, 1×4 female and 1×5 female with their contacts; two heat-shrink sleeves, three if the gauge has its own GND wire | in the wiring line | in hand, or ready-made Dupont wires held side by side by tape. To buy only if a housing is missing: [Pololu 1904](https://www.pololu.com/product/1904), 1×5, 10 for US$2.24; male contacts [Pololu 1931](https://www.pololu.com/product/1931), 100 for US$17.95 (both read 2026-12-28); female contacts under [Bridge board](#bridge-board). [Its route](enclosure-a.md#wires-of-the-light-sensor) |
-| Dust cover of the light sensor: 5 × 5 mm of clear adhesive tape, 0.055 mm thick | in the wiring line | any clear office tape in hand; the thickness is that of tesafilm crystal clear [57315](https://www.tesa.com/en-sg/industry/tesafilm-57315-crystal-clear.html), 15 mm × 10 m at [€2.73 incl. VAT](https://www.office-partner.de/tesa-klebefilm-15-mm-x-10-m-kristall-klar-309611), shipping from €5.99 (both read 2026-12-28) |
+| **[Light sensor]** Ambient light sensor: BH1750 on a GY-302 module, received, measured on 2026-12-28 | €2.40 incl. VAT (BerryBase, read 2026-12-19) | I2C 0x23, [controls.md](controls.md#light-sensor); alternatives Adafruit 4681 €4.50, M5Stack U136 €6.50 (BerryBase, same day) |
+| **[Light sensor]** Lead of the light sensor: four supple wires 26 to 28 AWG, 15 cm to the plug and 8 cm after it; Dupont housings 1×4 male, 1×4 female and 1×5 female with their contacts; two heat-shrink sleeves, three if the gauge has its own GND wire | in the wiring line | in hand, or ready-made Dupont wires held side by side by tape. To buy only if a housing is missing: [Pololu 1904](https://www.pololu.com/product/1904), 1×5, 10 for US$2.24; male contacts [Pololu 1931](https://www.pololu.com/product/1931), 100 for US$17.95 (both read 2026-12-28); female contacts under [Bridge board](#bridge-board). [Its route](enclosure-a.md#wires-of-the-light-sensor) |
+| **[Light sensor]** Dust cover of the light sensor: 5 × 5 mm of clear adhesive tape, 0.055 mm thick | in the wiring line | any clear office tape in hand; the thickness is that of tesafilm crystal clear [57315](https://www.tesa.com/en-sg/industry/tesafilm-57315-crystal-clear.html), 15 mm × 10 m at [€2.73 incl. VAT](https://www.office-partner.de/tesa-klebefilm-15-mm-x-10-m-kristall-klar-309611), shipping from €5.99 (both read 2026-12-28) |
 | Wires and connectors of the buttons and of the encoder | in the wiring line | parts and prices under [Bridge board](#bridge-board); no resistor, [controls.md](controls.md#pins) |
 | 2 × 2.2 kΩ I2C pull-ups, a jumper and a wire for the AMP Pro /ENABLE and booster | estimated in the wiring line | bench wiring, replaced by the [bridge board](#bridge-board); mandatory: the AMP-PRO V3.2 has no I2C pull-ups and stays off without /ENABLE low and the booster high; no level shifter ([audio.md](audio.md#usb-to-i2s-bridge)) |
 | Matt PLA filament, 2 spools of 1 kg: sand and black | €60 (estimated) | from Spectrum PLA Matte at €29.99 a spool, 3DJake, read 2026-12-24; brand and sand colour not chosen. The parts weigh 1.46 kg if printed solid, less with infill; supports are not counted. The material of the final enclosure (PETG or ASA) is still open. No fabric: the grille is printed |
 
 Innomaker HiFi AMP Pro, if it replaces the Amp4: $39 to 42 on the Innomaker site, excl.
 shipping.
+
+## Options
+
+The [budget](#budget) below is that of the full radio. Each option is taken off on its own; what it removes from the
+enclosure is in [enclosure-a.md](enclosure-a.md#bodies-without-an-option).
+
+| Left out | Rows | Read prices taken off |
+|---|---|---|
+| Snooze | 2 D2F-01F, €3.06 (TME) to €3.68 (DigiKey); the bag of M3 × 16, €1.80 | **€4.86 to 5.48** |
+| Light sensor | the GY-302 module | **€2.40** |
+| Both | | **€7.26 to 7.88** |
+
+Nothing is taken off for the rest: the bag of 100 inserts, the strip board and the two spools are bought anyway, and the
+wires, the housings, the tape and the glue have no price read. The pad and the stop are 37 g of filament, solid. The
+Luckfox end of the lead of the light sensor, its 1×5 housing, stays for the fuel gauge.
 
 ## Budget
 

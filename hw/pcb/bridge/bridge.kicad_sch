@@ -17895,7 +17895,7 @@
 				)
 			)
 		)
-		(property "Value" "470"
+		(property "Value" "100"
 			(at 243.84 217.23 90)
 			(effects
 				(font
@@ -17930,7 +17930,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C25117"
+		(property "LCSC" "C25076"
 			(at 243.84 214.63 0)
 			(hide yes)
 			(effects
@@ -17939,7 +17939,7 @@
 				)
 			)
 		)
-		(property "MPN" "0402WGF4700TCE"
+		(property "MPN" "0402WGF1000TCE"
 			(at 243.84 214.63 0)
 			(hide yes)
 			(effects

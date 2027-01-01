@@ -501,8 +501,9 @@ error: note whether it is.
     to 4.2 V and pin 10 low, then a new start. Then hold it low: the amp is cut and stays off, LED
     blinking red, since a low line also means an amp without supply. Release it: it starts again
     within 8 s.
-11. Current limit back to 3 A, connect the load, then the steps below; step 0 is for the
-    jumper wiring.
+11. Current limit back to 3 A. Before the load: `amixer -c bridge -- sset PCM -30dB`, then
+    `amixer -c bridge sget PCM` reads `[-30.00dB]`. **Anything else: stop.** Then connect the load,
+    then the steps below; step 0 is for the jumper wiring.
 
 ### First power-up of an Amp4
 
@@ -839,7 +840,8 @@ one that fails**. A reading marked "note only" has no limit and stops nothing. D
 (header pin 14); a scope on pin 12 is better than the meter where it is named.
 
 The amp is on the table, fed by the lab supply on its screw terminal, 12.0 V, current limit 3 A; the
-bridge is fed by the charger or the PC, never by the battery module. If the wires of that module are on
+bridge is fed by the charger or the PC, never by the battery module. On the JLCPCB board, unplug the
+4-pin plug of J2 before the charger or the PC goes on J7: they share the data lines. If the wires of that module are on
 the terminal, take them off first, and do its checks 7 to 10 again when they go back
 ([Battery to amp](../../docs/hardware/power.md#checks-before-the-first-power-up-on-battery)). "Amp off"
 is the output of the lab supply switched off, never a wire pulled from the terminal with the power on,
@@ -920,7 +922,7 @@ of the PC off and close its players. Then play only this file, except in step 7:
    - `poweroff` on the Luckfox, then pin 7; cut its supply, the amp still on, then pin 7 again.
 
    The Luckfox has written the firmware of its image into the bridge. So, the speaker still unplugged,
-   amp on, then the PC: `version=` is the one noted at the start of this step. **Another one: stop**,
+   unplug J2, then amp on, then the PC on J7: `version=` is the one noted at the start of this step. **Another one: stop**,
    no speaker, flash this firmware again. Then USB out and amp off, connect the speaker. Then steps 3
    to 5 with the PC: the level is set and read back before any sound, as step 3 says. The differences:
    - these readings do not exist, since the lines are not wired: pins 8, 10, 11 and 16, GP10,

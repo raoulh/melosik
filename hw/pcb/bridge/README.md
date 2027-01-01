@@ -74,11 +74,13 @@ Luckfox hide them, and the amp comes out first, with its board.
 | JP2 | closed | cut it to take the I2C off the amp |
 | **JP3, AMP 3V3 OPEN** | **open** | gives the 3.3 V of the board to header pins 1 and 17 |
 
-**JP3 stays open.** HiFiBerry does not say whether the Amp4 waits for 3.3 V from the Raspberry Pi. To
-know: read pin 1 against pin 9 on the Amp4 alone, [with wires](#amp4-under-12-v-pins-1-and-7).
-- About 3.3 V: the amp makes its own. Leave JP3 open: closed, two supplies would fight.
-- 0 V: leave it open as well, go no further and report the value. The amp may wait for 3.3 V there; a
-  drop of solder on JP3, everything unplugged, would then give it.
+**JP3 stays open, on both amps.**
+- Measured on the Amp4 alone ([readings](#amp4-measured-under-12-v)): header pin 1 at 0 V while pin 7 is pulled up
+  to 3.3 V. Pin 17 was not read.
+- Deduced: the amp makes a 3.3 V of its own, which it does not put on pin 1. It should need none from the
+  header, and nothing calls for a second supply there.
+- Not proven before the first power-up: the status line of the firmware then shows `amp=TAS5756M`, the amplifier
+  chip answers without JP3. If it does not, leave JP3 open and report it.
 
 Never close it with an AMP Pro.
 
@@ -88,7 +90,7 @@ Never close it with an AMP Pro.
 |---|---|---|---|
 | 12, 35, 40 | I2S: clock, left/right, data, 100 Ω each | used | used |
 | 3, 5 | I2C, 2.2 kΩ to 3.3 V | used | used |
-| 7 | GP12 through 100 Ω, 2.2 kΩ to GND | free, does nothing | low = power stage muted |
+| 7 | GP12 through 27 Ω (R13), 1 kΩ to GND (R14) | free, does nothing | low = power stage muted |
 | 8 | /ENABLE, through the transistor Q1 | used | not in the list of HiFiBerry |
 | 10, 11 | mute, booster, 10 kΩ to GND | used | not in the list |
 | 16 | /ERROR, 2.2 kΩ | used | not in the list |
@@ -100,7 +102,7 @@ The names of the Amp4 pins come from its
 
 - **Silent until the firmware says so.** In reset, blank or in BOOTSEL, the resistors to GND hold mute,
   booster and pin 7 low, and Q1 is off. The firmware raises GP12 only once the amp is set up and
-  plays.
+  plays. The Amp4 pulls pin 7 up by itself: R14 is what keeps it muted until then.
 - **Pins 2 and 4 do an AMP Pro no harm.** It drives them to power a Raspberry Pi; the board only takes
   current there, through a diode which lets none back. It uses a few tens of mA, where a Raspberry Pi
   takes hundreds. So the RP2040 runs as soon as the amp is supplied, even without USB: it then has no
@@ -134,14 +136,19 @@ board of 70 × 70 mm at least, so in a panel. These files are not made for it.
 
 ### Before ordering
 
-The boards are ordered on the measurements of the **Amp4**. They prove nothing for an AMP Pro: its own list
+The boards are ordered on the measurements of the **Amp4**. Two lists are left: [nothing powered](#amp4-nothing-powered) and
+[5 V under load](#amp4-5-v-under-load). They prove nothing for an AMP Pro: its own list
 comes first, before one of these boards is plugged on it.
 
 #### Find pin 1, on both amps
 
-Without counting pins: their numbers are known only once pin 1 is found. Amp **unplugged from everything**, meter on continuity.
-One probe stays on the − of the supply terminal, the other goes on each of the 40 pins in turn. Write down the
-places that beep. Seen from above, G beeps and · does not:
+Without counting pins: their numbers are known only once pin 1 is found. Amp **unplugged from everything**, meter on
+continuity. The eight ground pins beep with each other: no need of the supply terminal to find them.
+
+1. Find two pins that beep together, and leave one probe on the first.
+2. Put the other probe on each of the other pins in turn. Write down the places that beep, and the one of the first probe.
+
+Seen from above, G beeps and · does not:
 
 ```
 place    1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17 18 19 20
@@ -154,56 +161,84 @@ pin 1 →  ·  ·  ·  ·  G  ·  ·  ·  ·  ·  ·  ·  G  ·  ·  ·  ·  · 
   15 and 17: pins 6, 14, 20, 30 and 34.
 - **Pin 1 is in the row of 3, at the end that does not beep.** Mark it on the amp.
 - On the amp, the row of 3 must be the one towards the middle of the amp: the board is drawn for that.
-- **Any other pattern, or none: stop.** Do not power the amp, do not order, and report the places that beep.
+- **Any other pattern**: pins 2 and 4, or 1 and 17, may also beep together. Start again from another pair. If no pair
+  gives the eight places: stop, do not power the amp, do not order, and report the places that beep.
+
+Then check that pin 9 beeps with the − of the supply terminal. **Tighten its screw first**: a loose screw touches
+nothing, and no pin beeps. Put the probe on the tightened screw, or on a bare wire clamped under it. Still no beep: stop, do not
+power the amp, and report it.
 
 #### Amp4, nothing powered
 
-1. Pin 1, as above.
-2. Continuity from the header on top to the socket below, same numbers: at least 1, 3, 12, 35 and 40. One
-   missing: report it before ordering.
-3. Height of the plastic base of the 40 pins, 2.54 mm in the
+Done on 2027-01-01: pin 1 found, the ground pins beep with the − once the screw is tight, and the header on top beeps with
+the socket below. **Still to be measured:**
+
+1. Height of the plastic base of the 40 pins, 2.54 mm in the
    [3D model](../../vendor/README.md) of HiFiBerry, and length of the pins above it. The socket takes them through 8.5 mm of plastic.
    Another height moves the board by as much: report it before ordering.
-4. What the board will cover: its underside is 11.04 mm over the amp with that base. Anything above 10 mm
+2. What the board will cover: its underside is 11.04 mm over the amp with that base. Anything above 10 mm
    there leaves less than 1 mm: do not order. The 2 × 2 header is 1.3 mm outside the left edge of the board in the
    model: less than 1 mm on the amp, do not order.
 
-#### Amp4, under 12 V: pins 1 and 7
+#### Amp4, 5 V under load
 
-Only once pin 1 is found. Amp alone: **no speaker**, nothing on its header but the wires below.
+**Still to be measured**: the 5 V was read with nothing on it. Amp alone, **no speaker**, nothing on its header but two
+female Dupont wires. No probe on the header itself while the amp is supplied: **pins 2 and 4 carry 5 V**.
 
-How not to touch **pins 2 and 4, which carry 5 V**: they are the first two of the row of **5**. Pins 1, 7 and 9 are all in
-the row of **3**: pin 1 at its end, pin 9 at its first place that beeps, pin 7 just before pin 9 on the side of pin 1.
-Supply off, push a female Dupont wire on each of the three, and check with the meter that the one of pin 9
-beeps with the −. The meter and the resistor go on the far ends of the wires, which touch nothing else. No
-probe on the header itself while the amp is supplied; supply off before each change.
+1. Supply off. One wire on pin 2, the first of the row of **5**, at the end where pin 1 is. The other on pin 9, the first place
+   that beeps in the row of **3**. With the meter: the wire of pin 9 beeps with the −, the one of pin 2 does not.
+2. Two resistors of 220 Ω side by side between the far ends of the wires: about 45 mA, 0.11 W in each.
+3. Supply on, 12 V: voltage across the resistors. **Under 4.5 V: do not order**, report it.
 
-1. Supply on: voltage of pin 7 against pin 9, V0, and of pin 1 against pin 9 (see [JP3](#solder-jumpers)).
-   - V0 under 0.33 V: nothing pulls pin 7 up, R14 stays at 2.2 kΩ. Done.
-   - V0 above 3.3 V: stop, do not order, report it.
-2. Otherwise, supply off, 2.2 kΩ between the wires of pins 7 and 9, supply on: the same voltage, V1.
-   - V1 under 0.33 V: R14 stays at 2.2 kΩ.
-   - **V1 at 0.33 V or more: R14 is lowered before the order.** It must be at most
+4.5 V is a limit chosen here: D1 drops 0.6 V at most (at 1 A), which leaves 3.9 V, and the regulator needs 3.55 V, its
+3.35 V at most plus the 0.2 V it loses at 300 mA. This load stands for the board alone, not for what J6 can supply.
 
-     R14 = 2.2 kΩ × (V0 − V1) / V1 × 0.33 / (V0 − 0.33)
+#### Amp4, measured under 12 V
 
-     Take the largest of 1.5, 1.2 and 1 kΩ that is not above the result, and make `fab/` again. Example, V0 = 3.3 V
-     and V1 = 0.6 V: 1.1 kΩ at most, so 1 kΩ.
-   - Result under 1 kΩ (with V0 = 3.3 V, V1 above about 0.65 V): no value suits. Do not order, report V0 and V1.
+Read on 2027-01-01, amp alone, no speaker, nothing else on the header, black probe on pin 39:
 
-Why these limits. The amplifier chip takes pin 7 for low for sure up to 10 % of its 3.3 V, 0.33 V, and for high from
-90 %, 2.97 V ([TAS5756M](https://www.ti.com/lit/ds/symlink/tas5756m.pdf), 7.3). GP12 drives the pin through 100 Ω:
-
-| R14 | Pin 7 when GP12 is high, 3.3 × R14 / (R14 + 100 Ω) |
+| Header pin | Voltage |
 |---|---|
-| 2.2 kΩ | 3.16 V |
-| 1.5 kΩ | 3.09 V |
-| 1.2 kΩ | 3.05 V |
-| 1 kΩ | 3.00 V |
-| 0.9 kΩ | 2.97 V, the limit |
+| 2 | 5 V |
+| 1 | 0 V |
+| 7 | 3.3 V |
+| 7, with 2.2 kΩ to pin 9 | 0.60 V |
+| 7, with 1 kΩ to pin 9 | 0.298 V |
 
-This counts no loss in the RP2040, whose data sheet promises less: the high is measured on the finished board,
-in the steps of the firmware.
+Both readings of pin 7 with a resistor give the same pull-up in the amp: 9.9 and 10.1 kΩ to 3.3 V. **Left free, pin 7 does not mute
+the Amp4.**
+
+#### R13 and R14, the level of pin 7
+
+The amplifier chip ([TAS5756M](https://www.ti.com/lit/ds/symlink/tas5756m.pdf)) gives two pairs of limits, in parts of its 3.3 V:
+
+| | Low, at most | High, at least |
+|---|---|---|
+| thresholds (7.5, electrical characteristics) | 30 %, 0.99 V | 70 %, 2.31 V |
+| recommended (7.3, operating conditions) | 10 %, 0.33 V | 90 %, 2.97 V |
+
+The board aims at the second pair. The first is what the chip is specified to recognise.
+
+**Low: R14 = 1 kΩ**, on the amp side of R13 so that R13 adds nothing to it. RP2040 without supply, in reset or in
+BOOTSEL: **0.298 V, 9.0 %, measured**. At worst 9.7 %, computed with 5 % on the resistor of that reading, 1 % on R14
+and 1 µA of leakage in the RP2040. 2.2 kΩ leaves 18 %.
+
+**High: R13 = 27 Ω and GP12 set to 12 mA** in the firmware. GP12 gives about 3 mA. Computed with both supplies at 3.3 V; "typical" is read on
+figure 172 of the [RP2040 data sheet](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf), "guaranteed" comes from
+its table 646, 2.62 V at the full current of each setting:
+
+| GP12 set to | R13 = 100 Ω, typical | guaranteed | R13 = 27 Ω, typical | guaranteed |
+|---|---|---|---|---|
+| 4 mA, the default | 2.89 V, 87.6 % | 2.61 V, 79.2 % | 3.08 V, 93.4 % | 2.77 V, 83.8 % |
+| 8 mA | 2.93 V, 88.9 % | 2.79 V, 84.6 % | 3.13 V, 94.9 % | 2.97 V, 90.0 % |
+| 12 mA | 2.94 V, 89.2 % | 2.86 V, 86.6 % | **3.15 V, 95.4 %** | **3.05 V, 92.3 %** |
+
+- With 1 % on the resistors, 3.25 V on the board and 3.35 V taken for the amp, whose own is not published, 27 Ω still guarantees 89.5 %.
+- The price of 27 Ω: GP12 high into an amp without supply would give about 55 mA instead of 22, over the 50 mA the RP2040
+  allows for all its pins. The firmware keeps GP12 low until it sees the amp supplied.
+- R14 takes 10 mW, for a part of 62.5 mW. Both are parts the board already has: C25100 (217,946 in stock at JLCPCB) and C11702
+  (17.7 million), read 2027-01-01.
+- On an AMP Pro pin 7 is free: neither does anything there.
 
 #### AMP Pro, before a board goes on it
 
@@ -264,7 +299,7 @@ Board alone, on a table, its socket soldered. Everything is measured from above:
 and the 40 joints of the socket. The names of the lines used are beside the joints; the square one is pin 1.
 
 1. **Nothing plugged, ohmmeter.** No short (more than 100 Ω once the reading is still) between GND and each of: the pads 3V3 and VSYS, and
-   socket pin 2 (5V). Between the pad 3V3 and socket pin 1: open, JP3 is not closed. IO4 to GND: about 2.2 kΩ.
+   socket pin 2 (5V). Between the pad 3V3 and socket pin 1: open, JP3 is not closed. IO4 to GND: about 1 kΩ.
    Socket pins 6, 9, 14, 20, 25, 30, 34 and 39 to GND: 0 Ω.
 2. **Cable of J2**, with the meter: 5 V, D−, D+ and GND arrive where they should at its other end.
    Do not plug it.

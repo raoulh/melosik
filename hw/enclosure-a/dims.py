@@ -184,7 +184,7 @@ AMP4_WAYS = dict(x=128.01, z=5.0, screw_x=133.0,
 # Lower tray, over the floor of the body: nothing of the battery module under it.
 SHELF_MAINS = dict(z0=11.0, z1=14.0, y0=44.0, x0=123.0)
 # Bridge board with its RP2040, parts upwards, plugged on the header of the Amp4 by the socket under it: z, its
-# lower face above the upper face of the amp. Drawing of the board: docs/hardware/audio.md. high: of every part
+# lower face above the upper face of the amp. Drawing of the board: hw/pcb/bridge. high: of every part
 # over its upper face; plugs: x of each, mouth at plug_y; power: plug of its 5 V, in the second row; usb_c: edge,
 # middle and axis over the board of the socket for a computer; buttons: BOOT and RUN. free: room to keep over the
 # face of the amp; over: room of the wires of power above the front row, over the board; front: that of the others.

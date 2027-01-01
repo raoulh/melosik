@@ -283,7 +283,7 @@ What changes for the [drawer of the Amp4](enclosure-a.md#the-radio-without-a-bat
 | M2.5 × 10 screw, head Ø4.5 at most: Luckfox | 3 | [Audiophonics 13504](https://audiophonics.fr/en/button-head-screw/tbhc-buttonhead-screw-iso-7380-steel-109-black-m25x10mm-x10-p-13504.html), button head, bag of 10, last items. Its head is not on the page: **to be measured**. Otherwise a cap screw DIN 912, head Ø4.5: [Accu SSCF-M2.5-10-A2](https://accu-components.com/fr/vis-a-tete-cylindrique-a-douille-metrique/3806-SSCF-M2-5-10-A2), price not read | €1.40 incl. VAT the bag |
 | Supple AWG 22 wire, red and black, 150 mm each, two heat-shrink sleeves | 1 | the kind of [Battery to amp](#battery-to-amp) | not read |
 | Ready-made JST SH 1.0 mm leads, AWG 28, 305 mm, a contact at each end: 6 for the 5 V, 3 for the USB, 5 for the encoder, 2 for Standby. Cut in two for the short ones | 12 | JST [ASSHSSH28K305](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/ASSHSSH28K305/6009453), DigiKey, 20,990 in stock; €0.61 for one | €6.34 incl. VAT |
-| JST SH housings of 2, 4, 5 and 6 pins for these leads | 1 of each | DigiKey, in stock: [SHR-02V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-02V-S-B/759866) 67,723, [SHR-05V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-05V-S-B/759869) 9,067, [SHR-06V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-06V-S-B/759870) 459. **[SHR-04V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-04V-S-B/759868), for the USB: none**, 2,000 expected on 2027-01-18 | €0.48 |
+| JST SH housings of 2, 4, 5 and 6 pins for these leads | 2 of 2 pins, one at each end of the Standby cable; 1 of the others | DigiKey, in stock: [SHR-02V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-02V-S-B/759866) 67,723, [SHR-05V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-05V-S-B/759869) 9,067, [SHR-06V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-06V-S-B/759870) 459. **[SHR-04V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-04V-S-B/759868), for the USB: none**, 2,000 expected on 2027-01-18 | €0.60 |
 | Female housing 1×3, 2.54 mm, with three contacts: 5 V on the Luckfox | 1 | [Bridge board](#bridge-board) gives the kind | in the wiring line |
 
 Not bought for that radio: the UPS module and its cells, the 12.6 V adapter, the fuse, its holder and its
@@ -336,7 +336,7 @@ AMP Pro: about €45 less. The budget still counts the Amp4, but the prototype s
 AMP Pro, already in hand, and tries the Amp4 when it arrives (D-28).
 
 [Radio without a battery](#radio-without-a-battery), Amp4: €375, less €46 of module and cells, €10 of adapter and
-€7 of fuse and wires, plus €29 for the parts above: **about €341**, without shipping nor the AWG 22 wire, whose
+€7 of fuse and wires, plus €29.50 for the parts above: **about €342**, without shipping nor the AWG 22 wire, whose
 price is not read. The parts of the Snooze button are still counted in it: see [Options](#options).
 
 ## Links

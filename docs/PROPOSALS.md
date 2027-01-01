@@ -170,7 +170,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   first two points.
 - Decision of the human: yes, 2026-12-29. Task SQ-195.
 
-## P-14 — Stale instructions after D-56 and D-58, hook false positives    state: proposed
+## P-14 — Stale instructions after D-56 and D-58, hook false positives    state: approved 2027-01-01
 - Repository: melosik (`CLAUDE.md`, `.claude/skills/luckfox-bsp/SKILL.md`, `bin/verify`),
   claude-config (hook `subagent_sandbox`)
 - Revealed by: SQ-157, SQ-158 and SQ-160, orchestrator, 2026-12-28
@@ -197,6 +197,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   "waiting" has to send its final report with `SendMessage` (SQ-236). Proposal: the agents keep it for
   the final report and say "waiting" with `SendMessage`.
 - Impact: no task blocked. An agent on the board config could wire the buttons to the wrong board.
+- Decision of the human: accepted on 2027-01-01, guard change in claude-config included. Task SQ-239.
 
 ## P-13 — The PC of the human verifies, GitHub accepts its result    state: approved 2026-12-27
 - Repository: melosik (`bin/verify`, `.github/workflows/verify.yml`, `docs/rules/`), and the

@@ -792,7 +792,7 @@ State as of 2027-01-02.
   SQ-12 is launchable.
 - Circuit boards: `bin/build <worktree> --target pcb` exports the files to order, and
   `bin/test <worktree> hw_pcb` checks them (P-20). SQ-238, what that check left over, is launchable.
-- Next radio: SQ-239 (reads of the guard), SQ-240 (slot of the light sensor), then SQ-243 (older
+- Next radio: SQ-239 (reads of the guard), SQ-240 (slot of the light sensor), then [SQ-243](tasks/SQ-243.md) (older
   holes of the guard), [SQ-244](tasks/SQ-244.md) (bridge) and [SQ-245](tasks/SQ-245.md) (checks).
 
 ## Watch points

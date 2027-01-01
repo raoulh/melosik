@@ -192,8 +192,8 @@ async fn main(spawner: Spawner) {
     let mute = Output::new(p.PIN_9, Level::Low);
     // The mute of an Amp4, also low to mute. It goes nowhere on the other boards.
     let mut amp4_mute = Output::new(p.PIN_12, Level::Low);
-    // The series resistor and the pull-down of this line divide its high: at the default 4 mA,
-    // too little of it is left on the pin of the amp.
+    // The series resistor and the pull-down of this line divide its high: at the 2 mA that
+    // `Output::new` leaves, too little of it is left on the pin of the amp.
     amp4_mute.set_drive_strength(Drive::_12mA);
     // Pulled down: only the pull-up of a supplied amplifier raises it, and the bridge feeds
     // nothing into one that has no supply.

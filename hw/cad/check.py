@@ -20,13 +20,15 @@ from check_drawer import (check_amp_holes, check_amp_supply, check_button_wires,
                           check_vendor)
 from check_form import check_form
 from check_ring import check_ring
+from controls import heights, pill
 from envelopes import ENVELOPES
-from fixings import DRAWER_Y, FLOOR, light_relief
+from fixings import DRAWER_Y, FLOOR, light_relief, light_roof, light_seat
 from front import SPK_AT, hull, shell
 from measure import HW, OVERLAP, Report, overlap, spread
 from parts import BODIES, PARTS, PRINTED, kept
 from rear import PLATE, SPLIT, grille_holes, radiator_screws
 from shapes import *  # noqa: F403
+from snooze import bosses as snooze_bosses
 
 INSIDE = (56, 60, 60)  # a point of the acoustic chamber
 SKIN = 0.05  # mm, cut away so that two faces that touch are not measured
@@ -347,19 +349,32 @@ def check_feet(report, parts):
                                 f"(slots of the floor {need:.0f} mm2)")
 
 
+def option_places():
+    """Where each option stands in a body that has it. Not read from a body: one whose option could not be
+    left out would show no difference with the full one, and nowhere to look."""
+    outer = hull()
+    return {
+        "snooze": pill(PAD, PAD["rim"], heights(outer)["pad"], FAR) + snooze_bosses(outer)[0],
+        "light_sensor": sum(light_seat(outer), cyl_z(LIGHT["x"], LIGHT["y"], LIGHT["d"], light_roof(outer), FAR)),
+    }
+
+
 def check_closed(report, name, body, changed):
     """Nothing but the plain wall where an option was: no hole left, nothing hanging under it."""
-    plain, missing, extra = shell(), 0.0, 0.0
+    plain, places = shell(), option_places()
     # The dish of the knob and the material under it, in every body, reach over the seat of the light sensor.
-    knob = cyl_z(KNOB["x"], KNOB["y"], KNOB["land"] + SKIN, -FAR, FAR)
-    for piece in changed.solids():
-        b = piece.bounding_box()
-        place = box(b.min.X, b.max.X, b.min.Y, b.max.Y, b.min.Z, FAR) - knob
-        here, wall = body & place, plain & place
-        missing += sum(solid.volume for solid in (wall - here).solids())
-        extra += sum(solid.volume for solid in (here - wall).solids())
-    report.add(max(missing, extra) <= OVERLAP,
-               f"{name}: plain wall where the option was ({missing:.2f} mm3 missing, {extra:.2f} mm3 too many)")
+    knob = cyl_z(KNOB["x"], KNOB["y"], KNOB["land"] + SKIN, heights(hull())["encoder"] - SKIN, FAR)
+    spots = {f"at the place of {option}": [places[option]] for option in BODIES[name]}
+    for where, pieces in (spots | {"where it differs from the full body": changed.solids()}).items():
+        missing, extra = 0.0, 0.0
+        for piece in pieces:
+            b = piece.bounding_box()
+            place = box(b.min.X, b.max.X, b.min.Y, b.max.Y, b.min.Z, FAR) - knob
+            here, wall = body & place, plain & place
+            missing += sum(solid.volume for solid in (wall - here).solids())
+            extra += sum(solid.volume for solid in (here - wall).solids())
+        report.add(max(missing, extra) <= OVERLAP,
+                   f"{name}: plain wall {where} ({missing:.2f} mm3 missing, {extra:.2f} mm3 too many)")
     if "snooze" in BODIES[name]:
         probe = cyl_z(PAD["x"], PAD["y"], 1, 90, FAR)
         thick = overlap(body, probe) / (np.pi / 4)

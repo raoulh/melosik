@@ -207,6 +207,9 @@ mod tas {
 /// published: this covers the highest of its possible values, and is not yet measured. The
 /// measurement that sets it is in `src/bridge/README.md`, "First power-up of an Amp4".
 pub const TAS5756M_TRIM_HALF_DB: i16 = -3;
+/// Volts RMS of the Amp4 at 0 dBFS without the trim: 26 dBV and its typical tolerance of 1 dB,
+/// not yet measured. The trim is computed from it, so the two change together.
+pub const TAS5756M_FULL_SCALE_V: f64 = 22.4;
 const _: () = {
     let full = tas::VOL_0DB as i16 - TAS5756M_TRIM_HALF_DB;
     let lowest = full - 2 * (volume::MIN / volume::DB);
@@ -515,7 +518,7 @@ mod tests {
     }
 
     /// Register code of the TAS5756M at the full level of the host.
-    const TAS_FULL: u8 = 0x30 + 3;
+    const TAS_FULL: u8 = (0x30 - TAS5756M_TRIM_HALF_DB) as u8;
 
     fn position(s: &Seq, op: Op) -> usize {
         s.as_slice().iter().position(|o| *o == op).unwrap()
@@ -675,11 +678,12 @@ mod tests {
 
     /// The voltages are those of "Voltage at full scale" in `docs/hardware/audio.md`.
     #[test]
-    fn the_amp4_is_never_louder_than_the_amp_pro() {
+    fn the_trim_brings_the_amp4_just_under_the_amp_pro() {
         let amp_pro = 19.8_f64;
-        let amp4_highest = 22.4 * 10_f64.powf(f64::from(TAS5756M_TRIM_HALF_DB) / 40.0);
-        assert!(amp4_highest <= amp_pro);
-        assert!(amp4_highest > amp_pro / 10_f64.powf(1.0 / 20.0));
+        let trim = 10_f64.powf(f64::from(TAS5756M_TRIM_HALF_DB) / 40.0);
+        let amp4 = TAS5756M_FULL_SCALE_V * trim;
+        assert!(amp4 <= amp_pro);
+        assert!(amp4 > amp_pro / 10_f64.powf(1.0 / 20.0));
     }
 
     #[test]

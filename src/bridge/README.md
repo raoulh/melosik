@@ -262,7 +262,7 @@ The Amp4 has one control line, on header pin 7, which the AMP Pro leaves free:
 
 | Line | RP2040 | Amp4 header pin | Levels at the RP2040 |
 |---|---|---|---|
-| mute | GP12, output, moves with GP9 | 7 (GPIO4 of the Pi) | low = power stage muted, high = playing |
+| mute | GP12, output, moves with GP9 | 7 (GPIO4 of the Pi), 100 Ω in series, 2.2 kΩ to GND on the amp side | low = power stage muted, high = playing |
 
 GP8, GP9, GP11 and GP12 are low from the first instructions on. Before that, in reset, in BOOTSEL
 and without USB power, pull-downs on the board or on the wires must hold them low. On a board
@@ -443,8 +443,9 @@ error: note whether it is.
 
 1. Bridge board alone, unpowered: continuity from GP9 to header pin 10, GP10 to pin 16 and GP11
    to pin 11 (a series resistor shows its value); JP1 closed, about 100 Ohm from GP1 to pin 40,
-   GP2 to pin 12 and GP3 to pin 35; none from GP8 to pin 8, none from any of the seven pins to
-   3V3 or to GND (pull resistors show their value).
+   GP2 to pin 12, GP3 to pin 35, and GP12 to pin 7 on a board that wires it; none from GP8 to
+   pin 8, none from any of these pins to 3V3 or to GND (pull resistors show their value, 2.2 kOhm
+   from pin 7 to GND).
 2. Bridge board alone, a 10 kOhm resistor from header pin 8 to 3V3 in place of the amp's pull-up.
    Plug the USB with BOOTSEL held: pins 10 and 11 low, pin 8 high. Pin 8 low here means that the
    transistor conducts while the RP2040 is in reset: stop.
@@ -452,7 +453,8 @@ error: note whether it is.
    which keeps them low without an amp: pin 11 high, pin 10 low, pin 8 low. Pin 8 high means that
    the transistor does not conduct: stop.
 4. Copy `melosik-bridge-grb.uf2` and check that `/dev/ttyACM0` shows `booster=`. Unplug the USB,
-   remove the resistor.
+   remove the resistor. The same image fits a board with a 16 MiB flash: it declares 2 MiB and uses
+   no more.
 5. Amp alone, 12.0 V, current limit 0.5 A, no load, not connected to the bridge: pins 8, 10, 11
    and 16 as in the first row. Pin 8 or pin 16 different: note it before going on. Switch off.
 6. Connect the amp. Amp supply first, then the bridge from a USB charger, which is no host: the
@@ -481,63 +483,116 @@ the speaker counts on it. Needed: a lab supply, a battery-powered multimeter, a 
 
 Connect, by one of the two:
 
-- **The bridge board with pin 7 wired**, on the 40-pin header of the Amp4. A current firmware is
-  written first, on a table, without an amp. Its USB-C socket and its plug to the Luckfox share the
-  same lines: one of the two at a time.
+- **A bridge board that wires pin 7**, on the 40-pin header of the Amp4. Write a current firmware
+  first (`melosik-bridge-grb.uf2`), on a table, without an amp. Its solder jumper JP3, to pins 1
+  and 17, stays open.
 - **Wires**, as short as possible, with GP8 to GP11 and header pins 1, 2, 4 and 17 unconnected:
 
   | RP2040 | GP1 | GP2 | GP3 | GP6 | GP7 | GP12 | GND |
   |---|---|---|---|---|---|---|---|
   | Amp4 pin | 40 | 12 | 35 | 3 | 5 | 7 | 9 |
-  | Between | 100 Ω | 100 Ω | 100 Ω | direct | direct | direct, and 10 kΩ from pin 7 to GND | direct |
+  | Between | 100 Ω | 100 Ω | 100 Ω | direct | direct | 100 Ω, and 2.2 kΩ from pin 7 to GND | direct |
 
-  The 10 kΩ goes on the amp side: it keeps the amp muted when the wire comes off.
+  The 2.2 kΩ goes on the amp side: it keeps the amp muted when the wire comes off.
+
+**The USB-C socket of the bridge board and its plug to the Luckfox share the same lines: one of the
+two at a time, never both.**
+
+**In a radio, pin 7 must be wired**: without it the amp is not muted until its registers are
+written, at full level.
 
 Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
 
-1. **Nothing powered.** The Amp4 has a second header on top: find pin 1 of the one in use with the
-   ohmmeter, from a ground pin. No short from pins 3, 5, 7, 12, 35 and 40 to GND, nor between two
-   of them. Check + and − of the supply leads against the marks of the screw terminal.
-2. **Amp alone**, nothing on its header, 12.0 V, limit 0.5 A. Note the current, and the voltages on
-   pins 1, 2, 3, 5 and 7 against pin 9. Pin 3, 5 or 7 above 3.6 V: stop, the RP2040 does not bear
-   it. Pins 3 and 5 at 0 V or floating: 2.2 kΩ from each to the bridge 3V3 (the bridge board has
-   them). Switch off.
-3. **Bridge connected**, supply, then USB from the PC. Within 2 s the
-   [status line](#diagnostics) shows `amp=TAS5756M@` and `0x4C` to `0x4F`, `state=ok`,
-   `mute-line=held`. Pin 7 is under 0.3 V. `amp=none`: stop, and use the
-   [scan tool](#i2c-scan-tool), which keeps this amp muted. If pin 1 read 0 V in step 2, the amp may
-   need 3.3 V from the bridge on pins 1 and 17, which HiFiBerry does not publish.
-4. **Mute line.** Make the test sound and play it:
+1. **Nothing powered.**
+   - The Amp4 has a second header on top: find pin 1 of the one in use with the ohmmeter, from a
+     ground pin.
+   - Pins 3, 5, 7, 12, 35 and 40: no short to GND, nor between two of them. About 2.2 kΩ from pin 7
+     to GND is the resistor above (R14 of the bridge board), not a short.
+   - Check + and − of the supply leads against the marks of the screw terminal.
+2. **Amp alone**, nothing on its header, 12.0 V, limit 0.5 A until step 6.
+   - Note the current, and the voltages on pins 1, 2, 3, 5 and 7 against pin 9.
+   - Pin 3, 5 or 7 **above 3.6 V: stop**, the RP2040 does not bear it.
+   - Pin 1 **at 0 V: stop** and report it, connect nothing to pins 1 and 17. The amp may expect
+     3.3 V there, which HiFiBerry does not publish.
+   - Pins 3 and 5 at 0 V or floating: 2.2 kΩ from each to the bridge 3V3 (the bridge board has
+     them).
+   - Switch off.
+3. **Bridge connected**, amp supply, then USB from the PC.
+   - Within 2 s the [status line](#diagnostics) shows `amp=TAS5756M@` and `0x4C` to `0x4F`,
+     `state=ok`, `mute-line=held`. **`amp=none`: stop**, and use the
+     [scan tool](#i2c-scan-tool), which keeps this amp muted.
+   - Pin 7: under 0.3 V.
+   - `echo bootsel > /dev/ttyACM0`: nothing drives pin 7 any more, still under 0.3 V. From 0.3 to
+     0.99 V, note it: the amp pulls the line up, and still reads it low (30 % of 3.3 V, TAS5756M
+     datasheet, 7.5). **Above 0.99 V: stop**, the 2.2 kΩ must be lower.
+   - Unplug the USB and plug it again.
+4. **Mute line.** If the multimeter is not specified at 1 kHz on AC volts, write 400 instead of
+   1000:
 
        sox -n -r 48000 -b 24 -c 2 sine-30.wav synth 120 sine 1000 gain -30
        amixer -c bridge sset PCM 0dB
        aplay -D hw:CARD=bridge,DEV=0 sine-30.wav
 
-   Pin 7 goes to about 3.3 V and `mute-line=released`; when the sound ends, both come back. With
-   wires: unplug GP12 during the sound, the AC voltage at the speaker terminals must vanish. If it
-   does not, pin 7 does not mute this amp: note it, the registers still do.
-5. **Gain.** During the sound, read the voltage between the two terminals of one output, then of
-   the other. Both terminals are live: never a grounded probe.
-   - DC: 15 mV at most (datasheet, 26 dBV). Above 50 mV: stop, no speaker on this amp.
-   - AC, the higher of the two, V: the level at full scale is V0 = 31.6 × V.
+   - During the sound: pin 7 at about 3.16 V, `mute-line=released`.
+   - With wires: unplug GP12 during the sound, the AC voltage at the speaker terminals must vanish.
+     If it does not, pin 7 does not mute this amp: note it, no radio before an answer.
+   - When the sound ends: pin 7 under 0.3 V, `mute-line=held`.
+5. **Gain.** A wrong mixer level gives a wrong gain, and a second measure does not show it. So
+   first, the sound playing:
+   - `amixer -c bridge sget PCM` reads `[0.00dB]`. **Anything else: stop.**
+   - `echo d > /dev/ttyACM0` answers `0x3d=0x33 0x3e=0x33`, that is 0x30 less
+     `TAS5756M_TRIM_HALF_DB`. **Anything else: stop** (0xff: the sound has ended, play it again).
 
-   | V | Meaning | Then |
-   |---|---|---|
-   | above 0.627 V | louder than the AMP Pro: the limiter does not protect the speaker | correct before any speaker |
-   | 0.47 to 0.627 V | amp set to 26 dBV | correct only to gain the last dB |
-   | 0.24 to 0.30 V | amp set to 20 dBV: safe, about 7 dB quieter than the AMP Pro | correct |
-   | anything else | not explained | stop |
+   Then, between the two terminals of one output, then of the other. Both terminals are live: never
+   a grounded probe.
+   - DC: 15 mV at most at 26 dBV, 10 mV at 20 dBV (datasheet). More: note it, no speaker before an
+     answer. **Above 50 mV: stop**, no speaker on this amp.
+   - AC, the higher of the two, V:
 
-   To correct: the new `TAS5756M_TRIM_HALF_DB` of `core/src/amp.rs` is the current one plus
-   40 × log10(19.8 / V0), rounded down, in half decibels. From −3, 0.53 V gives −1 and 0.27 V
-   gives 11. Build, flash, measure again: V must stay under 0.627 V. The config of the radio does
-   not change.
-6. **Speaker.** `amixer -c bridge -- sset PCM -30dB`, stop in order, connect the speaker, start in
-   order, play music and go up slowly, to −16 dB at most: the limiter and the high-pass filter are
-   in the radio, not in the PC. Note any noise at start, pause, end and when USB is unplugged.
+     | V | Meaning | Then |
+     |---|---|---|
+     | **above 0.627 V** | louder than the AMP Pro: the limiter does not protect the speaker | **stop**: no speaker, no radio before the correction below |
+     | 0.47 to 0.627 V | amp set to 26 dBV | go on; a correction gains 1.5 dB at most |
+     | 0.24 to 0.30 V | amp set to 20 dBV: safe, about 7 dB quieter than the AMP Pro | go on, or correct |
+     | **anything else** | not explained | **stop** |
+
+   To correct, in `core/src/amp.rs`, both constants together:
+   - `TAS5756M_FULL_SCALE_V` = 37.6 × V, V read with the registers at 0x33: 31.6 from −30 dBFS to full
+     scale, and the 1.5 dB of the trim taken out.
+   - `TAS5756M_TRIM_HALF_DB` = 40 × log10(19.8 / `TAS5756M_FULL_SCALE_V`), rounded down, then 1 less
+     for the error of the meter. 0.53 V gives 19.9 and −2; 0.27 V gives 10.2 and 10.
+   - Build, flash, do the whole of step 5 again. The registers now read 0x30 less the new trim
+     (0x32 for −2, 0x26 for 10), and V is 0.55 to 0.60 V. **Anything else: stop.**
+   - **Merge the correction, and install an image that has it, before the amp goes into a radio**:
+     at its start the radio writes the firmware of its image back into the bridge.
+6. **Speaker.** The limiter and the high-pass filter are in the radio, not in the PC: here only the
+   mixer protects the speaker.
+   - `amixer -c bridge -- sset PCM -30dB`
+   - Stop, connect the speaker, start, in the order above.
+   - **Set −30 dB again**, the PC may have put its own level back:
+     `amixer -c bridge -- sset PCM -30dB`
+   - `amixer -c bridge sget PCM` reads `[-30.00dB]`. **Anything else: stop, no sound.**
+   - Only now, raise the current limit to 3 A: an amp short of current may reset, and comes back at
+     full level.
+   - Play `sine-30.wav`: very faint, clean.
+   - Play music and go up slowly, **to −16 dB at most**.
+   - Note any noise at start, pause, end and when the USB is unplugged.
 
 Then [Supplies in any order](#supplies-in-any-order), step 9, before the amp goes into a radio, where
 both supplies start at once.
+
+In the radio, check the trim of its image with a silent stream:
+
+    /etc/init.d/S99melosik stop
+    amixer -c bridge sset PCM 0dB
+    aplay -D hw:CARD=bridge,DEV=0 -f S16_LE -r 48000 -c 2 -d 30 /dev/zero &
+    stty -F /dev/melosik-bridge raw -echo
+    head -n 5 /dev/melosik-bridge
+    amixer -c bridge -- sset PCM -30dB
+
+- The last line shows `volume=0.00dB`, and `0x3d` and `0x3e` at 0x30 less the trim. **Anything else:
+  play nothing**, the image has another trim.
+- `/etc/init.d/S99melosik start`
 
 ### Steps
 

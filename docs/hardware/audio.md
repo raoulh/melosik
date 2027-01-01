@@ -208,7 +208,8 @@ voltage measured at the terminals of the AMP Pro (below): 6.6 V RMS and 11 W int
 threshold of the highest reading, less 0.3 dB for the multimeter, whose error is not known.
 
 It holds for the Amp4 too, because the bridge lowers that amp by a fixed 1.5 dB
-(`TAS5756M_TRIM_HALF_DB` in `src/bridge/core/src/amp.rs`). The Amp4 is not measured: 1.5 dB brings
+(`TAS5756M_TRIM_HALF_DB` in `src/bridge/core/src/amp.rs`, computed from `TAS5756M_FULL_SCALE_V` next
+to it). The Amp4 is not measured: 1.5 dB brings
 the highest reading of its datasheet, 26 dBV + 1, to 18.9 V RMS at full scale, 0.4 dB under the
 AMP Pro, and to 10.0 W at the threshold, 0.8 dB under 12 W. That ±1 dB is only typical, so the gain
 is measured before a speaker is connected.
@@ -484,8 +485,12 @@ wires the amp control pins:
   USB only, the amp by its own supply.
 
 The Amp4 is muted by header pin 7, GPIO4 of the Pi, low (HiFiBerry datasheet, "GPIO usage"): the
-bridge drives it from GP12, together with /MUTE. The board above does not bring it out, and the
-AMP Pro leaves pin 7 free.
+bridge drives it from GP12, together with /MUTE, through 100 Ω; driven high, the pin reads about
+3.16 V. On the amp side, 2.2 kΩ to GND keeps it low while nothing drives it. Whether the Amp4 pulls
+this line up is not published: against 10 kΩ to 3.3 V, 2.2 kΩ leaves 0.6 V, under the 0.99 V of a low
+level (30 % of DVDD, TAS5756M datasheet, 7.5), where 10 kΩ would leave 1.65 V. An Amp4 needs this wire
+in a radio: without it, it is at full level until its registers are written. The board above does not
+bring it out, and the AMP Pro leaves pin 7 free.
 
 Wiring rules and open points:
 - No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio

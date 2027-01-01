@@ -489,6 +489,35 @@ ledge by its own tape only; the leaves of the snooze pad, preloaded by 0.3 mm, w
 drawer, between each front bore of the UPS module and the front edge of the floor: check that it is whole and that the supplied
 head goes up to the cone by itself.
 
+### Bodies without an option
+
+The Snooze button and the light sensor are options, each on its own (D-67). The top of a radio without one is closed there,
+as thick as the rest: nothing is drilled nor blanked. Four bodies, **one to print**; every other part is the same for all, and
+the standby button and the encoder are in all of them.
+
+| File | Snooze | Light sensor | Mass, solid (g) |
+|---|---|---|---|
+| `a-body` | yes | yes | 936 |
+| `a-body-no-snooze` | no | yes | @NS@ |
+| `a-body-no-light-sensor` | yes | no | @NL@ |
+| `a-body-no-snooze-no-light-sensor` | no | no | @NN@ |
+
+What each option left out removes:
+
+| | Without Snooze | Without the light sensor |
+|---|---|---|
+| In the body | opening of the pad, its rim, four bosses | Ø3.5 hole, the two grooves and their stop |
+| Printed parts | `a-snooze-pad`, `a-snooze-stop`, and the [test piece](#test-pieces) of the leaves | none |
+| Screws and inserts | 4 M3 × 16, 4 of the 30 inserts | none |
+| Bought parts | 2 D2F-01F, the 70 × 46 mm strip board | GY-302, its wire from ADDR to GND, its tape, its dot of glue |
+| Wires | the Snooze wire, 25 cm, pin 4 of J2 left empty; the GND bridge of 10 cm from the encoder to snooze | the lead with its 1×4 plug; on the tail, VCC and the GND of the sensor. The 1×5 housing on the Luckfox stays, for [the gauge](#wires-of-the-light-sensor) |
+| [Assembly](#assembly-order) | step 1: only the two standby [inserts under the top](#inserts-of-the-top); before step 7: no snooze circuit to solder; step 7: stop after the standby circuit | step 6, and its plug in step 10 |
+
+- The notch of `a-chamber-back` for the slot of the sensor stays in every version: it is the same part.
+- The supports under the opening of the pad go with it. Those of the dish of the knob stay.
+
+Prices taken off: [bom.md](bom.md#options).
+
 ### Notch of the printed rear cap
 
 The rear edge of the plate of the cells stands out of the drawer by 1.7 mm, in front of the free edge of the left wall
@@ -512,7 +541,7 @@ boards.
 M3 × 5.7 heat-set inserts in Ø4.0 × 6.7 mm holes, with 2 mm of wall: diameter from the vendor page of
 the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 1 mm), both read
 2026-12-22 and listed in [hw/vendor/README.md](../../hw/vendor/README.md). 30 inserts: 6 speaker,
-4 radiator, 6 chamber back, 4 drawer, 4 plinth, 4 snooze, 2 standby.
+4 radiator, 6 chamber back, 4 drawer, 4 plinth, 4 snooze, 2 standby. 26 [without Snooze](#bodies-without-an-option).
 
 | Use | Number | Screw | Into |
 |---|---|---|---|
@@ -608,7 +637,7 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
 
 ### Inserts of the top
 
-Six inserts are set from below, under the top: four for snooze, two for standby. The floor of the body is in the way
+Six inserts are set from below, under the top: four for snooze, two for standby, these two alone without Snooze. The floor of the body is in the way
 of an iron. Bare body: the heights are given by `hw_cad`, over a tool of Ø6; the last line is the edge of the
 body, Y 125, less the Y of the holes:
 
@@ -769,6 +798,9 @@ If the tail is found outside the reserve, change `TAIL` in `dims.py` before prin
 clamp.
 
 ## Assembly order
+
+For the full radio. What to skip without Snooze or without the light sensor:
+[bodies without an option](#bodies-without-an-option).
 
 1. **Body**: the inserts, each from its own side, the six [under the top](#inserts-of-the-top) first.
 2. **Radiator** on the chamber back, with its gasket and 4 screws; then the back into the body, with

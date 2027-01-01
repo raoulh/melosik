@@ -42,8 +42,9 @@ the human.
 - Price: €84.90 at Audiophonics (ref 19117), $64.90 at HiFiBerry.
 - **To be checked**: the battery drops to 9 V and HiFiBerry states 12 V minimum. If the board
   does not hold over the whole discharge, take the AMP Pro or the Louder HAT.
-- **Before it plays**: the limiter threshold of the board config is for the AMP Pro and lets too
-  much through on this amp; [set it lower first](#high-pass-filter).
+- **Before a speaker is connected**: measure its gain, by
+  [its first power-up](../../src/bridge/README.md#first-power-up-of-an-amp4). The bridge lowers this amp
+  by 1.5 dB so that [one config fits both](#voltage-at-full-scale), on a gain not published.
 
 ### Innomaker HiFi AMP Pro
 
@@ -202,13 +203,15 @@ filters = [
 limiter.threshold_db = -9.5
 ```
 
-The threshold keeps a sine under 12 W while the tuning is not measured. −9.5 dBFS is for the
-AMP Pro, the amp of this board config: 6.6 V RMS and 11 W into 4 Ω, from the voltage measured at
-its terminals (below). That is the threshold of the highest reading, less 0.3 dB for the
-multimeter, whose error is not known. **It does not hold for the Amp4**, not measured, which could
-then give 14 W: before an Amp4 plays, set −10.5 dBFS or lower, then measure. At −10.2 dBFS, the
-first row below, it could already give 12.0 W, with no margin on a gain spread of ±1 dB that is
-only typical; −10.5 dBFS gives 11.2 W.
+The threshold keeps a sine under 12 W while the tuning is not measured. −9.5 dBFS comes from the
+voltage measured at the terminals of the AMP Pro (below): 6.6 V RMS and 11 W into 4 Ω. That is the
+threshold of the highest reading, less 0.3 dB for the multimeter, whose error is not known.
+
+It holds for the Amp4 too, because the bridge lowers that amp by a fixed 1.5 dB
+(`TAS5756M_TRIM_HALF_DB` in `src/bridge/core/src/amp.rs`). The Amp4 is not measured: 1.5 dB brings
+the highest reading of its datasheet, 26 dBV + 1, to 18.9 V RMS at full scale, 0.4 dB under the
+AMP Pro, and to 10.0 W at the threshold, 0.8 dB under 12 W. That ±1 dB is only typical, so the gain
+is measured before a speaker is connected.
 
 #### Voltage at full scale
 
@@ -231,12 +234,13 @@ down to stay under it:
 
 | Amp, reading | At 0 dBFS | At −30 dBFS | At −9.5 dBFS | Threshold for 12 W |
 |---|---|---|---|---|
-| Amp4, 26 dBV + 1 | 22.4 V RMS | 0.71 V | 7.5 V, 14.1 W | −10.2 dBFS |
-| Amp4, 26 dBV | 20.0 V RMS | 0.63 V | 6.7 V, 11.2 W | −9.2 dBFS |
+| Amp4, 26 dBV + 1, without the trim | 22.4 V RMS | 0.71 V | 7.5 V, 14.1 W | −10.2 dBFS |
 | **AMP Pro, measured at 200 Hz** | 19.8 V RMS | **0.627 V** | 6.6 V, 11.0 W | −9.2 dBFS |
 | **AMP Pro, measured at 1 kHz** | 19.5 V RMS | **0.618 V** | 6.5 V, 10.7 W | −9.1 dBFS |
 | AMP Pro, 25.6 dB over 1 V RMS | 19.1 V RMS | 0.60 V | 6.4 V, 10.2 W | −8.8 dBFS |
-| Amp4, 20 dBV | 10.0 V RMS | 0.32 V | 3.3 V, 2.8 W | −3.2 dBFS |
+| Amp4, 26 dBV + 1, lowered by 1.5 dB | 18.9 V RMS | 0.60 V | 6.3 V, 10.0 W | −8.7 dBFS |
+| Amp4, 26 dBV, lowered by 1.5 dB | 16.8 V RMS | 0.53 V | 5.6 V, 7.9 W | −7.7 dBFS |
+| Amp4, 20 dBV, lowered by 1.5 dB | 8.4 V RMS | 0.27 V | 2.8 V, 2.0 W | −1.7 dBFS |
 
 Measured on 2026-12-24: AMP Pro, speaker connected, 12 V supply, `PCM` at 0 dB, sines at −30 dBFS
 played by `aplay`, multimeter in AC volts between L+ and L−. In these two rows the −30 dBFS column
@@ -249,7 +253,9 @@ is the reading; the others are computed from it
   to 22 W with the AMP Pro, which is the limit with a tuning as computed and above it with a
   lighter radiator. For 12 W with a square wave too, the threshold is 3 dB lower.
 
-**Measure it first**, before any listening, on an amp not measured yet, the Amp4 included:
+**Measure it first**, before any listening, on an amp not measured yet. For the Amp4, follow
+[its first power-up](../../src/bridge/README.md#first-power-up-of-an-amp4) instead: what changes
+then is the trim of the bridge, never the threshold, which both amps share. For another amp:
 
 1. Set the mixer at 0 dB: `amixer sset PCM 0dB`, then read it back with `amixer sget PCM`.
 2. Play a 1 kHz sine at −30 dBFS. Through Melosik, with LMS at full volume and no replay gain, it
@@ -476,6 +482,10 @@ wires the amp control pins:
   [state of the lines](../../hw/bridge-board/README.md#state-of-the-lines).
 - Header pins 1, 2, 4 and 17 and the Zero 5V pin stay unconnected: the bridge is powered by
   USB only, the amp by its own supply.
+
+The Amp4 is muted by header pin 7, GPIO4 of the Pi, low (HiFiBerry datasheet, "GPIO usage"): the
+bridge drives it from GP12, together with /MUTE. The board above does not bring it out, and the
+AMP Pro leaves pin 7 free.
 
 Wiring rules and open points:
 - No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio

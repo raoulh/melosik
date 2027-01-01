@@ -2620,7 +2620,7 @@ chosen in the [settings](#settings-screen).
 
 ### Battery
 
-Drawn only on a device with `[battery]`. The state, the charge and `low` come from `BatteryView`
+Drawn only on a device with `[battery]` whose gauge has been found. The state, the charge and `low` come from `BatteryView`
 ([architecture.md](architecture.md#battery)): the UI chooses the words and the drawing, nothing else
 (`melosik-ui/src/view/battery.rs`, `ui/battery.slint`, `ui/battery_banner.slint`).
 

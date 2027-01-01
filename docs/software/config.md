@@ -50,10 +50,25 @@ Example files in the repository, both parsed by the tests of `melosik-config`:
   disable a feature.
 - A device that is configured but missing at start (no file, no GPIO line, no ALSA device)
   logs a `WARN` naming the key and the path, disables that feature, and the app goes on. The
-  audio output is retried every second. The battery gauge is looked for again every
-  `battery.poll_s`, with one `WARN` after three failed readings.
+  audio output is retried every second. So one config serves radios built with fewer parts:
+  [parts left out](#parts-left-out).
 - Paths are absolute. `~` and variables are not expanded, except the XDG defaults computed by
   the app.
+
+### Parts left out
+
+The config of the board describes every part. A radio built without one of them keeps that config,
+and the log names each missing part once per start.
+
+| Missing | What the radio does |
+|---|---|
+| battery gauge | no battery on the screen, no low battery, no choice of bar or percentage. `WARN battery: none found`. It is still looked for every `battery.poll_s`, and taken up if it answers later |
+| light sensor | as without `[light_sensor]`: the night follows the hours or the choice of the user, the brightness is fixed, and the settings offer neither "room" nor following the light |
+| Snooze button | nothing to detect, its key never comes: the screen repeats an alarm and stops it, Standby stops it |
+
+A gauge that breaks while the radio is off looks the same as no gauge: only the log tells. One that
+stops answering once it has, or that is there but cannot be read, shows as
+[not responding](architecture.md#battery) after three failed readings, with one `WARN`.
 
 ### Error messages
 
@@ -240,7 +255,8 @@ set by the user. The setting is not shown, a value saved before is ignored, and 
 
 A hidden sensor is still used: the screen follows the room and the night shows when the room is
 dark, until the user chooses the hours, always or never. The indicator of a hidden battery still
-shows. Without `[backlight]`, `[light_sensor]` or `[battery]` nothing is offered for them either.
+shows. Without `[backlight]`, `[light_sensor]` or `[battery]`, or without the sensor or the gauge
+they describe, nothing is offered for them either.
 
 ### `[battery]` (absent: no battery indicator)
 

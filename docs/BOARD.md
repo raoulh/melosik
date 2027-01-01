@@ -107,7 +107,6 @@ task file goes to `archive/tasks/`.
 | [SQ-136](tasks/SQ-136.md) | Mockup round 12: the app on a wide screen | merged (PR #109) | SQ-120 | ui-designer | the human's choices | ✅ | rounds 12, 15, 17 and 18 chosen; the wide layouts are in `SPEC-wide.md`, whose last table splits their code; the square menu is redrawn too |
 | [SQ-134](tasks/SQ-134.md) | Standby follows LMS, and the screen starts without a flash | merged (PR #104) | SQ-84, SQ-115 | implementer | reviewer, embedded-reviewer | ⏸ | human: power off and on from LMS, by day and by night (`scratch/SQ-134/notes.md`) |
 | [SQ-138](tasks/SQ-138.md) | Image: one command sets the time zone, the network time and the clock | merged (PR #107) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: the command on the board, and the RTC without power (`scratch/SQ-138/notes.md`) |
-| [SQ-232](tasks/SQ-232.md) | The body exists without the Snooze button and without the light sensor | in progress | — | hw-designer | hw-reviewer | 🔨 | four bodies from two options; the printed one does not move |
 | [SQ-223](tasks/SQ-223.md) | HE-AAC radios and files play at their full bandwidth | merged (PR #187) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board check in `scratch/SQ-223/notes.md`, about 31 min |
 | [SQ-230](tasks/SQ-230.md) | Short power cuts do not bring an older version back | merged (PR #186) | — | implementer | reviewer, embedded-reviewer | ⏸ | human: on-board check in `scratch/SQ-230/notes.md` (power cuts, serial console) |
 | [SQ-228](tasks/SQ-228.md) | A slow menu page no longer holds the keys | merged (PR #183) | — | implementer | reviewer | ⏸ | human: on-board check in `scratch/SQ-228/notes.md` (4 min), with a slow menu |
@@ -157,6 +156,8 @@ task file goes to `archive/tasks/`.
 | [SQ-139](tasks/SQ-139.md) | The app reads and changes the time settings of its device | merged (PR #120) | SQ-134, SQ-138 | implementer | reviewer, embedded-reviewer | ⏸ | human: zone and time changed on the board (`scratch/SQ-139/notes.md`), once SQ-142 has pages |
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
 | [SQ-238](tasks/SQ-238.md) | Leftovers of the board check: no test case for a failing `mkdir -p`, the old name of the repository in two docs | sq-238-pcb-leftovers | — | implementer-light | reviewer | 📋 | launch |
+| [SQ-241](tasks/SQ-241.md) | Check the next radio as a whole in `hw_cad`: `body-no-snooze` with `drawer-mains` | sq-241-next-radio | SQ-232, SQ-233 | hw-designer | hw-reviewer | 📋 | after the merge of SQ-233 |
+| [SQ-242](tasks/SQ-242.md) | The new bridge board in `hw/enclosure-a/dims.py`, so that `plan.py --check` covers the gap under tray 2 | sq-242-bridge-dims | SQ-234, AMP Pro measurements | hw-designer | hw-reviewer | 📋 | after SQ-234 and the measurements of the AMP Pro |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

@@ -209,10 +209,9 @@ threshold of the highest reading, less 0.3 dB for the multimeter, whose error is
 
 It holds for the Amp4 too, because the bridge lowers that amp by a fixed 1.5 dB
 (`TAS5756M_TRIM_HALF_DB` in `src/bridge/core/src/amp.rs`, computed from `TAS5756M_FULL_SCALE_V` next
-to it). The Amp4 is not measured: 1.5 dB brings
-the highest reading of its datasheet, 26 dBV + 1, to 18.9 V RMS at full scale, 0.4 dB under the
-AMP Pro, and to 10.0 W at the threshold, 0.8 dB under 12 W. That ±1 dB is only typical, so the gain
-is measured before a speaker is connected.
+to it). The Amp4 is not measured: 1.5 dB brings the highest reading of its datasheet, 26 dBV + 1, to
+18.9 V RMS at full scale, 0.4 dB under the AMP Pro, and to 10.0 W at the threshold, 0.8 dB under
+12 W. That ±1 dB is only typical, so the gain is measured before a speaker is connected.
 
 #### Voltage at full scale
 
@@ -481,16 +480,17 @@ wires the amp control pins:
   and the radio is not used closed.
   The I2C pull-ups still feed 1.2 mA each into an amp that is off:
   [state of the lines](../../hw/bridge-board/README.md#state-of-the-lines).
-- Header pins 1, 2, 4 and 17 and the Zero 5V pin stay unconnected: the bridge is powered by
-  USB only, the amp by its own supply.
+- Header pins 1, 2, 4 and 17 and the Zero 5V pin stay unconnected: this hand-built bridge is
+  powered by USB only, the amp by its own supply. A bridge board that takes the 5 V of pins 2 and 4
+  needs a diode there, and runs as soon as the amp is supplied.
 
 The Amp4 is muted by header pin 7, GPIO4 of the Pi, low (HiFiBerry datasheet, "GPIO usage"): the
 bridge drives it from GP12, together with /MUTE, through 100 Ω; driven high, the pin reads about
 3.16 V. On the amp side, 2.2 kΩ to GND keeps it low while nothing drives it. Whether the Amp4 pulls
 this line up is not published: against 10 kΩ to 3.3 V, 2.2 kΩ leaves 0.6 V, under the 0.99 V of a low
 level (30 % of DVDD, TAS5756M datasheet, 7.5), where 10 kΩ would leave 1.65 V. An Amp4 needs this wire
-in a radio: without it, it is at full level until its registers are written. The board above does not
-bring it out, and the AMP Pro leaves pin 7 free.
+in a radio: without it, it is at full level until its registers are written. **The hand-built board
+above does not bring it out: no Amp4 on it.** The AMP Pro leaves pin 7 free.
 
 Wiring rules and open points:
 - No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio
@@ -522,7 +522,7 @@ Wiring rules and open points:
   the change of rate, which did not come back. The refusal, and the restart after a DC protection
   shutdown, are not yet checked on the board.
 - Do not connect the 5 V: the AMP Pro drives header pins 2 and 4 to power a Pi, and the
-  RP2040-Zero 5V pin is tied to USB VBUS. The bridge takes its power from USB only; the amp
+  RP2040-Zero 5V pin is tied to USB VBUS. The hand-built bridge takes its power from USB only; the amp
   has its own 9 to 12.6 V supply. The AMP Pro minimum is 9 V in its readme and 12 V in its
   manual: **to be measured** at 9.0 V.
 - Bench wiring: one GND wire, short, next to the I2S wires; the bridge board uses the eight

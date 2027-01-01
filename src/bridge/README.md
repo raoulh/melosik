@@ -139,7 +139,7 @@ One line a second, for example:
 | `error-line` | the /ERROR input: `high`, `low` (an error, or an amp without supply) or `unused` (low while the amp answers on I2C with everything off: the line is not wired, and is ignored) |
 | `error-falls` | falls of /ERROR since power-up, those of a start or a stop included, and one each time the amp loses its supply |
 | `booster`, `enable` | what the bridge drives, `on` or `off`; the bridge cannot tell whether the lines are wired |
-| `mute-line` | `held` (/MUTE low) or `released`, as driven too |
+| `mute-line` | `held` (/MUTE low) or `released`, as driven too; `held-by-test` on an Amp4 while `m` holds its pin 7 low |
 | `clocks` | `running`, or `stopped`: BCLK, LRCLK and DATA held low |
 | `errors` | the error register read by the last check (MA12070P `0x7C`, live), its bits decoded; `unread` before the first check, `failed` if the read failed |
 | `accumulated` | MA12070P `0x6D`: every error bit set since the last clear, read once a second between checks; `unread` while the amp is not powered; `none` on the TAS5756M |
@@ -178,6 +178,12 @@ Commands, each followed by Enter:
   and while `0x6D` bit 7 (DC protection) is set, which lasts until the amp is reset: /ENABLE
   cycled (the bridge does it at each stop, when the line is wired) or supply cut.
 - `t`: test the I2S data, MA12070P only. See below.
+- `m`: hold the mute pin of the Amp4, header pin 7, low for 10 s while the sound plays (TAS5756M
+  only). The volume registers are left alone, which the normal mute writes too: silence then proves
+  that the pin mutes by itself. It can only mute. It ends by itself; earlier when the sound stops,
+  the amp faults, the USB goes away or the bridge restarts. A second `m` starts the 10 s again. It
+  answers `mute test: pin held low for 10 s, the registers are left alone`, then `mute test: over,
+  the normal mute applies again`.
 - `bootsel`: restart the bridge in the ROM's USB boot mode, to flash it without the BOOT
   button: `echo bootsel > /dev/ttyACM0`. The bridge answers `bootsel: restarting` (it waits
   100 ms at most for the host to take it), turns the amp off with the stop sequence, then
@@ -244,6 +250,8 @@ A command answers before the next is read. Refusals:
 | `refused: DC protection has tripped ...` | `c` |
 | `refused: this amplifier has no error accumulator` | `c` on the TAS5756M |
 | `refused: this amplifier has no data test` | `t` on the TAS5756M |
+| `refused: this amplifier has no mute pin` | `m` on the MA12070P |
+| `refused: amplifier already muted ...` | `m`: nothing plays or the volume is too low, there is no sound to silence |
 | `refused: amplifier muted ...` | `t`: the bridge mutes the amp when nothing plays or the volume is too low, and the limiter then sees nothing |
 | `refused: unknown command; ...`, `refused: line too long` | |
 
@@ -535,21 +543,29 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
      them).
    - Switch off.
 3. **Bridge connected.** Turn the notification sounds of the PC off and close its players, until the
-   end of step 6. Amp supply, then USB from the PC.
+   end of step 6.
+   - Amp supply on, **USB still out**. A bridge board runs already, on the 5 V of the amp; with wires,
+     only the 2.2 kΩ holds pin 7. Pin 7: under 0.33 V; no AC voltage between the two terminals of
+     each speaker output. **Anything else: stop.**
+   - Then the USB from the PC.
    - Within 2 s the [status line](#diagnostics) shows `amp=TAS5756M@` and `0x4C` to `0x4F`,
      `state=ok`, `mute-line=held`. **Anything else: stop**; for `amp=none`, use the
      [scan tool](#i2c-scan-tool), which keeps this amp muted.
-   - Pin 7: under 0.3 V. **0.3 V or more: stop**, the bridge does not hold the line.
-   - `echo bootsel > /dev/ttyACM0`: nothing drives pin 7 any more, still under 0.3 V. From 0.3 to
-     0.99 V, note it: the amp pulls the line up, and still reads it low (30 % of 3.3 V, TAS5756M
-     datasheet, 7.5). **Above 0.99 V: stop**, the 2.2 kΩ must be lower.
+   - Pin 7: under 0.33 V (0.1 × 3.3 V, TAS5756M datasheet, 7.3). **0.33 V or more: stop**, the bridge
+     does not hold the line.
+   - `echo bootsel > /dev/ttyACM0`: only the 2.2 kΩ holds pin 7 now. Still under 0.33 V.
+     **0.33 V or more: stop**, the amp pulls the line up: no speaker and no radio until this resistor
+     (R14 of the bridge board) is replaced by a lower one and the reading is under 0.33 V.
    - Leave BOOTSEL: **press RUN.** No RUN button: unplug the USB, switch the amp supply off, then put
      back the amp supply, then the USB. Unplugging the USB alone is not enough: the amp also supplies
      the RP2040 of the bridge board. Not yet tried on a board.
    - Before going on, the proof: the `RPI-RP2` drive is gone, and the status line is back with a `t`
      that started again from 0, `state=ok` and `mute-line=held`. **Anything else: stop**, the bridge
      is still in BOOTSEL or does not find the amp.
-4. **Mute line.** If the multimeter is not specified at 1 kHz on AC volts, write 400 instead of
+4. **Mute line.** In a second terminal, open the reader first, and leave it open:
+   `stty -F /dev/ttyACM0 raw -echo`, then `cat /dev/ttyACM0`. The answers show only there.
+
+   If the multimeter is not specified at 1 kHz on AC volts, write 400 instead of
    1000:
 
        sox -n -r 48000 -b 24 -c 2 sine-30.wav synth 120 sine 1000 gain -30
@@ -558,15 +574,18 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
 
    - During the sound: pin 7 at about 3.16 V, `mute-line=released`. **Under 2.97 V** (90 % of 3.3 V,
      TAS5756M datasheet, 7.3) **or `held`: stop.**
-   - With wires: unplug GP12 during the sound, the AC voltage at the speaker terminals must vanish.
-     If it does not, pin 7 does not mute this amp: note it, no radio before an answer.
-   - When the sound ends: pin 7 under 0.3 V, `mute-line=held`. **Anything else: stop.**
+   - **Proof that pin 7 alone mutes.** Nothing else holds the amp silent when the bridge restarts. Put
+     the meter on AC volts between the two terminals of one output, and read it with the sound playing.
+     In a third terminal, `echo m > /dev/ttyACM0`. For 10 s, `mute-line=held-by-test` and the voltage
+     vanishes: it reads as it does when nothing plays. Then the sound comes back by itself. Once more
+     with the meter on pin 7: under 0.33 V during these 10 s.
+     **The voltage does not vanish: stop**, no speaker and no radio before an answer.
+     `refused: amplifier already muted ...`: the sound has ended, play it again.
+   - When the sound ends: pin 7 under 0.33 V, `mute-line=held`. **Anything else: stop.**
 5. **Gain.** A wrong mixer level gives a wrong gain, and a second measure does not show it. So
    first, the sound playing:
    - `amixer -c bridge sget PCM` reads `[0.00dB]`. **Anything else: stop.**
-   - In a second terminal, open the reader first: `stty -F /dev/ttyACM0 raw -echo`, then
-     `cat /dev/ttyACM0`. The answers show only there.
-   - In a third one, `echo d > /dev/ttyACM0`: the reader shows `0x3d=0x33 0x3e=0x33`, that is 0x30
+   - `echo d > /dev/ttyACM0`: the reader of step 4 shows `0x3d=0x33 0x3e=0x33`, that is 0x30
      less `TAS5756M_TRIM_HALF_DB`. **Anything else: stop** (0xff: the sound has ended, play it again).
 
    Then, between the two terminals of one output, then of the other. Both terminals are live: never
@@ -587,6 +606,11 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
      scale, and the 1.5 dB of the trim taken out.
    - `TAS5756M_TRIM_HALF_DB` = 40 × log10(19.8 / `TAS5756M_FULL_SCALE_V`), rounded down, then 1 less
      for the error of the meter. 0.53 V gives 19.9 and −2; 0.27 V gives 10.2 and 10.
+   - A trim above 0 is a gain inside the amp: what is louder than −trim/2 dBFS clips there, −5 dBFS
+     for 10. Without the correction the amp is quieter, but never clips. The build refuses more
+     than 12.
+   - Run the host tests, `bin/test <worktree> bridge_test`: they refuse a pair that makes the Amp4
+     louder than the AMP Pro. The build alone does not.
    - Build, flash, do the whole of step 5 again. The registers now read 0x30 less the new trim
      (0x32 for −2, 0x26 for 10), and V is 0.55 to 0.60 V. **Anything else: stop.**
    - **Merge the correction, and install an image that has it, before the amp goes into a radio**:
@@ -853,8 +877,18 @@ of the PC off and close its players. Then play only this file, except in step 7:
    `underruns` and `overruns` unchanged.
 9. **Amp4**, if there is one, GP8 to GP11 unconnected: amp first, then USB. `amp=TAS5756M` and
    `state=ok` within 2 s, `error-line=unused`. If it stays at `amp=none`, the TAS5756M does not
-   answer without clocks: note it, this wiring is not usable with this firmware. Then steps 3 to
-   5, with these differences:
+   answer without clocks: note it, this wiring is not usable with this firmware.
+
+   **Without a host**, which steps 1 and 2 do not cover for this amp: speaker unplugged, pin 7 under
+   0.33 V at each reading. **0.33 V or more: stop**, no radio before an answer.
+   - Amp on, USB out.
+   - The Luckfox in place of the PC, supplied **after** the amp: a bridge board already runs, and
+     feeds a little current into the USB lines of a board that is off. The Luckfox starts as usual,
+     and `/dev/melosik-bridge` is there. **It does not start, or the bridge is missing: stop.** Its
+     image must carry this firmware: at its start it writes its own into the bridge.
+   - `poweroff` on the Luckfox, then pin 7; cut its supply, the amp still on, then pin 7 again.
+
+   Then steps 3 to 5 with the PC, with these differences:
    - these readings do not exist, since the lines are not wired: pins 8, 10, 11 and 16, GP10,
      `error-falls`, and the voltage across the series resistors of the bridge board. `booster` and
      `enable` tell only what the bridge drives. Pin 7 is read in place of pin 10: low whenever

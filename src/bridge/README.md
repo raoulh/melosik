@@ -537,7 +537,8 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
    - Take the wire out. On the bridge board or the wires: pins 3, 5, 7, 12, 35 and 40, to GND and
      between two of them. **Under 1 kΩ: stop**, it is a short, maybe behind a 100 Ω resistor. About
      2.2 kΩ from pin 7 to GND is the resistor above (R14 of the bridge board).
-   - + and − of the supply leads on the same marks of the screw terminal. **Anything else: stop.**
+   - + and − of the supply leads on the same marks of the screw terminal, screws tight: pull on each
+     wire, it does not move. **Anything else: stop.**
 2. **Amp alone**, nothing on its header, 12.0 V, limit 0.5 A until step 6.
    - Note the current. **Supply at its 0.5 A limit: stop**, switch off.
    - Pin 9 against "−" of the screw terminal: near 0 V. Pin 2 against pin 9: near 5 V. **Anything
@@ -573,7 +574,7 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
    `stty -F /dev/ttyACM0 raw -echo`, then `cat /dev/ttyACM0`. The answers show only there.
 
    Before any sound, the meter on AC volts between the two terminals of one output: note this
-   reading, **idle**. Leave the meter there for the sound.
+   reading, **idle**.
 
    If the multimeter is not specified at 1 kHz on AC volts, write 400 instead of
    1000:
@@ -585,9 +586,9 @@ Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
    - During the sound: pin 7 at about 3.16 V, `mute-line=released`. **Under 2.97 V** (90 % of 3.3 V,
      TAS5756M datasheet, 7.3) **or `held`: stop.**
    - **Proof that pin 7 alone mutes.** Nothing else holds the amp silent when the bridge restarts.
-     Note the AC reading of the same output, **playing**. In a third terminal,
-     `echo m > /dev/ttyACM0`. For 10 s, `mute-line=held-by-test`: note the reading, **during `m`**.
-     Then the sound comes back by itself.
+     Meter back on AC volts between the same two terminals: note the reading, **playing**. In a third
+     terminal, `echo m > /dev/ttyACM0`. For 10 s, `mute-line=held-by-test`: note the reading,
+     **during `m`**. Then the sound comes back by itself.
    - During `m`, the output must read as idle, and at most one hundredth of the playing reading.
      This limit is our choice, not a datasheet value. **Anything else: stop**, no speaker and no radio
      before an answer. `refused: amplifier already muted ...`: the sound has ended, play it again.
@@ -886,12 +887,15 @@ of the PC off and close its players. Then play only this file, except in step 7:
    change and on again 5 s later: the new file plays at the right speed.
 8. **One hour** of `quiet-48k.wav`, amp on: no dropout, `clocks=running` all along, `error-falls`,
    `underruns` and `overruns` unchanged.
-9. **Amp4**, if there is one, GP8 to GP11 unconnected: amp first, then USB. `amp=TAS5756M` and
-   `state=ok` within 2 s, `error-line=unused`. If it stays at `amp=none`, the TAS5756M does not
-   answer without clocks: note it, this wiring is not usable with this firmware.
+9. **Amp4**, if there is one, GP8 to GP11 unconnected. **No speaker at the start of this step**: USB
+   out and amp off, then unplug it. The PC may put its level back to 0 dB at the plug, and any sound
+   of the PC lifts the mute: its notification sounds stay off and its players closed until the end of
+   this step. Then amp first, then USB. `amp=TAS5756M` and `state=ok` within 2 s, `mute-line=held`,
+   `error-line=unused`, and `clocks=` is there; note `version=`. If it stays at `amp=none`, the
+   TAS5756M does not answer without clocks: note it, this wiring is not usable with this firmware.
 
-   **Without a host**, which steps 1 and 2 do not cover for this amp. First USB out and amp off,
-   then unplug the speaker. Pin 7 under 0.33 V at each reading. **0.33 V or more: stop**, no radio
+   **Without a host**, which steps 1 and 2 do not cover for this amp: USB out, then amp off, the
+   speaker still unplugged. Pin 7 under 0.33 V at each reading. **0.33 V or more: stop**, no radio
    before an answer.
    - Amp on, USB out.
    - The Luckfox in place of the PC, supplied **after** the amp: a bridge board already runs, and
@@ -900,8 +904,10 @@ of the PC off and close its players. Then play only this file, except in step 7:
      image must carry this firmware: at its start it writes its own into the bridge.
    - `poweroff` on the Luckfox, then pin 7; cut its supply, the amp still on, then pin 7 again.
 
-   Then amp off and USB out, connect the speaker. Then steps 3 to 5 with the PC: the level is set
-   and read back before any sound, as step 3 says. The differences:
+   The Luckfox has written the firmware of its image into the bridge. So, the speaker still unplugged,
+   amp on, then the PC: `version=` is the one noted at the start of this step. **Another one: stop**,
+   no speaker, flash this firmware again. Then USB out and amp off, connect the speaker. Then steps 3
+   to 5 with the PC: the level is set and read back before any sound, as step 3 says. The differences:
    - these readings do not exist, since the lines are not wired: pins 8, 10, 11 and 16, GP10,
      `error-falls`, and the voltage across the series resistors of the bridge board. `booster` and
      `enable` tell only what the bridge drives. Pin 7 is read in place of pin 10: low whenever

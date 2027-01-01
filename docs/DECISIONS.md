@@ -15,10 +15,13 @@ confirmed by a test or by the human. Interface choices are in
 - **The HiFiBerry Amp4 is a second amp of the project**, with its drawer, beside the AMP Pro.
 - **Circuits are ordered, not wired by hand**: the bridge and the circuits of the buttons become
   boards ordered at JLCPCB with their parts soldered, from files kept in the repository. Wires end
-  in JST SH plugs, 1.0 mm pitch. Reason: the board built by hand took long, takes room, and nobody
+  in JST SH plugs, 1.0 mm pitch, each with its own number of pins. Boards for the light sensor and the
+  encoder wait for their price. Reason: the board built by hand took long, takes room, and nobody
   else could make it again.
 - **One bridge board for both amps.** It plugs on the pins that both have on top, with the numbering
-  of a Raspberry Pi, and takes the place of the board built by hand.
+  of a Raspberry Pi, and takes the place of the board built by hand. The RP2040 itself is on it, no
+  module. Its USB goes to the Luckfox by a JST SH plug of 4 pins or by soldered wires; a USB-C socket
+  on the same lines serves to flash it from a computer, one of the two at a time.
 - **Next radio built**: Amp4, mains, light sensor, Standby button; no Snooze button, no battery, no
   PoE.
 

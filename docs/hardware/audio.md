@@ -495,6 +495,9 @@ and same rule: the amp stays muted until the firmware runs. What differs from th
 - **Pins 1 and 17** stay open. A solder jumper can give them 3.3 V, if the Amp4 turns out to need it: **to be
   measured** on the amp alone.
 - Two USB sockets on the same lines, **one at a time**: the Luckfox, or a computer.
+- Every part, plug and button is on the face that looks up; only the 40-pin socket is under the board. With
+  the drawer out of the radio and the amp in it, the USB-C and the BOOT and RUN buttons are within
+  reach in the drawer without a battery. In the one with a battery, the amp comes out first.
 
 Wiring rules and open points:
 - No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio

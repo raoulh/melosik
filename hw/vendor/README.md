@@ -86,7 +86,7 @@ The dimensions taken from them are copied, with their source, into
 | B5819W diode (read 2027-01-01) | https://www.lcsc.com/datasheet/lcsc_datasheet_2304140030_Jiangsu-Changjing-Electronics-Technology-Co---Ltd--B5819W-SL_C8598.pdf |
 | MMBT3904 transistor (read 2027-01-01) | https://www.lcsc.com/datasheet/lcsc_datasheet_2207041900_Jiangsu-Changjing-Electronics-Technology-Co---Ltd--MMBT3904-RANGE-100-300_C20526.pdf |
 | XL-2020RGBC-WS2812B light (read 2027-01-01) | https://wmsc.lcsc.com/wmsc/upload/file/pdf/v2/lcsc/2301111010_XINGLIGHT-XL-2020RGBC-WS2812B_C5349955.pdf |
-| HC-PM254-8.5H-2x20PS socket (read 2027-01-01) | https://www.lcsc.com/datasheet/lcsc_datasheet_2405281112_Hong-Cheng-HC-PM254-8-5H-2x20PS_C22436166.pdf |
+| HC-PM254-8.5H-2x20PZ socket (read 2027-01-01) | https://datasheet.lcsc.com/datasheet/pdf/32de9893f6bfcd91c60a6fffe2b6d608.pdf?productCode=C22373925 |
 | TYPE-C 16PIN 2MD(073) USB-C socket (read 2027-01-01) | https://datasheet.lcsc.com/datasheet/pdf/2d53d8d8199c9dd6666d9bc9ac7c3a1e.pdf?productCode=C2765186 |
 | TS-1187A-B-A-B button (read 2027-01-01) | https://www.lcsc.com/datasheet/lcsc_datasheet_2304140030_XKB-Connection-TS-1187A-B-A-B_C318884.pdf |
 | JST SH connector (read 2027-01-01) | http://www.jst-mfg.com/product/pdf/eng/eSH.pdf |

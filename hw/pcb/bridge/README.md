@@ -1,12 +1,13 @@
 # Bridge board
 
-The USB to I2S bridge of the radio, ordered assembled at JLCPCB: nothing to solder. It plugs onto
-the 40-pin header of a HiFiBerry Amp4 or of an Innomaker AMP Pro, and the wires of the radio plug
-into it. Same signals and same firmware as the
+The USB to I2S bridge of the radio, ordered assembled at JLCPCB. One part is left to solder, the
+40-pin socket. It plugs onto the 40-pin header of a HiFiBerry Amp4 or of an Innomaker AMP Pro, and
+the wires of the radio plug into it. Same signals and same firmware as the
 [board built by hand](../../bridge-board/README.md), whose README computes the resistors
 of the amp lines.
 
-30.5 × 62 × 1.6 mm, two copper layers. Every part is on one face, the one that looks at the amp.
+30.5 × 62 × 1.6 mm, two copper layers. The parts, the plugs, the buttons and the names are on the
+upper face, in sight once the board is on the amp. Under it, only the socket.
 
 **Not ordered nor tried yet**: everything below comes from data sheets and from KiCad.
 
@@ -20,27 +21,27 @@ of the amp lines.
 | Y1 | ABM8-272-T3, 12 MHz | C20625731 | the crystal the RP2040 guide was tried with |
 | D1, D2, D3 | B5819W | C8598 | one for each source of 5 V: none feeds another |
 | LED1 | WS2812B-2020 | C5349955 | status light, colours in the order G, R, B |
-| J1 | HC-PM254-8.5H-2x20PS | C22436166 | socket for the amp |
+| J1 | HC-PM254-8.5H-2x20PZ | C22373925 | socket for the amp, 8.5 mm high, through the board |
 
-The whole list is in `fab/bridge-bom.csv`.
+The whole list is in `fab/bridge-bom.csv`, but for J1, which is bought apart.
 
 ### Plugs
 
 All JST SH, 1.0 mm pitch, side entry. Each has its own number of pins, so none fits in the place of
-another. Pin 1 is on the right seen from the front of the radio, board in place, parts down.
+another. Pin 1 is on the left seen from the front of the radio, board in place.
 
 | Plug | Name on the board | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|---|
 | J5 | STANDBY | button (GP28) | GND | | | | |
 | J4 | SNOOZE | GND | button (GP27) | GND | | | |
-| J2 | LUCKFOX USB | 5 V | D− | D+ | GND | | |
+| J2 | LUCKFOX | 5 V | D− | D+ | GND | | |
 | J3 | ENCODER | A (GP14) | GND | B (GP15) | GND | click (GP26) | |
 | J6 | 5V OUT | 5 V | 5 V | 5 V | GND | GND | GND |
 
 - Ready-made cables exist straight or crossed. **For J2 and J6, check the order of the wires with a
   meter before connecting anything**: a crossed one swaps 5 V and GND. Standby and Snooze work both
   ways; the encoder does no harm but exchanges A and the click.
-- J8, four holes next to J2: the same four lines, for USB wires soldered instead of plugged.
+- J8, four holes behind J2, marked 5V D- D+ G: the same four lines, for USB wires soldered instead of plugged.
 - J6 gives the 5 V of the amp, for a radio **without** a battery: 1 A at most in each contact
   ([JST SH](http://www.jst-mfg.com/product/pdf/eng/eSH.pdf)). What the amp itself can give there is not
   counted here. **In a radio with a battery it stays empty**: the 5 V of the battery module and the one
@@ -51,19 +52,23 @@ another. Pin 1 is on the right seen from the front of the radio, board in place,
 | Socket | For |
 |---|---|
 | J2, or the holes J8 | the Luckfox, in the radio |
-| J7, USB-C, marked USB PC | a computer, on a table: to write the firmware or to measure |
+| J7, USB-C, marked USB PC | a computer: to write the firmware or to measure |
 
 Both are on the same two data lines. **Never plug both**: two hosts would drive the same wires. The
 diodes keep the two 5 V apart, they do not protect the data lines. What the unused socket adds to the line,
-about 21 mm for J2 and 10 mm at most for J7, does not matter at 12 Mbit/s.
+about 20 mm of copper for J2 and 8.5 mm at most for J7, does not matter at 12 Mbit/s.
 
-### Solder jumpers, on the bare face
+With the drawer out of the radio and the board on its amp, the USB-C and the buttons are within reach
+in the drawer without a battery. In the one with a battery they are not: a wall and the tray of the
+Luckfox hide them, and the amp comes out first, with its board.
+
+### Solder jumpers
 
 | Jumper | As delivered | What it is for |
 |---|---|---|
-| JP1, DATA | closed | cut it to take the I2S data off the amp |
-| JP2, SDA | closed | cut it to take the I2C off the amp |
-| **JP3, 3V3 TO AMP** | **open** | gives the 3.3 V of the board to header pins 1 and 17 |
+| JP1 | closed | cut it to take the I2S data off the amp |
+| JP2 | closed | cut it to take the I2C off the amp |
+| **JP3, AMP 3V3 OPEN** | **open** | gives the 3.3 V of the board to header pins 1 and 17 |
 
 **JP3 stays open.** HiFiBerry does not say whether the Amp4 waits for 3.3 V from the Raspberry Pi. To
 know: Amp4 alone, supplied, nothing on its header, and read pin 1 against pin 9.
@@ -106,9 +111,9 @@ Five boards is the smallest quantity, two the smallest to assemble.
 
 **Before ordering**, measure on the amp you have:
 - the 40 pins: on the AMP Pro, how long they are and how high their plastic base is (the socket takes
-  the pins through 8.5 mm of plastic, and puts the board 8.9 mm above that base);
-- what stands near the front end of the header, under plug J3: on the AMP Pro, no part nor screw head
-  above 4.9 mm;
+  the pins through 8.5 mm of plastic, and puts the board 8.5 mm above that base);
+- what stands beside the header: towards the middle of the amp, the board covers 4.5 mm from the middle
+  of the pins; on the other side it goes past the edge of the amp. On the AMP Pro, no part nor screw head above 7.5 mm there;
 - which corner is pin 1, with a meter: a ground pin (6, 9, 14, 20, 25, 30, 34, 39) reads 0 Ω to the − of
   the supply terminal, pins 1, 2 and 4 do not.
 
@@ -120,9 +125,16 @@ Then:
 2. Turn on "PCB Assembly": **Economic**, **Top side**, the quantity to assemble, and **"Confirm Parts Placement": yes**.
 3. Drop `fab/bridge-bom.csv` and `fab/bridge-cpl.csv`.
 4. In the list of parts, every line must be found and in stock. A part out of stock: take the same value in
-   the same package. U1, U2, Y1, J1 and J7 have no free replacement: wait, or ask the project.
+   the same package. U1, U2, Y1 and J7 have no free replacement: wait, or ask the project. If JLCPCB says that
+   the 40 holes of J1 have no part, that is expected.
 5. In the preview, check how the parts are turned: next section. **Do not pay before.**
 6. Look at the price, then order.
+7. Order the sockets apart, for instance at [LCSC](https://www.lcsc.com/product-detail/C22373925.html): C22373925, one a board. Another one fits if it
+   has 2 × 20 contacts at 2.54 mm, straight legs for a board and a body **8.5 mm** high.
+
+Why the socket is apart: it sits on the other face than the parts, and JLCPCB solders two faces only with its
+"Standard" assembly ([limits](https://jlcpcb.com/capabilities/pcb-assembly-capabilities), read 2027-01-01), about twice the price, for a
+board of 70 × 70 mm at least, so in a panel. These files are not made for it.
 
 ### Parts to look at in the preview
 
@@ -132,37 +144,48 @@ reel, and does not publish them part by part. The table of
 gives a correction for four of these parts and for another footprint of the RP2040; other tables
 disagree with it. So the eye decides: the **place of pin 1** below is sure, the angles are only a help.
 
-Seen from the face with the parts, the four plugs of the front at the bottom and the long socket on the
-right:
+Seen from above, the four plugs of the front at the bottom and the 40 holes of the socket on the left:
 
 | Part | Pin 1 or mark | Angle in the file | Angle with the correction |
 |---|---|---|---|
-| **U1**, RP2040 | pin 1 at the **bottom right** | 180 | 90 |
-| **U2**, flash | pin 1 at the **top right** | -90 | 180 |
-| **U3**, regulator | pin 1 at the **bottom right**; two pins on the left, three on the right | 180 | 90 |
+| **U1**, RP2040 | pin 1 at the **top right** | -90 | 180 |
+| **U2**, flash | pin 1 at the **top left** | 0 | 270 |
+| **U3**, regulator | pin 1 at the **top left**; three pins on the left, two on the right | 0 | 270 |
 | **Q1**, transistor | pin 1 at the **top left**; two pins on the left, one on the right | 0 | 270 |
 | **LED1** | pin 1 at the **top left** | 0 | 90 |
-| **D1** and **D3** | band (cathode) on the **left** | 0 | not in the table |
-| **D2** | band (cathode) on the **right** | 180 | not in the table |
-| **J7**, USB-C | mouth on the **left** edge of the board | -90 | not in the table |
+| **D1** | band (cathode) on the **right** | 180 | not in the table |
+| **D2** and **D3** | band (cathode) on the **left** | 0 | not in the table |
+| **J7**, USB-C | mouth on the **right** edge of the board | 90 | not in the table |
 | **J2** to **J6**, SH plugs | mouth to the **bottom**, small contacts at the top | 0 | not in the table |
-| **J1**, 40 pins | pads on their copper; turned round it is the same | 0 | not in the table |
-| Y1, SW1, SW2 | on their pads; turned by a half turn it is the same | 90, 0, 0 | not in the table |
+| Y1, SW1, SW2 | on their pads; turned by a half turn it is the same | 180, 0, 0 | not in the table |
 
 A white triangle on the board marks pin 1 of U1, U2, U3 and Q1. If a part is wrong, turn it in the preview, or write the right
 angle in the column "Rotation" of a copy of the file and drop it again. Resistors and capacitors have no way round.
 
+## Solder the socket
+
+The body goes **under** the board, on the face with the large logo; the legs come out on top, and the 40 joints
+are made there.
+
+1. Put the socket in from below, flat against the board. Plugged on a spare row of pins, it stays straight.
+2. Solder one leg at each end. Look from the side: the body touches the board along its whole length. If not, heat one
+   and press.
+3. Solder the others. The [data sheet](https://datasheet.lcsc.com/datasheet/pdf/32de9893f6bfcd91c60a6fffe2b6d608.pdf?productCode=C22373925)
+   allows the plastic 255 °C for 5 s: a short touch on each leg, then the next one further on.
+4. With a magnifier: no bridge between two joints, nor to the small parts beside them.
+
 ## Before it goes on an amp
 
-Board alone, on a table. The pads named here are on the bare face.
+Board alone, on a table, its socket soldered. Everything is measured from above: the round pads marked CLK to VSYS,
+and the 40 joints of the socket. The names of the lines used are beside the joints; the square one is pin 1.
 
-1. **Nothing plugged, ohmmeter.** No short (more than 100 Ω once the reading is still) between GND and each of: 3V3, VSYS, and 5V of "AMP
-   PINS". Between 3V3 and the 3V3 of "AMP PINS": open, JP3 is not closed. IO4 to GND: about 2.2 kΩ.
+1. **Nothing plugged, ohmmeter.** No short (more than 100 Ω once the reading is still) between GND and each of: the pads 3V3 and VSYS, and
+   socket pin 2 (5V). Between the pad 3V3 and socket pin 1: open, JP3 is not closed. IO4 to GND: about 2.2 kΩ.
    Socket pins 6, 9, 14, 20, 25, 30, 34 and 39 to GND: 0 Ω.
 2. **Cable of J2**, with the meter: 5 V, D−, D+ and GND arrive where they should at its other end.
    Do not plug it.
-3. **USB-C to a computer.** 3V3: 3.2 to 3.4 V. VSYS: between 4 and 5 V. Then 1 kΩ between the 5V of "AMP
-   PINS" and GND: under 1 V across it. The same between 5V and G of the four holes. About 4 V: a diode is turned
+3. **USB-C to a computer.** Pad 3V3: 3.2 to 3.4 V. VSYS: between 4 and 5 V. Then 1 kΩ between socket
+   pin 2 and GND: under 1 V across it. The same between 5V and G of the four holes. About 4 V: a diode is turned
    round or shorted, stop. (The data sheet of the diode allows 1 mA of leakage.)
 4. The computer shows a drive named `RPI-RP2`: the RP2040 and its crystal work, and its flash is
    still empty. MUTE, BST and IO4 to GND: under 0.2 V.
@@ -181,7 +204,7 @@ Use the first one before the board meets an amp. The firmware and its build:
 ## First power-up, in order
 
 1. The four checks above, then the firmware from a computer.
-2. Unplug. Board on the amp, nothing supplied. Pin 1 on pin 1: the corner "3V3" of "AMP PINS".
+2. Unplug. Board on the amp, nothing supplied. Pin 1 on pin 1: the square joint, in the corner marked 3V3.
 3. The steps of [src/bridge/README.md](../../../src/bridge/README.md): "First power-up of the bridge board" for an AMP Pro,
    "First power-up of an Amp4" for an Amp4. **No speaker before they say so.** The amp supply first, then the USB; to stop, the USB first.
 4. "[Supplies in any order](../../../src/bridge/README.md#supplies-in-any-order)", before the radio is
@@ -189,20 +212,19 @@ Use the first one before the board meets an amp. The firmware and its build:
 5. In the radio: nothing in the USB-C, the Luckfox on J2, and J6 empty if there is a battery.
 
 One difference with the board built by hand: here the 5 V of the amp supplies the RP2040. Where those steps say
-"amp on, bridge without USB", the RP2040 runs, and the 3V3 pad reads 3.3 V.
+"amp on, bridge without USB", the RP2040 runs, and the pad 3V3 reads 3.3 V.
 
 ## Files
 
 - `bridge.kicad_sch`, `.kicad_pcb`, `.kicad_pro`: the sources, KiCad 10.
 - `bridge.pretty`: the footprints KiCad does not have, after the drawings of
-  [the socket](https://www.lcsc.com/datasheet/lcsc_datasheet_2405281112_Hong-Cheng-HC-PM254-8-5H-2x20PS_C22436166.pdf) and
-  the USB-C (addresses in [hw/vendor](../../vendor/README.md)).
-- `bridge.3dshapes`: four simple shapes, **drawn for this project** with build123d from the outer dimensions of the data sheets; no
+  the socket and the USB-C (addresses in [hw/vendor](../../vendor/README.md)).
+- `../logo.pretty`: the logo of the project for the silkscreen, drawn from [logo/](../../../logo/).
+- `bridge.3dshapes`: three simple shapes, **drawn for this project** with build123d from the outer dimensions of the data sheets; no
   manufacturer's model is copied. mm:
 
   | Shape | Dimensions |
   |---|---|
-  | socket | 5.0 × 51.3, mouth 8.9 above the board |
   | USB-C | 8.94 × 7.35 × 3.16 |
   | button TS-1187A | 5.1 × 5.1 × 1.5 |
   | LED | 2.0 × 2.0 × 0.65 |
@@ -212,5 +234,5 @@ One difference with the board built by hand: here the 5 V of the amp supplies th
 
 ## License
 
-GPL-3.0-or-later, like the project, the four shapes included. The footprints and the symbols that come from the KiCad libraries are
+GPL-3.0-or-later, like the project, the three shapes included. The footprints and the symbols that come from the KiCad libraries are
 CC-BY-SA 4.0 with the exception that lets a board use them under any license.

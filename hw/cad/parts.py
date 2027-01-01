@@ -1,6 +1,7 @@
 """Printed parts of enclosure A. PARTS lists them; the coordinate system is in hw/README.md."""
 
 import math
+from functools import cache, partial
 from typing import Callable, NamedTuple
 
 from controls import standby_cap
@@ -15,12 +16,18 @@ class Printed(NamedTuple):
     turn: tuple  # rotation about X, Y, Z that puts the printed-down face on the bed
     printed: Callable | None = None  # shape as printed, when the assembly bends the part
 
+    @cache
+    def shape(self):
+        """The part in its place."""
+        return self.build()
+
+    @cache
     def flat(self):
         """The part as printed, not turned to the bed yet."""
-        return (self.printed or self.build)()
+        return self.printed() if self.printed else self.shape()
 
 
-# One entry per printed part. The STL file is a-<name>.stl.
+# One entry per printed part of the full version. The STL file is a-<name>.stl.
 PARTS = {
     "body": Printed(body, (90 + math.degrees(d.TILT), 0, 0)),
     "face": Printed(face, (math.degrees(d.TILT) - 90, 0, 0)),
@@ -36,3 +43,23 @@ PARTS = {
     "snooze-stop": Printed(lambda: snooze_stop(hull()), (0, 0, 0)),
     "standby-cap": Printed(lambda: standby_cap(hull()), (0, 0, 0)),
 }
+
+# Options of the body, by the name of its argument, and the parts that leave with each.
+OPTIONS = {
+    "snooze": ("snooze-pad", "snooze-stop", "snooze-circuit", "snooze-plug", "snooze-switches", "snooze-screws"),
+    "light_sensor": ("light-board", "light-wires"),
+}
+# Bodies printed instead of "body", with the options they leave out.
+BODIES = {
+    "body-no-snooze": ("snooze",),
+    "body-no-light-sensor": ("light_sensor",),
+    "body-no-snooze-no-light-sensor": ("snooze", "light_sensor"),
+}
+PRINTED = PARTS | {name: Printed(partial(body, **dict.fromkeys(options, False)), PARTS["body"].turn)
+                   for name, options in BODIES.items()}
+
+
+def kept(name, solids):
+    """What is left of these parts around the body of this name."""
+    gone = {part for option in BODIES[name] for part in OPTIONS[option]}
+    return {part: solid for part, solid in solids.items() if part not in gone}

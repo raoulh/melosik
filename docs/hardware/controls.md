@@ -6,6 +6,10 @@ standby button, volume knob. Position and holes: "top" sheet of the
 [dims.py](../../hw/enclosure-a/dims.py), and `KNOB`, `TOUCH`, `STANDBY`, `LIGHT` of
 [params.py](../../hw/cad/params.py) (coordinate system in [enclosure-a.md](enclosure-a.md)).
 
+The snooze pad and the light sensor are options (D-67): a radio is built without either, or without both, with a
+body whose top is closed there. The standby button and the encoder are in every version. What each option removes, from the
+inserts to the steps of the assembly: [bodies without an option](enclosure-a.md#bodies-without-an-option).
+
 ## Volume: Bourns PEC11R encoder
 
 | Item | Value | Source |
@@ -52,6 +56,9 @@ Bore depth of the 18638 **to be measured**: it sets the knob height above the fl
 (1 mm of clearance planned, top of knob at Z 144.4 in the model).
 
 ## Snooze pad
+
+An option. Without it: no pad, stop, circuit, switches nor wires; pin 4 of [J2](#pins) stays empty, its line held up by
+the RP2040, so no key is ever sent.
 
 | Item | Value | Source |
 |---|---|---|
@@ -228,6 +235,10 @@ Device tree: `src/system/board/pico-ultra-w/rv1106g-melosik-pico-ultra-w.dts`; b
 input reads the HID device of the bridge with a code its firmware declares.
 
 ## Light sensor
+
+An option. Without it: no board, lead nor plug. The gauge stays alone on the [I2C bus](#i2c-bus), with the pull-ups of the
+UPS module, and keeps its 1×5 housing on the Luckfox. Night mode then follows the time, with no
+[`[light_sensor]`](../software/config.md#light_sensor-absent-night-mode-by-the-time) section in the config.
 
 Used to switch to a night clock on a black background. It sits under the top, left of the knob,
 behind the snooze pad

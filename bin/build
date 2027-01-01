@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|bridge|image|cad]…
+# usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|bridge|image|cad|pcb]…
 # Release build of src/app in the Rust container, and of the RP2040 bridge firmware in
-# src/bridge; without --target, all of them but the image and cad.
+# src/bridge; without --target, all of them but image, cad and pcb.
 # image (never by default): the board image, Buildroot and the Luckfox SDK in their container,
 # and its RAUC bundle signed with the development key.
 # cad (never by default): the STEP, STL and PNG views of the enclosure, in hw/cad/build/.
+# pcb (never by default): the files to order, schematic, STEP and pictures of each board of hw/pcb.
 # shellcheck source=lib/common.sh
 . "$(dirname "$(readlink -f "$0")")/lib/common.sh"
 # shellcheck source=lib/rust.sh
@@ -24,11 +25,13 @@ while [ $# -gt 0 ]; do
         --target=bridge) bridge=1 ;;
         --target=image) image=1 ;;
         --target=cad) cad=1 ;;
-        *) die "unknown option: $1 (usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|bridge|image|cad]…)" ;;
+        --target=pcb) pcb=1 ;;
+        *) die "unknown option: $1 (usage: bin/build <worktree> [-jN] [--target host|aarch64|armv7|bridge|image|cad|pcb]…)" ;;
     esac
     shift
 done
-if [ ${#triples[@]} -eq 0 ] && [ $bridge -eq 0 ] && [ -z "${image:-}" ] && [ -z "${cad:-}" ]; then
+if [ ${#triples[@]} -eq 0 ] && [ $bridge -eq 0 ] && [ -z "${image:-}" ] &&
+    [ -z "${cad:-}" ] && [ -z "${pcb:-}" ]; then
     [ ! -f "$WT/src/app/Cargo.toml" ] ||
         triples=("$(uname -m)-unknown-linux-gnu" aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf)
     [ ! -f "$WT/src/bridge/Cargo.toml" ] || bridge=1
@@ -55,6 +58,10 @@ if [ $bridge -eq 1 ] && [ ! -f "$WT/src/bridge/Cargo.toml" ]; then
 fi
 if [ -n "${cad:-}" ] && [ ! -f "$WT/hw/cad/Dockerfile" ]; then
     echo "nothing to build locally: no hw/cad/Dockerfile in $WT"
+    exit 3
+fi
+if [ -n "${pcb:-}" ] && [ "$(python3 -I "$SQ_LIB/pcb.py" boards "$WT")" = "" ]; then
+    echo "nothing to build locally: no board in $WT/hw/pcb"
     exit 3
 fi
 
@@ -178,6 +185,16 @@ build_cad() {
     done
 }
 
+build_pcb() {
+    local out=$SCRATCH/cache/target/$wtname/pcb name f
+    sq_pcb_export build "$WT" "$out" || return 2
+    for name in "${SQ_PCB_BOARDS[@]}"; do
+        for f in "$out/$name"/fab/* "$out/$name/$name"*; do
+            echo "summary: $f: $(stat -c %s "$f") bytes"
+        done
+    done
+}
+
 logs=()
 if [ ${#triples[@]} -gt 0 ]; then
     logs+=("$(sq_log "$WT" build)")
@@ -199,6 +216,11 @@ if [ -n "${cad:-}" ]; then
     # shellcheck source=lib/cad.sh
     . "$SQ_LIB/cad.sh"
     run_step cad "$(sq_log "$WT" cad)" build_cad || exit 2
+fi
+if [ -n "${pcb:-}" ]; then
+    # shellcheck source=lib/kicad.sh
+    . "$SQ_LIB/kicad.sh"
+    run_step pcb "$(sq_log "$WT" pcb)" build_pcb || exit 2
 fi
 [ ${#logs[@]} -eq 0 ] ||
     echo "compiled: $(cat "${logs[@]}" | grep -c -E '^ +Compiling ') crates (log: ${logs[*]})"

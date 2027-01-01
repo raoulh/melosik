@@ -3,7 +3,7 @@
 # shellcheck source=rust.sh
 . "$SQ_LIB/rust.sh"
 
-SQ_TESTS="hw_plan hw_acoustics hw_cad docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps rust_notices app_config image_check update_scripts rauc_bundle ui_slint ui_captures bridge_fmt bridge_lint bridge_test bridge_licenses bridge_notices bridge_version bin_contract lms_ctl verify_contract ci_gate bin_shellcheck"
+SQ_TESTS="hw_plan hw_acoustics hw_cad hw_pcb docs_links docs_html rust_fmt rust_lint rust_test rust_noopus rust_licenses rust_deps rust_notices app_config image_check update_scripts rauc_bundle ui_slint ui_captures bridge_fmt bridge_lint bridge_test bridge_licenses bridge_notices bridge_version bin_contract lms_ctl verify_contract ci_gate bin_shellcheck"
 
 # The suites that take --only. Its filter goes in SQ_ONLY, never read from the environment: it
 # would turn a complete run into a part of one.
@@ -26,6 +26,14 @@ t_hw_cad() {
     . "$SQ_LIB/cad.sh"
     sq_cad "$1" "$SCRATCH/cache/cad/$(basename "$1")" python3 check.py
 }
+t_hw_pcb() {
+    python3 -I "$SQ_LIB/test_pcb.py" || return 1
+    # shellcheck source=kicad.sh
+    . "$SQ_LIB/kicad.sh"
+    sq_pcb_check "$1"
+}
+# Not in SQ_TESTS: it needs the KiCad image, several GB, even in a tree without a board.
+t_hw_pcb_kicad() { bash "$SQ_LIB/test_pcb_kicad.sh" "$1"; }
 t_docs_links() { python3 -I "$SQ_LIB/check_links.py" "$1"; }
 t_docs_html()  { python3 -I "$SQ_LIB/check_html.py" "$1/docs/concept/index.html"; }
 

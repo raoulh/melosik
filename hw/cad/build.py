@@ -11,7 +11,7 @@ from build123d import Compound, export_step
 import check
 from envelopes import ENVELOPES
 from params import *
-from parts import PARTS
+from parts import BODIES, PARTS, PRINTED, kept
 from render import mesh, render
 from shapes import FAR, Pos, box
 
@@ -103,16 +103,30 @@ VIEWS = {
 }
 
 
+# Of each other body, without the parts it leaves out.
+BODY_VIEWS = ("top", "body-inside", "controls-section", "snooze-section")
+
+
 def views(parts, folder):
+    for view in VIEWS:
+        draw(parts, VIEWS[view], folder / f"a-{view}.png")
+    for name in BODIES:
+        mine = kept(name, parts | {"body": PRINTED[name].shape()})
+        for view in BODY_VIEWS:
+            names, *how = VIEWS[view]
+            draw(mine, (kept(name, dict.fromkeys(names)), *how), folder / f"a-{name}-{view.removeprefix('body-')}.png")
+
+
+def draw(parts, view, path):
+    names, azimuth, elevation, change = view
     colours = {name: COLOURS[i % len(COLOURS)] for i, name in enumerate(PARTS)}
-    for view, (names, azimuth, elevation, change) in VIEWS.items():
-        shown = []
-        for name in names:
-            shape = parts[name] if name in parts else ENVELOPES[name]()
-            shape = change(name, shape) if change else shape
-            if shape.solids():
-                shown.append((*mesh(shape), colours.get(name, BOUGHT)))
-        render(shown, folder / f"a-{view}.png", azimuth, elevation, 700)
+    shown = []
+    for name in names:
+        shape = parts[name] if name in parts else ENVELOPES[name]()
+        shape = change(name, shape) if change else shape
+        if shape.solids():
+            shown.append((*mesh(shape), colours.get(name, BOUGHT)))
+    render(shown, path, azimuth, elevation, 700)
 
 
 def main():
@@ -120,8 +134,8 @@ def main():
         sys.exit(__doc__)
     folder = Path(sys.argv[1])
     folder.mkdir(parents=True, exist_ok=True)
-    parts = {name: part.build() for name, part in PARTS.items()}
-    for name, part in PARTS.items():
+    parts = {name: part.shape() for name, part in PARTS.items()}
+    for name, part in PRINTED.items():
         check.write_stl(folder, name, part.flat())
         export_step(part.flat(), str(folder / f"a-{name}.step"))
     export_step(Compound(label="enclosure-a", children=list(parts.values())),

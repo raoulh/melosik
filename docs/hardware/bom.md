@@ -206,7 +206,7 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | ISO 4762 cap screw M3 × 6: standby circuit | 2 | Audiophonics 14737, bag of 10 | €0.51 | 2026-12-24 |
 | ISO 4762 cap screw M3 × 8: screen clamp | 4 | Audiophonics 8109, bag of 10, last items | €0.60 | 2026-12-22 |
 | ISO 4762 cap screw M3 × 10: radiator | 4 | Audiophonics 6212, stainless, bag of 10 | €0.70 | 2026-12-24 |
-| **[Snooze]** ISO 4762 cap screw M3 × 16: pad, stop and circuit | 4 | Audiophonics 12328, black steel 8.8, bag of 10 | €1.80 | 2026-12-24 |
+| **[Snooze]** ISO 4762 cap screw M3 × 16: pad, stop and circuit; also the amp of the [radio without a battery](#radio-without-a-battery) | 4 | Audiophonics 12328, black steel 8.8, bag of 10 | €1.80 | 2026-12-24 |
 | ISO 7380-1 button head screw M3 × 10, **steel**: speaker | 6 | Audiophonics 6210, black steel 10.9, bag of 10 | €1.20 | 2026-12-24 |
 | M2.5 nut, 2 mm high: Luckfox (3), amp (2) | 5 | Audiophonics 10274, stainless DIN 934, bag of 10 | €0.70 | 2026-12-24 |
 | Female/female M3 × 12 mm standoff, for the Amp4 | 4 | Audiophonics 14754, brass, bag of 10 | €1.30 | 2026-12-24 |

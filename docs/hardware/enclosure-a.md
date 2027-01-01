@@ -1317,7 +1317,9 @@ not change. Supply, budget and measurements: [power.md](power.md#radio-without-a
 
 Printed for it: `a-drawer-mains` and one `a-amp-post`, instead of `a-drawer`, `a-amp-spacer` and `a-jack-key`. The next radio
 (D-68) has no Snooze button and keeps the light sensor: its body is `a-body-no-snooze`, without `a-snooze-pad` nor
-`a-snooze-stop`. The other parts are those of the [list](#printed-parts).
+`a-snooze-stop`. Do not print that body yet: the height of its [slot for the light sensor](#places-for-the-light-sensor)
+is still drawn at 2.60 mm, for a board of 2.62 mm, and waits for the measurement of a test piece. The other parts are
+those of the [list](#printed-parts).
 
 | From the bottom | Place |
 |---|---|

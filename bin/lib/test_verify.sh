@@ -99,6 +99,7 @@ fi
 [ ! -e "$CTL/dirty" ] || touch "$PV/left-behind"
 # The lanes race for the lock of git: one commit is enough.
 [ ! -e "$CTL/move" ] || git -C "$PV" commit -q --allow-empty -m moved 2>/dev/null
+[ ! -e "$CTL/slow" ] || sleep 3
 [ ! -e "$CTL/hang" ] || { echo \$\$ >>"$CTL/pids"; sleep 90; }
 [ ! -e "$CTL/die" ] || [[ " \$* " != *" hw_cad "* ]] || kill -9 \$PPID
 [ \$# -gt 0 ] || set -- \$SQ_TESTS
@@ -192,9 +193,15 @@ expect 2 'this bin/ is not the one of the commit' "another bin/ is refused" \
     env "${PVENV[@]}" "$CTL/bin/verify" "$PV"
 lock=$RESULTS/melosik-$(git -C "$PV" rev-parse --short=12 HEAD).lock
 mkdir -p "$lock"
-expect 2 'already running' "a SHA verified by another run is refused" pv
-check "the lock of the other run stays" [ -d "$lock" ]
-rmdir "$lock"
+expect 2 'already running .*names no process' "a lock without an owner is refused" pv
+check "it stays" [ -d "$lock" ]
+# The owner is the one that holds the file: no process has the id of its text.
+echo 4194305 >"$lock/owner"
+exec 7<"$lock/owner" && flock 7
+expect 2 'already running .*process 4194305' "a SHA verified by another run is refused" pv
+check "the lock of the other run stays" grep -qx 4194305 "$lock/owner"
+exec 7<&-
+rm -r "$lock"
 check "nothing ran before a refusal" absent "$CTL/calls.log"
 
 # Partial and complete results, on a machine too small to share.
@@ -203,6 +210,48 @@ check "a partial run leaves no complete result" absent "$RESULTS/*/rc"
 check "--no-bench does not run the bench" eval '! benched'
 check "the summary says so" grep -qF 'not run here (--no-bench)' <<<"$(row 'LMS bench')"
 expect 0 '^already verified' "a partial result serves another --no-bench" pv --no-bench
+
+# The lock of a run that is gone, after a power cut or a kill -9.
+taken_over() {  # taken_over <label> <text of the owner file> <regex>
+    setup 4
+    mkdir -p "$lock"
+    printf '%s' "$2" >"$lock/owner"
+    expect 0 "$3" "$1: taken over" pv --no-bench
+    check "$1: the run goes to its end" [ -e "${lock%.lock}/rc.nobench" ]
+    check "$1: its own lock is given back" absent "$lock"
+}
+sleep 90 &
+other=$!
+taken_over "a dead owner" 4194305$'\n' 'taking over the lock .*process 4194305'
+check "the containers it left are looked for" \
+    grep -q 'ps .*label=melosik.verify=.*-4194305$' "$CTL/docker.log"
+taken_over "a process id used again" "$other"$'\n' "taking over the lock .*process $other"
+check "the program that has it now is left alone" kill -0 "$other"
+taken_over "an owner file cut short" '' 'taking over the lock .*process unknown'
+kill "$other"
+wait "$other" 2>/dev/null
+
+# Two starts at the same moment on the lock of a dead run.
+for i in 1 2 3 4 5; do
+    setup 4 slow
+    mkdir -p "$lock"
+    echo 4194305 >"$lock/owner"
+    pv --no-bench >"$CTL/a.out" 2>&1 &
+    a=$!
+    pv --no-bench >"$CTL/b.out" 2>&1 &
+    b=$!
+    wait "$a"
+    rcs=$?
+    wait "$b"
+    rcs=$(printf '%s\n' "$rcs" $? | sort | xargs)
+    check "two starts at once, try $i: one runs, one is refused" [ "$rcs" = "0 2" ]
+    check "two starts at once, try $i: it says why" \
+        grep -q 'already running' "$CTL/a.out" "$CTL/b.out"
+    check "two starts at once, try $i: bin/test ran once" [ "$(wc -l <"$CTL/calls.log")" = 1 ]
+done
+
+setup 4
+expect 0 'GREEN \(partial' "a partial result again" pv --no-bench
 expect 0 '^GREEN: ' "a full run after a partial one runs again" pv
 check "a full run runs the bench" benched
 check "it holds the lock of the bench and tells bin/test" [ "$(xargs <"$CTL/bench.log")" = "told 1 held" ]
@@ -350,6 +399,32 @@ interruption() {  # interruption <cpus> <calls of bin/test at once> [--report]
 interruption 4 1
 interruption 64 6
 interruption 4 1 --report
+
+# kill -9 of the run alone: its steps go on, and write in its folder.
+killed() {  # killed <cpus> <calls of bin/test at once>
+    local pid i p how="$1 threads, kill -9"
+    setup "$1" hang
+    env "${PVENV[@]}" "$PV/bin/verify" "$PV" >/dev/null 2>&1 &
+    pid=$!
+    for ((i = 0; i < 300; i++)); do
+        [ "$(wc -l 2>/dev/null <"$CTL/pids")" = "$2" ] && break
+        sleep 0.1
+    done
+    check "$how: calls of bin/test at once: $2" [ "$(wc -l <"$CTL/pids")" = "$2" ]
+    expect 2 "already running .*process $pid" "$how: refused while it runs" pv
+    kill -9 "$pid"
+    wait "$pid" 2>/dev/null
+    expect 2 "already running .*process $pid" "$how: refused while its steps run" pv
+    while read -r p; do
+        kill -9 -- "-$(ps -o pgid= -p "$p" | tr -d ' ')"
+    done <"$CTL/pids"
+    check "$how: its steps are gone" steps_ended
+    rm "$CTL/hang"
+    expect 0 "taking over the lock .*process $pid" "$how: then taken over" pv
+    check "$how: no lock left" absent "$RESULTS/melosik-*.lock"
+}
+killed 4 1
+killed 64 6
 interruption 64 6 --report
 
 # The report. A green result is told only for a pushed commit, and only when it is complete.

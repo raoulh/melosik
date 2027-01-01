@@ -83,7 +83,7 @@ on the AYWHP board: red blinking for "no amp found" (2026-12-19,
 Parts of the board that plugs the RP2040-Zero onto the AMP Pro
 ([hw/bridge-board](../../hw/bridge-board/README.md): values, footprints and computations). It
 is built by hand on a prototyping board and plays
-([bench log](bench-log.md#2026-12-24)), no PCB is ordered. "Fitted part not noted": the board is
+([bench log](bench-log.md#2026-12-24)); the one to order is [below](#bridge-board-jlcpcb). "Fitted part not noted": the board is
 built, but the exact part soldered on it was not recorded. Prices not read: about €5 (estimated),
 inside the wiring line of the budget; the prototyping board itself is not priced.
 
@@ -110,6 +110,27 @@ inside the wiring line of the budget; the prototyping board itself is not priced
 Without a crimping tool: six ready-made female Dupont wires, 25 cm at least from the contact to the cut, their
 contacts moved into the 1×6 housing. Not priced. The bill of the project keeps one line for all of this,
 "Encoder, volume knob, switches, sensor, wiring".
+
+### Bridge board, JLCPCB
+
+Replaces the board above and its RP2040-Zero, and also takes the Amp4. **Not ordered yet**:
+[files and steps](../../hw/pcb/bridge/README.md). Everything is soldered by JLCPCB; the full list is in
+`hw/pcb/bridge/fab/bridge-bom.csv`. All parts in stock there on 2027-01-01.
+
+| Reference | Item | Per board |
+|---|---|---|
+| Board 30.5 × 62 × 1.6 mm, two layers | assembled on one face | 1 |
+| Raspberry Pi RP2040, LCSC C2040 | bridge | 1 |
+| Winbond W25Q128JVSIQ, LCSC C97521 | flash | 1 |
+| Abracon ABM8-272-T3, LCSC C20625731 | 12 MHz crystal | 1 |
+| Diodes AP2112K-3.3, LCSC C51118 | 3.3 V regulator | 1 |
+| B5819W, LCSC C8598 | diode, one for each source of 5 V | 3 |
+| WS2812B-2020, LCSC C5349955 | status light | 1 |
+| HC-PM254-8.5H-2x20PS, LCSC C22436166 | socket for the 40 pins of the amp | 1 |
+| TYPE-C 16PIN 2MD(073), LCSC C2765186 | USB-C, for a computer | 1 |
+| JST SM02B to SM06B-SRSS-TB(LF)(SN), LCSC C160402, C160403, C160404, C136657, C160405 | SH headers, 2 to 6 pins, side entry | 1 of each |
+| TS-1187A-B-A-B, LCSC C318884 | BOOTSEL and RUN buttons | 2 |
+| Ready-made SH cables, 2, 3, 4 and 5 pins | to the buttons, the Luckfox and the encoder | 1 of each, in hand (wire order to be checked) |
 
 ## Battery to amp
 

@@ -50,7 +50,7 @@ the human.
 - Wired like the Amp4 for about $40. 9 to 24 V jack input (19 to 20 V advised): covers the 3S
   battery down to 3 V per cell.
 - It powers the Raspberry Pi back through its connector: from the bridge, connect only I2S,
-  I2C, ground and the 3.3 V to header pin 11 (booster); never the 5 V. Header pin 1 (3V3) is
+  I2C, ground and the 3.3 V to header pin 11 (booster); never feed its 5 V. Header pin 1 (3V3) is
   not needed.
 - No Linux driver: the bridge sets the MA12070P up over I2C (D-30). The `ma120x0p` driver
   (overlay `merus-amp`) of the Raspberry Pi kernel is not used.
@@ -477,6 +477,25 @@ wires the amp control pins:
 - Header pins 1, 2, 4 and 17 and the Zero 5V pin stay unconnected: the bridge is powered by
   USB only, the amp by its own supply.
 
+### Bridge board to order
+
+The same bridge with a bare RP2040, ordered assembled at JLCPCB, for the AMP Pro **and** the Amp4:
+[hw/pcb/bridge/README.md](../../hw/pcb/bridge/README.md). Not ordered yet. Same GPIO, same resistors
+and same rule: the amp stays muted until the firmware runs. What differs from the board built by hand:
+
+- **Pin 7** goes to GP12 through 100 Ω, with 2.2 kΩ to GND: low, it mutes the power stage of the
+  Amp4 (HiFiBerry, "GPIO usage"). The AMP Pro does not use this pin.
+- **Pins 2 and 4**, the 5 V of the amp, are connected, in one direction only: the RP2040 takes its
+  supply there through a diode, and nothing on the board feeds these pins. It is the load they are made
+  for, a few tens of mA instead of a Raspberry Pi. The RP2040 then runs as soon as the amp is
+  supplied, USB or not.
+- The 5 V of the amp, of the Luckfox and of a computer each have their own diode: none feeds another.
+- The 5 V of the amp is also on a 6-pin plug, for a radio without a battery. With a battery this plug
+  **stays empty**.
+- **Pins 1 and 17** stay open. A solder jumper can give them 3.3 V, if the Amp4 turns out to need it: **to be
+  measured** on the amp alone.
+- Two USB sockets on the same lines, **one at a time**: the Luckfox, or a computer.
+
 Wiring rules and open points:
 - No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio
   (datasheet p.5); how the AMP Pro feeds it is not published (oscillator or derived from
@@ -506,8 +525,8 @@ Wiring rules and open points:
   ([bench log](bench-log.md#error-registers-idle-and-playing), 2026-12-24) and the `0x04` left by
   the change of rate, which did not come back. The refusal, and the restart after a DC protection
   shutdown, are not yet checked on the board.
-- Do not connect the 5 V: the AMP Pro drives header pins 2 and 4 to power a Pi, and the
-  RP2040-Zero 5V pin is tied to USB VBUS. The bridge takes its power from USB only; the amp
+- On the board built by hand, do not connect the 5 V: the AMP Pro drives header pins 2 and 4 to
+  power a Pi, and the RP2040-Zero 5V pin is tied to USB VBUS. The bridge takes its power from USB only; the amp
   has its own 9 to 12.6 V supply. The AMP Pro minimum is 9 V in its readme and 12 V in its
   manual: **to be measured** at 9.0 V.
 - Bench wiring: one GND wire, short, next to the I2S wires; the bridge board uses the eight

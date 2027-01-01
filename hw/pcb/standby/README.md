@@ -34,10 +34,17 @@ The plug enters from the front; its housing ends 1.3 mm in front of the board. N
 terminals of the switch stands under it, 2.5 mm at most: 3.5 +0.4 in the Omron
 drawing, through a board of 1.44, the thinnest of 1.6 ±10 %.
 
+## Silkscreen
+
+The lower face carries the name of the board, the Melosik logo, 22 × 2.8 mm with lines of 0.27 or more, and the
+address of the repository, 1.1 mm high with lines of 0.18. It is the face seen once the radio is open: the upper one is
+under the top of the body. JLCPCB prints from 1.0 mm high and lines of 0.15, 0.15 away from a pad
+([capabilities](https://jlcpcb.com/capabilities/pcb-capabilities), read on 2027-01-01).
+
 ## Files
 
 - `standby.kicad_sch`, `.kicad_pcb`, `.kicad_pro`: the sources, KiCad 10. The footprints of the switch and of the
-  holes are in `../buttons.pretty`; the one of J1 comes from the KiCad library.
+  holes are in `../buttons.pretty`, the logo in `../logo.pretty`; the one of J1 comes from the KiCad library.
 - `fab/`: the three files to send. They come from the sources: make them again after any change.
 
 ## To order
@@ -48,8 +55,8 @@ Nothing here has been ordered yet. Five boards is the smallest quantity; the sma
    **1.6 mm**. Keep the rest as proposed; the colour changes nothing for the radio.
 2. Turn on "PCB Assembly": **Economic**, **Top side**, the quantity to assemble.
 3. Drop `fab/standby-bom.csv` and `fab/standby-cpl.csv`.
-4. In the list of parts, check C84931 and C160402 and their stock. **To solder the switch yourself**,
-   untick SW1 there: it has four wide pins and its pegs stop it from being fitted wrong.
+4. In the list of parts, check C84931 and C160402 and their stock. Leave both ticked:
+   JLCPCB solders the switch as well.
 5. In the preview, look at the two parts. The mouth of J1 must look **out of the front edge**, the one marked FRONT,
    and its two small pads must be towards the switch. If not, turn it there until it does. SW1 sits over
    its holes; a half turn changes nothing for it.
@@ -64,7 +71,7 @@ With an ohmmeter, before fitting it in the radio:
 3. Between pad 1 (STANDBY) and the large pads: open at rest.
 4. Plug the cable, and measure 1 again at its other end.
 
-Always closed: a solder bridge between the two small pads, or a switch fitted by hand a quarter turn
+Always closed: a solder bridge between the two small pads, or a switch fitted a quarter turn
 off. Always open: a pin of the switch or of J1 is not soldered.
 
 Then look at the thickness, 1.6 mm ±10 %, and at the terminals under the board: no more than 2.5 mm.

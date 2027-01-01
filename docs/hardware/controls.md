@@ -98,8 +98,8 @@ Mechanical principle:
 
 Two ways to make them, same places and same switches:
 
-- **Ordered, first choice**: a printed circuit assembled at JLCPCB, every part on its upper face, with a JST SH plug for
-  the cable: [hw/pcb/standby](../../hw/pcb/standby/README.md) and [hw/pcb/snooze](../../hw/pcb/snooze/README.md), files
+- **Ordered, first choice**: a printed circuit assembled at JLCPCB, switches included, every part on its upper face, with a JST SH
+  plug for the cable: [hw/pcb/standby](../../hw/pcb/standby/README.md) and [hw/pcb/snooze](../../hw/pcb/snooze/README.md), files
   to send and steps to order. None has been ordered yet.
 - **By hand**: a piece of strip board, cut, drilled and wired as below. No plug: the wires are soldered on it.
 

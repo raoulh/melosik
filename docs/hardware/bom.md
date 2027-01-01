@@ -188,8 +188,9 @@ date they were read; "not read" means no vendor page was read, and the line is n
   2026-12-27. The nearest one read is a button head M2.5 × 20, black steel, for the amp: Audiophonics
   [13506](https://www.audiophonics.fr/en/button-head-screw/tbhc-buttonhead-screw-iso-7380-steel-109-black-m25x20mm-x10-p-13506.html),
   bag of 10 at €1.60; the page does not give the size of its head.
-- The M3 × 12 standoffs are for the Amp4 on the bench: the printed drawer is made for the AMP Pro.
-- Not needed any more: the M3 nuts (Audiophonics 4483) of the UPS module, its countersunk screws, M3 or
+- The M3 × 12 standoffs are for the Amp4 on the bench: the drawer of the AMP Pro does not take it, and the
+  [one of the Amp4](#radio-without-a-battery) has printed posts.
+- Not needed in the radio with a battery: the M3 nuts (Audiophonics 4483) of the UPS module, its countersunk screws, M3 or
   M2.5 × 12, with those of the clamp of the jack, the M3 × 12 of the radiator, the two Ø2 × 14 steel pins of the snooze bar,
   the screws and the removable sealant of the separate top, the M3 × 8 of the screen frame.
 - The model takes its insert hole diameter from the RS PRO 204-0616 vendor page. The price of
@@ -214,6 +215,36 @@ date they were read; "not read" means no vendor page was read, and the line is n
 Innomaker HiFi AMP Pro, if it replaces the Amp4: $39 to 42 on the Innomaker site, excl.
 shipping.
 
+## Radio without a battery
+
+What changes for the [drawer of the Amp4](enclosure-a.md#the-radio-without-a-battery) on a 12 V adapter, reasons in
+[power.md](power.md#radio-without-a-battery). Nothing here is bought. Read on 2027-01-01.
+
+| Item | Needed | Reference | Price |
+|---|---|---|---|
+| 12 V 3 A adapter, 5.5 × 2.1 plug, centre positive, European mains plug | 1 | Mean Well GST36E12-P1J. [Electrokit 41038405](https://www.electrokit.com/en/power-supply-12vdc-3a-36w): SEK 219 with 25 % VAT, **out of stock**. About £19.56 at RS UK, seen in a search result | €23, **estimated** |
+| Panel jack 5.5 × 2.1, thread M8 with two flats | 1 | HCTL HC-DC022B-F-2WB-2.0-HT-08, [LCSC C49023730](https://www.lcsc.com/product-detail/C49023730.html), 30 V 2 A; **to be chosen**, see below | not read |
+| M3 nut: amp | 4 | Audiophonics 4483, bag of 10, last items | €0.80 |
+| ISO 4762 cap screw M3 × 16: amp | 4 | Audiophonics 12328, the bag of 10 of the snooze pad: it covers both | in the list above |
+| M2.5 nut: Luckfox | 3 | Audiophonics 10274, in the list above | in the list above |
+| M2.5 × 10 screw, head Ø4.5 at most: Luckfox | 3 | DIN 912 type. The nearest one seen is a [button head, Audiophonics 13504](https://audiophonics.fr/en/button-head-screw/tbhc-buttonhead-screw-iso-7380-steel-109-black-m25x10mm-x10-p-13504.html), size of its head not on the page | not read |
+| Supple AWG 22 wire, red and black, 130 mm each, two heat-shrink sleeves | 1 | the kind of [Battery to amp](#battery-to-amp) | not read |
+| Ready-made JST SH 1.0 mm leads, 4 and 6 pins for the Luckfox, 5 and 2 for the encoder and Standby, AWG 28, 250 mm | 1 of each | their wire order to be checked with a meter | not read |
+| Female housing 1×3, 2.54 mm, with three contacts: 5 V on the Luckfox | 1 | [Bridge board](#bridge-board) gives the kind | in the wiring line |
+
+Not bought for that radio: the UPS module and its cells, the 12.6 V adapter, the fuse, its holder and its
+wires, the M2.5 × 20 screws of the AMP Pro, the M3 × 12 standoffs.
+
+Three jacks take a 5.5 × 2.1 plug. The choice is open:
+
+| Jack | Stated | Seat in the drawer |
+|---|---|---|
+| **HCTL HC-DC022B-F-2WB-2.0, proposed** | 30 V, 2 A | the seat and the printed key of the battery radio, as they are: this is what is drawn |
+| XKB DC-022B-2.0, LCSC C319097 | 30 V, 2 A | its own nut: a seat to draw |
+| Same Sky PJ-005A | 24 V, 5 A | nut outside the plate, flange Ø10.8: a seat to draw, and the nut shows in the niche of the cap |
+
+The radio draws [about 1.6 A](power.md#budget) on a full sine: 2 A is enough, without much margin.
+
 ## Budget
 
 | Item | About |
@@ -235,6 +266,10 @@ shipping.
 With the Louder Raspberry HAT instead of the Amp4: about €65 less. With the Innomaker
 AMP Pro: about €45 less. The budget still counts the Amp4, but the prototype starts with the
 AMP Pro, already in hand, and tries the Amp4 when it arrives (D-28).
+
+[Radio without a battery](#radio-without-a-battery), Amp4: €375, less €46 of module and cells, €10 of adapter and
+€7 of fuse and wires, plus €23 of 12 V adapter and €1 of nuts: **about €336**, without its lines "not read". The
+parts of the Snooze button are still counted in it.
 
 ## Links
 

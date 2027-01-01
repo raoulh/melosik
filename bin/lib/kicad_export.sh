@@ -37,15 +37,27 @@ run() {
     fi
 }
 
+# Without the netlist of the schematic, kicad-cli skips the comparison, finds no difference and
+# ends with rc 0.
+drc() {
+    local said rc
+    said=$(kicad-cli pcb drc --format json --severity-all --schematic-parity --refill-zones "$@" 2>&1)
+    rc=$?
+    echo "$said"
+    [[ $said != *"Failed to fetch schematic netlist"* ]] || rc=1
+    return $rc
+}
+
 failed=0
 for arg in "$@"; do
     board=${arg%%/*}
     project=/work/hw/pcb/$arg
+    stem=${arg#*/}
     out=/out/$board
     mkdir -p "$out/log" "$out/gerbers"
-    run gerbers gerbers kicad-cli pcb export gerbers --layers "$layers" --subtract-soldermask \
+    run gerbers "gerbers/$stem-Edge_Cuts.gm1" kicad-cli pcb export gerbers --layers "$layers" --subtract-soldermask \
         --check-zones -o "$out/gerbers/" "$project.kicad_pcb" &
-    run drill gerbers kicad-cli pcb export drill --excellon-separate-th \
+    run drill "gerbers/$stem-PTH.drl" kicad-cli pcb export drill --excellon-separate-th \
         -o "$out/gerbers/" "$project.kicad_pcb" &
     run placement placement.csv kicad-cli pcb export pos --format csv --units mm --exclude-dnp \
         -o "$out/placement.csv" "$project.kicad_pcb" &
@@ -55,8 +67,7 @@ for arg in "$@"; do
     if [ "$mode" = check ]; then
         run erc erc.json kicad-cli sch erc --format json --severity-all \
             -o "$out/erc.json" "$project.kicad_sch" &
-        run drc drc.json kicad-cli pcb drc --format json --severity-all --schematic-parity \
-            --refill-zones -o "$out/drc.json" "$project.kicad_pcb" &
+        run drc drc.json drc -o "$out/drc.json" "$project.kicad_pcb" &
     else
         run schematic "$board-schematic.pdf" kicad-cli sch export pdf \
             -o "$out/$board-schematic.pdf" "$project.kicad_sch" &

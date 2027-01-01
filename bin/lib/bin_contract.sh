@@ -206,9 +206,9 @@ cp "$SQ_LIB/testdata/pcb/"* "$FX/hw/pcb/fixture/"
 : >"$FX/docker.log"
 expect 2 'fixture: nothing to order' "build: --target pcb fails when KiCad makes nothing" \
     env PATH="$FX/fakebin:$PATH" "$SQ_BIN/build" "$FX" --target pcb
-if grep -q -- "--network none .*-v $FX:/work:ro .*kicad_export.sh build fixture/sample\$" "$FX/docker.log" &&
+if grep -q -- "--network none .*-v $FX:/work:ro .*kicad:[0-9.]*-full@.*kicad_export.sh build fixture/sample\$" "$FX/docker.log" &&
     ! grep -q 'cargo' "$FX/docker.log"; then
-    echo "ok   build: --target pcb runs KiCad on a read-only tree, without a Rust build"
+    echo "ok   build: --target pcb runs the full KiCad image on a read-only tree, without a Rust build"
 else
     echo "FAIL build: --target pcb docker calls:"
     cat "$FX/docker.log"

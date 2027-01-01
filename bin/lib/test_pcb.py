@@ -79,6 +79,30 @@ class Boards(Tree):
         self.board("bridge", "b")
         self.assertIn("one .kicad_pro expected, 2 there", pcb.boards(self.wt)[1][0])
 
+    def test_files_of_no_board(self):
+        self.board("good")
+        for path in ("loose.kicad_pro", "loose.kicad_pcb", "fab/x-bom.csv", "ordered/fab/x-bom.csv",
+                     "good/v2/v2.kicad_pcb", "good/v2/v2.kicad_pro", "good/v2/fab/x-bom.csv",
+                     "good/old.kicad_pcb"):
+            with self.subTest(path):
+                file = self.write(f"hw/pcb/{path}")
+                found, errors = pcb.boards(self.wt)
+                self.assertEqual((found, len(errors)), ([("good", "sample")], 1))
+                named = path.partition("/x-bom")[0]
+                self.assertTrue(errors[0].startswith(f"hw/pcb/{named}: "), errors)
+                file.unlink()
+                if file.parent.name == "fab":
+                    file.parent.rmdir()
+
+    def test_what_may_stay_beside_a_board(self):
+        self.board("good")
+        for path in ("good/fab/good-bom.csv", "good/sheets/power.kicad_sch", "good/power.kicad_sch",
+                     "buttons.pretty/a.kicad_mod", "buttons.3dshapes/a.step", "good/fp-lib-table",
+                     "good/.history/good.kicad_pcb", "good/sample-backups/sample.kicad_pro",
+                     "good/_autosave-sample.kicad_pcb"):
+            self.write(f"hw/pcb/{path}")
+        self.assertEqual(pcb.boards(self.wt), ([("good", "sample")], []))
+
 
 class Order(unittest.TestCase):
     def test_rows(self):
@@ -148,7 +172,7 @@ class Fab(Tree):
 
 
 class Check(Tree):
-    def check(self, erc=(), drc=(), unconnected=(), parity=()):
+    def check(self, erc=(), drc=(), unconnected=(), parity=(), ignored=()):
         self.write("out/fab/b-bom.csv", "a\n")
         self.write("hw/pcb/b/fab/b-bom.csv", "a\n")
         self.write("out/erc.json", json.dumps({
@@ -156,7 +180,8 @@ class Check(Tree):
             "ignored_checks": [{"key": "four_way_junction", "description": "Four points"}]}))
         self.write("out/drc.json", json.dumps({
             "violations": list(drc), "unconnected_items": list(unconnected),
-            "schematic_parity": list(parity), "ignored_checks": []}))
+            "schematic_parity": list(parity),
+            "ignored_checks": [{"key": k, "description": k} for k in ignored]}))
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
             errors = pcb.check(self.wt, "b", self.wt / "out")
@@ -183,12 +208,29 @@ class Check(Tree):
         self.assertIn("warning: b: ERC lib_symbol_mismatch", said)
         self.assertIn("warnings: 1 lib_symbol_mismatch", said)
 
+    def test_an_ignored_check_is_an_error(self):
+        for key in ("unconnected_items", "net_conflict", "shorting_items", "clearance", "silk_overlap"):
+            with self.subTest(key):
+                errors, said = self.check(ignored=["missing_courtyard", key])
+                self.assertEqual(errors, [f"ignored check: DRC {key}: {key}"])
+                self.assertIn("ignored check: b: DRC missing_courtyard", said)
+
+    def test_a_custom_rule_that_ignores_is_an_error(self):
+        for severity, refused in (("(severity ignore)", 1), ('( severity\t"ignore" )', 1),
+                                  ("(severity error)", 0), ("\n# (severity ignore)\n", 0)):
+            with self.subTest(severity):
+                self.write("hw/pcb/b/b.kicad_dru", f'(version 1)\n(rule "a" {severity} (constraint clearance))')
+                self.assertEqual(len(self.check()[0]), refused)
+
     def test_exclusions_are_listed(self):
         errors, said = self.check(
-            drc=[violation("clearance", "error", excluded=True), violation("silk_overlap", "exclusion")],
+            drc=[violation("clearance", "error", excluded=True, comment="same net on the module"),
+                 violation("silk_overlap", "exclusion")],
             parity=[violation("extra_footprint", "warning", excluded=True)])
         self.assertEqual(errors, [])
         self.assertIn("excluded: 1 clearance, 1 extra_footprint, 1 silk_overlap", said)
+        self.assertRegex(said, "DRC clearance: .*: same net on the module\n")
+        self.assertRegex(said, "DRC silk_overlap: .*: no reason given\n")
 
     def test_no_report_is_an_error(self):
         self.assertEqual(pcb.check(self.wt, "b", self.wt / "none"), ["not checked: the export failed"])
@@ -205,6 +247,8 @@ class Private(Tree):
             ('(model "/Users/abc/x.step")', "path of a home folder"),
             ('"C:\\\\Users\\\\abc\\\\x.step"', "path of a home folder"),
             ('(model "/root/x.step")', "path of a home folder"),
+            ('(model "/media/abc/x.step")', "path of a home folder"),
+            ('(model "/run/media/abc/x.step")', "path of a home folder"),
             ('(company "a.b@example.org")', "e-mail address"),
             ('(comment 1 "by some one")', "user name"),
             ('(company "Someone")', "user name"),
@@ -214,7 +258,8 @@ class Private(Tree):
 
     def test_accepted(self):
         for text in ("10uF@6.3V", "100MHz@3.3V", "${KICAD10_3DMODEL_DIR}/a.step", "/home", "/GND/root",
-                     "github.com/someoneh/melosik", "https://www.lcsc.com/C25804.html"):
+                     "github.com/someoneh/melosik", "https://www.lcsc.com/C25804.html",
+                     "https://example.org/media/a.pdf"):
             with self.subTest(text):
                 self.assertEqual(self.found(text), [])
 
@@ -222,10 +267,18 @@ class Private(Tree):
         errors = self.found({"a.gtl": "G04 /home/abc/b.kicad_pcb*"}, "hw/pcb/b/fab/b-gerbers.zip")
         self.assertEqual(errors, ["hw/pcb/b/fab/b-gerbers.zip(a.gtl):1: path of a home folder"])
 
-    def test_files_that_are_not_published(self):
-        for path in ("hw/pcb/b/b.kicad_prl", "hw/pcb/b/b-backups/x.kicad_sch", "hw/pcb/b/notes.txt"):
+    def test_any_text_file(self):
+        for path in ("b/README.md", "b/parts.csv", "b/shapes/a.step", "buttons.pretty/a.kicad_mod"):
             with self.subTest(path):
-                self.assertEqual(self.found("/home/abc", path), [])
+                self.assertIn(f"hw/pcb/{path}:1: path of a home folder", self.found("/home/abc", f"hw/pcb/{path}"))
+
+    def test_files_that_are_not_published(self):
+        for path in ("b.kicad_prl", "b-backups/x.kicad_sch", ".history/b.kicad_sch", "_autosave-b.kicad_sch"):
+            with self.subTest(path):
+                self.assertEqual(self.found("/home/abc", f"hw/pcb/b/{path}"), [])
+
+    def test_binary_file(self):
+        self.assertEqual(self.found("\0\n/home/abc", "hw/pcb/b/top.png"), [])
 
     def test_the_value_is_not_repeated(self):
         self.assertNotIn("abc", self.found("/home/abc")[0])

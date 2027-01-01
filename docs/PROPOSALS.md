@@ -19,9 +19,11 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Gap: boards are ordered from files of the repository (D-68), and nothing checks that they pass the
   rules of KiCad, that the files to order follow the sources, or that they hold no private data.
   KiCad is not on the host.
-- Proposal: the official KiCad image pinned by digest; `bin/build --target pcb` exports the files;
+- Proposal: the official KiCad images pinned by digest; `bin/build --target pcb` exports the files;
   `bin/test hw_pcb` runs ERC and DRC and compares the committed files with the sources.
-- Impact: 1.5 GB of image, also pulled by the CI when the tree holds a board.
+- Impact: two images. `bin/test hw_pcb`, so the CI when the tree holds a board: 0.82 GB to download,
+  3.5 GB once unpacked. `bin/build --target pcb`, with the 3D models: 1.45 GB to download, 7.55 GB
+  once unpacked.
 - Decision of the human: approved with the plan of the session, 2027-01-01.
 
 ## P-19 — A HE-AAC file in the library of the LMS bench    state: proposed

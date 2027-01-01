@@ -11,4 +11,7 @@
 /hw/**/*.kicad_prl
 /hw/**/fp-info-cache
 /hw/**/*-backups/
+/hw/**/_autosave-*
+/hw/**/~*.lck
+/hw/**/.history/
 __pycache__/

@@ -29,8 +29,20 @@ STAMP = re.compile(
     re.M,
 )
 
+# What KiCad itself ignores in a new project. Any other ignored check was turned off by hand, and
+# its violations are in no report.
+IGNORED_BY_DEFAULT = {
+    "single_global_label", "four_way_junction", "simulation_model_issue", "footprint_filter",
+    "missing_courtyard", "track_not_centered_on_via", "tuning_profile_track_geometries",
+    "footprint_filters_mismatch", "footprint_type_mismatch",
+}
+# A custom rule with this severity hides even a short, and no report says so.
+IGNORING_RULE = re.compile(r"^(?!\s*#).*\(\s*severity\s+\"?ignore\b", re.M)
+
 PRIVATE = {
-    "path of a home folder": re.compile(r"/(?:home|Users)/[\w.-]+|/root/|\b[A-Z]:[\\/]+Users\b", re.I),
+    # /media is also a common folder of web sites: not after a host name.
+    "path of a home folder": re.compile(
+        r"/(?:home|Users)/[\w.-]+|(?<![\w.-])(?:/run)?/media/[\w.-]+|/root/|\b[A-Z]:[\\/]+Users\b", re.I),
     "e-mail address": re.compile(r"[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}\b"),
 }
 SHARED_ACCOUNTS = {"root", "runner", "user", "ubuntu", "debian", "kicad", "builder"}
@@ -40,7 +52,7 @@ def boards(wt):
     """(name, project stem) of each board, and the errors of the folders that are not one."""
     found, errors = [], []
     for folder in sorted(p for p in (wt / "hw/pcb").glob("*") if p.is_dir()):
-        files = {ext: sorted(folder.glob(f"*{ext}")) for ext in DESIGN}
+        files = {ext: sorted(p for p in folder.glob(f"*{ext}") if not LOCAL.search(p.name)) for ext in DESIGN}
         if not any(files.values()):
             continue
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", folder.name):
@@ -55,9 +67,29 @@ def boards(wt):
             continue
         missing = [e for e in DESIGN if not project.with_suffix(e).is_file()]
         errors += [f"hw/pcb/{folder.name}/{project.stem}{e} not found" for e in missing]
+        errors += [f"{p.relative_to(wt)}: not the layout of {project.name}, never checked"
+                   for p in files[".kicad_pcb"] if p.stem != project.stem]
         if not missing:
             found.append((folder.name, project.stem))
-    return found, errors
+    return found, errors + strays(wt)
+
+
+def strays(wt):
+    """A project, a layout or a fab/ that no board holds: it would be ordered without a check.
+
+    A schematic alone is fine anywhere, a board may keep its sub-sheets in a folder.
+    """
+    root, errors = wt / "hw/pcb", []
+    for path in sorted(root.rglob("*")):
+        parts = path.relative_to(root).parts
+        if path.suffix not in (".kicad_pro", ".kicad_pcb") and not (path.name == "fab" and path.is_dir()):
+            continue
+        if any(LOCAL.search(p) for p in parts):
+            continue
+        in_board = len(parts) == 2 and any(p.suffix in DESIGN for p in path.parent.iterdir())
+        if not in_board:
+            errors.append(f"{path.relative_to(wt)}: in no board, a board is a folder hw/pcb/<board>/")
+    return errors
 
 
 def csv_rows(path):
@@ -166,6 +198,17 @@ def violations(export):
         yield "DRC", v, True
 
 
+def ignored(export, folder):
+    """(line, is an error) of each check turned off, in the project or by a custom rule."""
+    for report in ("erc.json", "drc.json"):
+        for c in json.loads((export / report).read_text("utf-8"))["ignored_checks"]:
+            line = f"{report[:3].upper()} {c['key']}: {c['description']}"
+            yield line, c["key"] not in IGNORED_BY_DEFAULT
+    for rules in sorted(folder.glob("*.kicad_dru")):
+        if IGNORING_RULE.search(rules.read_text("utf-8", "replace")):
+            yield f"{rules.name}: a rule with the severity 'ignore' hides what it finds", True
+
+
 def describe(v):
     items = "; ".join(
         i["description"] + (f" @ {i['pos']['x']:g}, {i['pos']['y']:g}" if "pos" in i else "")
@@ -181,15 +224,17 @@ def check(wt, name, export):
         line = f"{source} {describe(v)}"
         if v.get("excluded") or v["severity"] == "exclusion":
             excluded[v["type"]] += 1
-            print(f"excluded: {name}: {line}")
+            print(f"excluded: {name}: {line}: {v.get('comment') or 'no reason given'}")
         elif is_error:
             errors.append(line)
         else:
             warned[v["type"]] += 1
             print(f"warning: {name}: {line}")
-    for report in ("erc.json", "drc.json"):
-        for c in json.loads((export / report).read_text("utf-8")).get("ignored_checks", []):
-            print(f"ignored check: {name}: {report[:3].upper()} {c['key']}: {c['description']}")
+    for line, is_error in ignored(export, wt / "hw/pcb" / name):
+        if is_error:
+            errors.append(f"ignored check: {line}")
+        else:
+            print(f"ignored check: {name}: {line}")
     stale = compare_fab(wt / "hw/pcb" / name / "fab", export / "fab")
     if stale:
         stale.append(f"to update it: cp {export}/fab/* {wt}/hw/pcb/{name}/fab/")
@@ -222,8 +267,7 @@ def private_data(wt, names):
     root = wt / "hw/pcb"
     for path in sorted(root.rglob("*")):
         parts = path.relative_to(root).parts
-        published = "fab" in parts or ".kicad_" in path.name or path.name.endswith("-lib-table")
-        if not path.is_file() or not published or any(LOCAL.search(p) for p in parts):
+        if not path.is_file() or any(LOCAL.search(p) for p in parts):
             continue
         where, texts = path.relative_to(wt), {}
         try:
@@ -235,6 +279,8 @@ def private_data(wt, names):
         except (OSError, zipfile.BadZipFile) as e:
             errors.append(f"{where}: broken: {e}")
         for label, data in texts.items():
+            if b"\0" in data:
+                continue
             for number, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
                 errors += [f"{label}:{number}: {kind}" for kind, r in kinds.items() if r.search(line)]
     return errors

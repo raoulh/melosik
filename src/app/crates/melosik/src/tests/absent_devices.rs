@@ -14,8 +14,8 @@ use crate::standby::{self, Parts};
 use crate::{battery, settings};
 
 const DEVICES: &str = include_str!("enclosure-a-devices.toml");
-/// `min_percent` of the board, of a maximum of 255.
-const DIM: u32 = 20;
+/// `min_percent` of the board, of a maximum of 255, rounded up as the backlight does.
+const DIM: u32 = 21;
 const BRIGHT: u32 = 255;
 
 #[derive(Clone, Copy, Debug)]

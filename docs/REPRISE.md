@@ -1,6 +1,6 @@
 # Resume: prototype A
 
-State as of 2026-12-31.
+State as of 2027-01-02.
 
 ## Where the project stands
 - Concept validated: page [concept/index.html](concept/index.html), published as an artifact.
@@ -496,10 +496,13 @@ State as of 2026-12-31.
   screens that show the translation (SQ-43).
 
 ## Waiting on the human
-- SQ-234: factory files of the [bridge board](../hw/pcb/bridge/README.md) ready, the board never made nor
-  tried; measure what [Before ordering](../hw/pcb/bridge/README.md#before-ordering) lists, then order and try it.
-- SQ-235: factory files of the [Standby](../hw/pcb/standby/README.md) and [Snooze](../hw/pcb/snooze/README.md)
-  boards ready, to be ordered and tried; the next radio needs Standby only, measure the Snooze cable first.
+- Next radio, SQ-232 to SQ-236 merged, nothing of it ordered nor tried. To measure: what
+  [Before ordering](../hw/pcb/bridge/README.md#before-ordering) lists on the Amp4 (before ordering the
+  bridge board), the Snooze cable (before its board), and for the mains drawer the list of
+  [SQ-233](tasks/SQ-233.md#closing).
+- Not yet: the mains drawer printed before its measurements; a body without Snooze printed before
+  SQ-240 and point 1 of [SQ-245](tasks/SQ-245.md); a speaker connected before the first power-up
+  has passed.
 - SQ-4: the image runs on the board; left in `scratch/SQ-4/notes.md`: power cuts, damaged `/data`, boot
   time, on the image now on the board. The player protocols below can be run.
 - SQ-14: most parts in hand, the AMP Pro and an Amp4 included (D-28); note what
@@ -789,6 +792,8 @@ State as of 2026-12-31.
   SQ-12 is launchable.
 - Circuit boards: `bin/build <worktree> --target pcb` exports the files to order, and
   `bin/test <worktree> hw_pcb` checks them (P-20). SQ-238, what that check left over, is launchable.
+- Next radio: SQ-239 (reads of the guard), SQ-240 (slot of the light sensor), then SQ-243 (older
+  holes of the guard), [SQ-244](tasks/SQ-244.md) (bridge) and [SQ-245](tasks/SQ-245.md) (checks).
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

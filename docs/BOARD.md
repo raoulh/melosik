@@ -161,6 +161,8 @@ task file goes to `archive/tasks/`.
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
 | [SQ-238](tasks/SQ-238.md) | Leftovers of the board check: no test case for a failing `mkdir -p`, the old name of the repository in two docs | sq-238-pcb-leftovers | — | implementer-light | reviewer | 📋 | launch |
 | [SQ-242](tasks/SQ-242.md) | The new bridge board in `hw/enclosure-a/dims.py`, so that `plan.py --check` covers the gap under tray 2 | sq-242-bridge-dims | SQ-234, AMP Pro measurements | hw-designer | hw-reviewer | 📋 | after SQ-234 and the measurements of the AMP Pro |
+| [SQ-244](tasks/SQ-244.md) | The bridge stops the I2S and lowers GP12 at the first failed check of the amp | sq-244-bridge-fail-fast | — | implementer | reviewer, embedded-reviewer | 📋 | launch |
+| [SQ-245](tasks/SQ-245.md) | Enclosure checks that can really fail | sq-245-checks-that-fail | SQ-233 | hw-designer | hw-reviewer | 📋 | launch once SQ-233 is merged; point 1 before a body without Snooze is printed |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

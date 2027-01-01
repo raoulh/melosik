@@ -3,6 +3,73 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-29 — The values of `status` in a task file    state: proposed
+- Repository: melosik (`docs/rules/tasks.md`)
+- Revealed by: SQ-232, which used `in-review`, 2027-01-01
+- Gap: the rules do not list the allowed values of `status`.
+- Proposal: list them.
+- Impact: one line.
+
+## P-28 — Merging removes the worktree before its ignored files are looked at    state: proposed
+- Repository: melosik (`docs/rules/merge.md`, `.claude/orchestrator_guard.json`)
+- Revealed by: the merges of #192, #193 and #194, 2027-01-01
+- Gap: `gh pr merge --delete-branch` also removes the worktree of the branch (gh 2.108.0); ignored
+  files do not stop it. Three worktrees were lost before anyone looked at them.
+- Proposal: rules and guard take `gh pr merge <n> --merge` alone; remote branch and worktree are
+  removed later, after a look at the ignored files. Settle `git worktree prune` with it.
+- Impact: one rule, one guard line.
+
+## P-27 — The control run of the LMS bench fails on a loaded runner    state: proposed
+- Repository: melosik (LMS bench, `docs/software/tests.md`)
+- Revealed by: the CI of `main` after #192, 2027-01-01
+- Gap: `two_grouped_references_read_in_sync_on_their_stamps` turned `main` red with no defect: the
+  runner was too loaded on the first try and on both retries.
+- Proposal: study as a task: `CONTROL_BLIND` = 8 gives up before the number of passes the test
+  document says to raise; or a control too loaded ends "not measured" instead of red.
+- Impact: done badly, a weaker proof of group sync; reviewer on it. Not urgent.
+
+## P-26 — The cleanup scripts named by the orchestrator do not exist    state: proposed
+- Repository: melosik (`bin/`, `docs/rules/merge.md`)
+- Revealed by: the merges of SQ-232 and SQ-235, 2027-01-01
+- Gap: `bin/cleanup-task` and `bin/cleanup-stale` are not in this repository; the rules give the
+  steps by hand.
+- Proposal: write both (the first refuses while another task points to the scratch folder or while
+  an ignored file exists only in the worktree), or say that the cleanup is by hand.
+- Impact: two scripts and their tests, two guard lines.
+
+## P-25 — A stopped build leaves its container running    state: proposed
+- Repository: melosik (`bin/build`, `bin/test`)
+- Revealed by: SQ-233, 2027-01-01
+- Gap: stopping a `bin/build --target cad` run leaves its container alive (P-15 covers `bin/test`).
+- Proposal: both scripts stop their container when they are interrupted.
+- Impact: two scripts, a test.
+
+## P-24 — A pull request that changes `bin/` cannot be verified by its own copy    state: proposed
+- Repository: melosik (`.claude/orchestrator_guard.json` or `docs/rules/merge.md`)
+- Revealed by: SQ-232, orchestrator, 2027-01-01
+- Gap: the merge rules ask for `<worktree>/bin/verify`, which the guard refuses to the orchestrator,
+  even when only `bin/README.md` changed.
+- Proposal: the guard allows `.wt/<ID>-melosik/bin/verify [--report] .wt/<ID>-melosik`, same ID
+  twice; or the rule leaves `bin/README.md` out.
+- Impact: one guard line, read by security-auditor since it runs a script of a branch.
+
+## P-23 — The older holes of the command guard    state: approved 2027-01-01
+- Repository: claude-config (sub-agent hooks)
+- Revealed by: the security audit of SQ-239, 2027-01-01
+- Gap: holes older than SQ-239 let a sub-agent get past a protection of the hooks.
+- Proposal: one task, SQ-243, after SQ-239 is merged there.
+- Impact: more refusals for the sub-agents, none for the reads; tests and security-auditor.
+- Decision of the human: accepted on 2027-01-01 as a separate task.
+
+## P-22 — Waiting for a test that a stopped agent left running    state: proposed
+- Repository: melosik (`bin/`, `.claude/orchestrator_guard.json`)
+- Revealed by: SQ-232, SQ-233 and SQ-236, 2027-01-01
+- Gap: an agent ends its turn while `bin/test` still runs; neither the orchestrator nor the next
+  agent may wait for it, so nothing surely wakes the session and a target can stay unrun.
+- Proposal: `bin/wait-test <worktree>`, which ends with the run and prints its verdict, allowed by
+  the guard.
+- Impact: one small script, one guard line.
+
 ## P-21 — The guard of the orchestrator after the renaming of the folder    state: applied 2027-01-01 1176e9f8
 - Repository: melosik (`.claude/orchestrator_guard.json`)
 - Revealed by: the resume of SQ-232 to SQ-236, 2027-01-01

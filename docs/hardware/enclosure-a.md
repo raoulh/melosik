@@ -498,9 +498,9 @@ the standby button and the encoder are in all of them.
 | File | Snooze | Light sensor | Mass, solid (g) |
 |---|---|---|---|
 | `a-body` | yes | yes | 936 |
-| `a-body-no-snooze` | no | yes | @NS@ |
-| `a-body-no-light-sensor` | yes | no | @NL@ |
-| `a-body-no-snooze-no-light-sensor` | no | no | @NN@ |
+| `a-body-no-snooze` | no | yes | 938 |
+| `a-body-no-light-sensor` | yes | no | 937 |
+| `a-body-no-snooze-no-light-sensor` | no | no | 938 |
 
 What each option left out removes:
 
@@ -637,9 +637,9 @@ the insert (RS PRO 204-0616), depth from the guide of a printer maker (insert + 
 
 ### Inserts of the top
 
-Six inserts are set from below, under the top: four for snooze, two for standby, these two alone without Snooze. The floor of the body is in the way
-of an iron. Bare body: the heights are given by `hw_cad`, over a tool of Ø6; the last line is the edge of the
-body, Y 125, less the Y of the holes:
+Six inserts are set from below, under the top: four for snooze, two for standby, these two alone without Snooze.
+The floor of the body is in the way of an iron. Bare body: the heights are given by `hw_cad`, over a tool of Ø6;
+the last line is the edge of the body, Y 125, less the Y of the holes:
 
 | | Snooze | Standby |
 |---|---|---|

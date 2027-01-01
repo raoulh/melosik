@@ -11,7 +11,7 @@ to build it: choice guide, bill of materials, wiring, assembly plan, and the STL
 which were not tracked until now. Reason: not everyone needs a radio that plays without mains, and
 the battery module is the heaviest and the least simple part to wire.
 
-How the versions without a battery are powered is D-68.
+How the versions without a battery are powered, and the second amp one can choose, are in D-68.
 
 ## D-66 — HE-AAC is decoded by our own copy of ruaac (2026-12-31): decided
 symphonia keeps AAC-LC. HE-AAC v1 and v2 go to a copy of the crate `ruaac` 0.2.0 (MIT) kept in

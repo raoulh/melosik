@@ -907,6 +907,24 @@ mod tests {
         assert_eq!(found.battery_level, BatteryLevel::Percent);
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn without_a_gauge_task_the_battery_level_is_never_offered() {
+        let dir = TempDir::new().unwrap();
+        let gauge = "[battery]\nhwmon_name = \"ina219\"\nempty_mv = 9000\nfull_mv = 12600\n";
+        let config = settings(dir.path(), gauge);
+        let mut task = start(&Store::open(&config), &config);
+        assert!(!task.posts.recv().await.unwrap().battery_offered);
+        // Replacing the sender closes the channel the settings listen to.
+        task.battery = watch::channel(None).0;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(task.posts.try_recv().is_err());
+        let changed = task
+            .change(SettingChange::BatteryLevel(BatteryLevel::Percent))
+            .await;
+        assert!(!changed.battery_offered);
+        assert_eq!(changed.battery_level, BatteryLevel::Bar);
+    }
+
     #[test]
     fn an_unknown_idle_delay_is_five_minutes_and_told_once() {
         let dir = TempDir::new().unwrap();

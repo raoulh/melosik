@@ -66,6 +66,14 @@ impl Hardware {
             .push(format!("{function}: {setting}: {error}"));
     }
 
+    /// Takes an absent light sensor out of the config: the rules of the night and the settings
+    /// read it, and would offer to follow a sensor that is not there.
+    pub fn leave_out_absent(&self, config: &mut Config) {
+        if self.light.is_none() {
+            config.light_sensor = None;
+        }
+    }
+
     fn keep<T>(&mut self, function: &str, setting: &str, opened: io::Result<T>) -> Option<T> {
         opened.map_err(|e| self.failed(function, setting, e)).ok()
     }

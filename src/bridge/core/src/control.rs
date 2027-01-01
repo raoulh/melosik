@@ -2061,6 +2061,69 @@ mod tests {
         assert!(!amp.lines.mute && !amp.muted());
     }
 
+    /// The Amp4 reports no error of its own: what the bridge sees is a register that lost its
+    /// value, or a transfer that fails.
+    #[test]
+    fn the_tas5756m_is_released_only_once_set_up_and_while_it_plays() {
+        let mut s = Supervisor::new(R);
+        let mut amp = FakeAmp::of(Amp::Tas5756m);
+        let mut w = wanted();
+        let silent = |a: &FakeAmp| a.lines.mute && a.regs.contains(&(0x3D, 0xFF));
+        let mut now = 0;
+        let mut steps = 0;
+        while amp.lines.mute {
+            let a = s.next(&w, now);
+            let set_up = amp.regs.contains(&(0x28, 0x03)) && amp.regs.contains(&(0x02, 0x00));
+            let o = amp.run(a);
+            assert!(amp.lines.mute || (set_up && amp.lines.clocks), "{a:?}");
+            now += duration(a).max(1);
+            assert!(!amp.report(&mut s, a, o, now));
+            steps += 1;
+        }
+        assert!(steps > START.len());
+        now = settle(&mut s, &mut amp, &w, now);
+
+        w.playing = false;
+        now = settle(&mut s, &mut amp, &w, now);
+        assert!(silent(&amp), "nothing plays");
+        w.playing = true;
+        now = settle(&mut s, &mut amp, &w, now);
+        assert!(!silent(&amp) && !amp.lines.mute);
+        w.rate = 44_100;
+        let a = s.next(&w, now);
+        assert_eq!(a, Action::Retime { rate: 44_100 });
+        s.report(a, amp.run(a), now);
+        assert!(silent(&amp), "the clocks change");
+        now = settle(&mut s, &mut amp, &w, now);
+        assert!(!amp.lines.mute);
+
+        // Its supply blinks: the registers are back to unmuted, 0 dB.
+        amp.regs = vec![(0x3D, 0x30), (0x3E, 0x30)];
+        loop {
+            let a = s.next(&w, now);
+            let o = amp.run(a);
+            amp.report(&mut s, a, o, now);
+            now += duration(a).max(1);
+            if matches!(a, Action::Check { .. }) {
+                assert_ne!(o, Outcome::Done);
+                break;
+            }
+        }
+        while !matches!(amp.log.last(), Some(Action::PowerUp { .. })) {
+            let a = s.next(&w, now);
+            let o = amp.run(a);
+            assert!(amp.lines.mute || matches!(a, Action::Wait(_)), "{a:?}");
+            amp.report(&mut s, a, o, now);
+            now += duration(a).max(1);
+        }
+        now = settle(&mut s, &mut amp, &w, now);
+        assert!(!amp.lines.mute);
+
+        w.bus = false;
+        settle(&mut s, &mut amp, &w, now);
+        assert_eq!(amp.lines, Lines::SAFE, "no host");
+    }
+
     /// An amplifier that plays, its settling window over.
     fn playing_past_the_window(w: &Wanted) -> (Supervisor, FakeAmp, u64) {
         let mut s = Supervisor::new(R);
@@ -2578,7 +2641,7 @@ mod tests {
             let plays = |f: &FakeAmp| playing.as_slice().iter().all(|e| f.regs.contains(e));
             let mut now = settle(&mut s, &mut fake, &w, 0) + u64::from(SETTLE_MS);
             assert!(plays(&fake), "{amp:?}");
-            assert_eq!(fake.lines.mute, amp == Amp::Tas5756m);
+            assert!(!fake.lines.mute, "{amp:?}");
             fake.log.clear();
             for _ in 0..100 {
                 let a = s.next(&w, now);

@@ -51,17 +51,13 @@ pub struct HwmonGauge {
 }
 
 impl HwmonGauge {
-    /// Looks for the device under `class_root`, normally `/sys/class/hwmon`.
+    /// Looks for the device under `class_root`, normally `/sys/class/hwmon`. `NotFound` says that
+    /// the device is absent, never that one of its files is: that one is a fault.
     pub fn open(class_root: &Path, settings: GaugeSettings) -> io::Result<Self> {
         let dir = find(class_root, &settings.name)?;
-        let voltage = dir.join(&settings.voltage);
-        fs::metadata(&voltage)?;
+        let voltage = attribute(&dir, &settings.voltage)?;
         let current = match &settings.current {
-            Some(file) => {
-                let path = dir.join(file);
-                fs::metadata(&path)?;
-                Some(path)
-            }
+            Some(file) => Some(attribute(&dir, file)?),
             None => None,
         };
         Ok(Self {
@@ -83,6 +79,14 @@ fn find(class_root: &Path, name: &str) -> io::Result<PathBuf> {
         io::ErrorKind::NotFound,
         format!("no hwmon device named {name:?} in {}", class_root.display()),
     ))
+}
+
+fn attribute(dir: &Path, file: &str) -> io::Result<PathBuf> {
+    let path = dir.join(file);
+    match fs::metadata(&path) {
+        Ok(_) => Ok(path),
+        Err(e) => Err(io::Error::other(format!("{}: {e}", path.display()))),
+    }
 }
 
 /// Linear between the empty and full voltages: coarse, but enough for an indicator.
@@ -278,15 +282,21 @@ mod tests {
         assert_eq!(missing_root.kind(), io::ErrorKind::NotFound);
         let wrong_file =
             HwmonGauge::open(root.path(), settings(Some("curr9_input"), false)).unwrap_err();
-        assert_eq!(wrong_file.kind(), io::ErrorKind::NotFound);
+        assert_eq!(wrong_file.kind(), io::ErrorKind::Other);
+        assert!(
+            wrong_file.to_string().contains("curr9_input"),
+            "{wrong_file}"
+        );
         let no_voltage = HwmonGauge::open(
             root.path(),
             GaugeSettings {
                 voltage: "in9_input".into(),
                 ..settings(None, false)
             },
-        );
-        assert_eq!(no_voltage.unwrap_err().kind(), io::ErrorKind::NotFound);
+        )
+        .unwrap_err();
+        assert_eq!(no_voltage.kind(), io::ErrorKind::Other);
+        assert!(no_voltage.to_string().contains("in9_input"), "{no_voltage}");
         let mut g = HwmonGauge::open(root.path(), settings(Some("curr1_input"), false)).unwrap();
         assert_eq!(g.read().unwrap_err().kind(), io::ErrorKind::InvalidData);
         fs::write(root.path().join("hwmon2/in1_input"), "10000").unwrap();

@@ -1,0 +1,48 @@
+# Sections of src/system/melosik/enclosure-a.toml, which the tests of the app may not read.
+# bin/test image_check compares the two.
+version = 1
+
+[backlight]
+path = "/sys/class/backlight/backlight"
+min_percent = 8
+
+[light_sensor]
+path = "/run/sensors/light"
+
+[night]
+dark_lux = 2.0
+light_lux = 6.0
+bright_lux = 200.0
+max_percent = 20
+
+[battery]
+hwmon_name = "ina219"
+voltage = "in1_input"
+current = "curr1_input"
+current_sign = "charge-positive"
+curve_mv = [8500, 9720, 10200, 10490, 10710, 10900, 11220, 11550, 11840, 12070, 12260]
+
+[rtc]
+device = "/dev/rtc0"
+
+[inputs.snooze]
+source = "evdev"
+device_name = "Melosik Melosik USB-I2S bridge"
+code = "KEY_SLEEP"
+
+[inputs.standby]
+source = "evdev"
+device_name = "Melosik Melosik USB-I2S bridge"
+code = "KEY_POWER"
+
+[inputs.knob]
+source = "evdev"
+device_name = "Melosik Melosik USB-I2S bridge"
+axis = "REL_DIAL"
+steps_per_notch = 2
+reversed = true
+
+[inputs.knob_button]
+source = "evdev"
+device_name = "Melosik Melosik USB-I2S bridge"
+code = "KEY_PLAYPAUSE"

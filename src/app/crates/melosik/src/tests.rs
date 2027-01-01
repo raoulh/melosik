@@ -13,6 +13,7 @@ use tokio::task::JoinSet;
 
 use super::*;
 
+mod absent_devices;
 mod option_edges;
 
 /// Waits for sources that must end on their own, so that one that never ends fails the test.

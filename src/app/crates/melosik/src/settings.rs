@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use melosik_config::{Config, store};
 use melosik_core::{
-    BatteryLevel, DateFormat, IdleDelay, Language, NightRules, NightTheme, NotKept, ServerAddress,
-    ServerTarget, SettingChange, SettingsView, TimeFormat, UiUpdate,
+    BatteryLevel, BatteryView, DateFormat, IdleDelay, Language, NightRules, NightTheme, NotKept,
+    ServerAddress, ServerTarget, SettingChange, SettingsView, TimeFormat, UiUpdate,
 };
 use melosik_ui::keyboard::address;
 use tokio::sync::{mpsc, watch};
@@ -425,6 +425,9 @@ pub struct Known {
     server_locked: bool,
     http_port: u16,
     joined: watch::Receiver<Option<Ipv4Addr>>,
+    battery: watch::Receiver<Option<BatteryView>>,
+    /// The platform offers the choice, but nothing says yet that the radio has a battery.
+    battery_awaited: bool,
     battery_offered: bool,
     player: watch::Receiver<String>,
     /// The disk refuses the player name, kept apart from the settings.
@@ -439,6 +442,7 @@ impl Known {
         config: &Config,
         target: watch::Receiver<ServerTarget>,
         joined: watch::Receiver<Option<Ipv4Addr>>,
+        battery: watch::Receiver<Option<BatteryView>>,
         player: watch::Receiver<String>,
         name_lost: watch::Receiver<bool>,
         player_locked: bool,
@@ -448,7 +452,9 @@ impl Known {
             server_locked: config.server.host.is_some(),
             http_port: config.server.http_port,
             joined,
-            battery_offered: config.battery.as_ref().is_some_and(|b| b.in_settings),
+            battery,
+            battery_awaited: config.battery.as_ref().is_some_and(|b| b.in_settings),
+            battery_offered: false,
             player,
             name_lost,
             player_locked,
@@ -476,7 +482,7 @@ impl Known {
             waveform: store.waveform(),
             night_theme: store.night_theme(),
             turn_off_when_idle: *store.idle_delay.borrow(),
-            battery_level: if self.battery_offered {
+            battery_level: if self.battery_awaited || self.battery_offered {
                 store.battery_level()
             } else {
                 BatteryLevel::default()
@@ -523,6 +529,13 @@ pub async fn run(
     );
 }
 
+/// Ends when the gauge has said something; never without a gauge.
+async fn known_battery(battery: &mut watch::Receiver<Option<BatteryView>>) {
+    if battery.wait_for(Option::is_some).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
 async fn apply_each(
     store: &Store,
     mut changes: mpsc::Receiver<SettingChange>,
@@ -552,6 +565,10 @@ async fn apply_each(
             Ok(()) = known.joined.changed() => {}
             Ok(()) = known.player.changed() => {}
             Ok(()) = known.name_lost.changed() => {}
+            () = known_battery(&mut known.battery), if known.battery_awaited => {
+                known.battery_awaited = false;
+                known.battery_offered = true;
+            }
             Ok(()) = health.changed() => {}
         }
     }
@@ -592,7 +609,7 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
-    use melosik_core::NightMode;
+    use melosik_core::{BatteryState, NightMode};
     use tempfile::TempDir;
     use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -625,6 +642,7 @@ mod tests {
         joined: watch::Sender<Option<Ipv4Addr>>,
         player: watch::Sender<String>,
         name_lost: watch::Sender<bool>,
+        battery: watch::Sender<Option<BatteryView>>,
         posts: UnboundedReceiver<SettingsView>,
         task: tokio::task::JoinHandle<()>,
     }
@@ -639,8 +657,11 @@ mod tests {
         let (joined, joined_rx) = watch::channel(None);
         let (player, player_rx) = watch::channel("Kitchen".to_owned());
         let (name_lost, lost_rx) = watch::channel(false);
+        let (battery, battery_rx) = watch::channel(None);
         let (post, posts) = mpsc::unbounded_channel();
-        let known = Known::new(config, target_rx, joined_rx, player_rx, lost_rx, locked);
+        let known = Known::new(
+            config, target_rx, joined_rx, battery_rx, player_rx, lost_rx, locked,
+        );
         let task = tokio::spawn(run(store.clone(), changes_rx, known, move |u| {
             if let UiUpdate::Settings(view) = u {
                 let _ = post.send(view);
@@ -652,9 +673,18 @@ mod tests {
             joined,
             player,
             name_lost,
+            battery,
             posts,
             task,
         }
+    }
+
+    fn battery_at(percent: u8) -> Option<BatteryView> {
+        Some(BatteryView {
+            state: BatteryState::OnBattery,
+            percent: Some(percent),
+            low: false,
+        })
     }
 
     impl Task {
@@ -839,8 +869,12 @@ mod tests {
             let config = settings(dir.path(), &more);
             let mut task = start(&Store::open(&config), &config);
             let first = task.posts.recv().await.unwrap();
-            assert_eq!(first.battery_offered, offered, "{more}");
+            assert!(!first.battery_offered, "{more}: no gauge has answered yet");
             assert_eq!(first.battery_level, BatteryLevel::Bar);
+            task.battery.send_replace(battery_at(60));
+            if offered {
+                assert!(task.posts.recv().await.unwrap().battery_offered);
+            }
             let changed = task
                 .change(SettingChange::BatteryLevel(BatteryLevel::Percent))
                 .await;
@@ -850,7 +884,46 @@ mod tests {
                 BatteryLevel::Bar
             };
             assert_eq!(changed.battery_level, shown, "{more}");
+            assert_eq!(changed.battery_offered, offered, "{more}");
+            task.battery.send_replace(battery_at(50));
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let more_posts = task.posts.try_recv().is_ok();
+            assert!(!more_posts, "{more}: a percent is no news for the settings");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_battery_level_kept_is_told_before_the_gauge_answers() {
+        let dir = TempDir::new().unwrap();
+        let gauge = "[battery]\nhwmon_name = \"ina219\"\nempty_mv = 9000\nfull_mv = 12600\n";
+        let config = settings(dir.path(), gauge);
+        let store = Store::open(&config);
+        store.apply(SettingChange::BatteryLevel(BatteryLevel::Percent));
+        let mut task = start(&store, &config);
+        let first = task.posts.recv().await.unwrap();
+        assert!(!first.battery_offered);
+        assert_eq!(first.battery_level, BatteryLevel::Percent);
+        task.battery.send_replace(battery_at(60));
+        let found = task.posts.recv().await.unwrap();
+        assert!(found.battery_offered);
+        assert_eq!(found.battery_level, BatteryLevel::Percent);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn without_a_gauge_task_the_battery_level_is_never_offered() {
+        let dir = TempDir::new().unwrap();
+        let gauge = "[battery]\nhwmon_name = \"ina219\"\nempty_mv = 9000\nfull_mv = 12600\n";
+        let config = settings(dir.path(), gauge);
+        let mut task = start(&Store::open(&config), &config);
+        assert!(!task.posts.recv().await.unwrap().battery_offered);
+        // Replacing the sender closes the channel the settings listen to.
+        task.battery = watch::channel(None).0;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(task.posts.try_recv().is_err());
+        let changed = task
+            .change(SettingChange::BatteryLevel(BatteryLevel::Percent))
+            .await;
+        assert!(!changed.battery_offered);
     }
 
     #[test]

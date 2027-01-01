@@ -123,8 +123,8 @@ Five boards is the smallest quantity, two the smallest to assemble.
 2. Turn on "PCB Assembly": **Economic**, **Top side**, the quantity to assemble, and **"Confirm Parts Placement": yes**.
 3. Drop `fab/bridge-bom.csv` and `fab/bridge-cpl.csv`.
 4. In the list of parts, every line must be found and in stock. A part out of stock: take the same value in
-   the same package. U1, U2, Y1 and J7 have no free replacement: wait, or ask the project. If JLCPCB says that
-   the 40 holes of J1 have no part, that is expected.
+   the same package. U1, U2, Y1, J7 and LED1 have no free replacement: wait, or ask the project. R13 and R14
+   keep their values. If JLCPCB says that the 40 holes of J1 have no part, that is expected.
 5. In the preview, check how the parts are turned: next section. **Do not pay before.**
 6. Look at the price, then order.
 7. Order the sockets apart, for instance at [LCSC](https://www.lcsc.com/product-detail/C22373925.html): C22373925, one a board. Another one fits if it
@@ -174,8 +174,9 @@ Done on 2027-01-01: pin 1 found, the ground pins beep with the − once the scre
 the socket below. **Still to be measured:**
 
 1. Height of the plastic base of the 40 pins, 2.54 mm in the
-   [3D model](../../vendor/README.md) of HiFiBerry, and length of the pins above it. The socket takes them through 8.5 mm of plastic.
-   Another height moves the board by as much: report it before ordering.
+   [3D model](../../vendor/README.md) of HiFiBerry, and length of the pins above it.
+   Another height moves the board by as much: report it before ordering. Pin length: to be checked with the socket in
+   hand, pins fully seated and plastic against plastic, before soldering it.
 2. What the board will cover: its underside is 11.04 mm over the amp with that base. Anything above 10 mm
    there leaves less than 1 mm: do not order. The 2 × 2 header is 1.3 mm outside the left edge of the board in the
    model: less than 1 mm on the amp, do not order.
@@ -189,6 +190,8 @@ female Dupont wires. No probe on the header itself while the amp is supplied: **
    that beeps in the row of **3**. With the meter: the wire of pin 9 beeps with the −, the one of pin 2 does not.
 2. Two resistors of 220 Ω side by side between the far ends of the wires: about 45 mA, 0.11 W in each.
 3. Supply on, 12 V: voltage across the resistors. **Under 4.5 V: do not order**, report it.
+4. Optional: supply off, take the resistors off and move the wire of pin 2 to pin 17, the ninth place of the row of **3**
+   from the end where pin 1 is. Supply on: voltage between the two wires, 0 V expected. Anything else: report it.
 
 4.5 V is a limit chosen here: D1 drops 0.6 V at most (at 1 A), which leaves 3.9 V, and the regulator needs 3.55 V, its
 3.35 V at most plus the 0.2 V it loses at 300 mA. This load stands for the board alone, not for what J6 can supply.
@@ -240,7 +243,7 @@ the full current of each setting, both with 3.3 V on each side. "At worst" adds 
 | 100 Ω | 12 mA | 2.94 V, 89.2 % | 2.86 V, 86.6 % | 83.9 % | 50 mA |
 | 120 Ω | 12 mA | 2.89 V, 87.6 % | 2.81 V, 85.2 % | 82.5 % | 47 mA |
 | **150 Ω** | **12 mA** | **2.82 V, 85.5 %** | **2.74 V, 83.2 %** | **80.4 %** | **44 mA** |
-| 150 Ω | 4 mA, the default | 2.77 V, 84.0 % | 2.52 V, 76.3 % | 73.8 % | 42 mA |
+| 150 Ω | 4 mA, the default of the chip | 2.77 V, 84.0 % | 2.52 V, 76.3 % | 73.8 % | 42 mA |
 | 180 Ω | 12 mA | 2.75 V, 83.4 % | 2.68 V, 81.2 % | 78.5 % | 42 mA |
 
 - The sum: 15.6 mA for GP12, 26.9 mA for the three I2S lines, each high half of the time, and about 1.5 mA for GP8, GP9 and GP11
@@ -248,8 +251,10 @@ the full current of each setting, both with 3.3 V on each side. "At worst" adds 
   the [board built by hand](../../bridge-board/README.md) would give 41 mA.
 - It is an average, with typical outputs: the data sheet gives no strongest one. 1 % on the resistors and 3.35 V on the board give
   45.1 mA, a diode of 0.3 V 48.5 mA. While the three I2S lines are high together it is about 71 mA, 54 mA of them from the I2S,
-  whatever R13 is.
-- At 4 mA the high stays above the specified 70 %, even at worst: a firmware that leaves the default still meets the threshold, with less margin.
+  whatever R13 is. The data sheet gives no averaging time: read literally, the peaks of about 71 mA exceed it, for 1.3 s at
+  most, in this fault only. Accepted by judgement.
+- At 4 mA, the setting of the chip at reset, the high stays above the specified 70 %, even at worst. embassy sets a pin to
+  2 mA by default, for which nothing is computed here: the firmware has to set the 12 mA.
 - R14 takes 10 mW, for a part of 62.5 mW. R13 is [C25082](https://jlcpcb.com/partdetail/25825-0402WGF1500TCE/C25082), 428,694 in
   stock, an extended part of the "promotional" list, which pays
   [no fee for its reel](https://jlcpcb.com/help/article/pcb-assembly-faqs) in Economic assembly; R14 is C11702, 17.7 million, already
@@ -262,7 +267,8 @@ the full current of each setting, both with 3.3 V on each side. "At worst" adds 
 2. Height of the plastic base of the 40 pins. It sets what is left under the tray of the Luckfox: 4.1 mm
    with no base, 1.56 mm with a base of 2.54 mm. **Above 3.1 mm of base, less than 1 mm is left: do not
    order for this amp.**
-3. Length of the pins above that base: the socket takes them through 8.5 mm of plastic.
+3. Length of the pins above that base. To be checked with the socket in hand, pins fully seated and plastic against
+   plastic, before soldering it.
 4. Middle of the 40 pins, front to back: 86.0 mm in the [drawing of the enclosure](../../enclosure-a/dims.py).
 5. Nothing above 7.5 mm, part or screw head, within 4.5 mm of the middle of the pins, towards the middle of
    the amp.

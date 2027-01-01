@@ -7,7 +7,7 @@ confirmed by a test or by the human. Interface choices are in
 ## D-69 — Bridge board assembled by JLCPCB, its socket soldered by hand (2027-01-01): decided
 Five boards of `hw/pcb/bridge/` are ordered with every part soldered by JLCPCB but the 40-pin socket,
 which is bought apart and soldered by hand. Reason: the socket is on the other face than the parts,
-and two faces cost about $153 for five, in a panel still to be drawn, against $80 this way, $16 a
+and two faces cost about $154 for five, in a panel still to be drawn, against $80 this way, $16 a
 board. Forty joints at 2.54 mm are easy by hand. Two boards assembled out of five would still cost
 $66. The order waits for the measurements of the Amp4
 ([list](../hw/pcb/bridge/README.md#before-ordering)).

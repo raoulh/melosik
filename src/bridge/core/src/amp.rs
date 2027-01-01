@@ -215,6 +215,8 @@ const _: () = {
     let lowest = full - 2 * (volume::MIN / volume::DB);
     // The top code mutes: the lowest volume must stay under it.
     assert!(full >= 0 && lowest < tas::VOL_MUTE as i16);
+    // The trim of the quietest amp that the first power-up accepts; above, the gain is an error.
+    assert!(TAS5756M_TRIM_HALF_DB <= 12);
 };
 
 /// Fixed-capacity list of steps, so sequences need no allocator.
@@ -470,6 +472,11 @@ impl Amp {
         mute || (self == Amp::Ma12070p && vol < ma::FLOOR)
     }
 
+    /// Whether the mute pin of the Amp4 reaches this amplifier.
+    pub const fn has_mute_pin(self) -> bool {
+        matches!(self, Amp::Tas5756m)
+    }
+
     /// The register part of `output`, for a caller that times the ramp and the line itself.
     pub fn registers(self, vol: i16, mute: bool) -> Seq {
         let mut s = Seq::new();
@@ -684,6 +691,12 @@ mod tests {
         let amp4 = TAS5756M_FULL_SCALE_V * trim;
         assert!(amp4 <= amp_pro);
         assert!(amp4 > amp_pro / 10_f64.powf(1.0 / 20.0));
+    }
+
+    #[test]
+    fn only_the_amp4_has_the_mute_pin() {
+        assert!(Amp::Tas5756m.has_mute_pin());
+        assert!(!Amp::Ma12070p.has_mute_pin());
     }
 
     #[test]

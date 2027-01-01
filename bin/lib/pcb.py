@@ -40,6 +40,7 @@ IGNORED_BY_DEFAULT = {
 # or the maker could not hold it.
 ALWAYS_ERRORS = {
     "shorting_items", "clearance", "hole_clearance", "tracks_crossing", "copper_edge_clearance",
+    "zones_intersect",
 }
 # A custom rule with this severity hides even a short, and no report says so.
 IGNORING_RULE = re.compile(r"^(?!\s*#).*\(\s*severity\s+\"?ignore\b", re.M)
@@ -91,7 +92,8 @@ def strays(wt):
             continue
         if any(LOCAL.search(p) for p in parts):
             continue
-        in_board = len(parts) == 2 and any(p.suffix in DESIGN for p in path.parent.iterdir())
+        in_board = len(parts) == 2 and any(
+            p.suffix in DESIGN and not LOCAL.search(p.name) for p in path.parent.iterdir())
         if not in_board:
             errors.append(f"{path.relative_to(wt)}: in no board, a board is a folder hw/pcb/<board>/")
     return errors

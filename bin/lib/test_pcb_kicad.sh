@@ -81,4 +81,9 @@ made=$SCRATCH/cache/target/$(basename "$FX")/pcb/good
 for f in good-schematic.pdf good.step good-top.png good-bottom.png fab/good-bom.csv fab/good-cpl.csv; do
     expect 0 '' "build: $f" test -s "$made/$f"
 done
+# --target pcb and hw_pcb run in two images: what the first makes has to pass the second.
+rm -rf "$pcb/good/fab"
+cp -r "$made/fab" "$pcb/good/fab"
+expect 0 'good: 0 ERC and DRC errors; fab/ up to date' "the fab/ of the build passes the check" \
+    sq_pcb_check "$FX"
 exit $failed

@@ -185,9 +185,9 @@ JLCPCB and nothing else:
 - JLCPCB turns some footprints by 90 or 180 degrees against KiCad. Nothing corrects it here: check
   the preview of the order.
 - Errors whatever their severity in KiCad: an unconnected item, a difference between schematic and
-  layout, a short, two tracks that cross, a clearance or hole clearance too small, copper too close
-  to the edge. Any other violation lowered to "warning" is listed, not red. A violation is accepted
-  by excluding it in KiCad, with its reason as comment.
+  layout, a short, two tracks or two zones that cross, a clearance or hole clearance too small,
+  copper too close to the edge. Any other violation lowered to "warning" is listed, not red. A
+  violation is accepted by excluding it in KiCad, with its reason as comment.
 - A check set to "ignore" is an error, except those that KiCad ignores in a new project
   (`IGNORED_BY_DEFAULT` in `bin/lib/pcb.py`): its violations would be in no report. So is a custom
   rule (`.kicad_dru`) with `(severity ignore)`, which hides even a short.

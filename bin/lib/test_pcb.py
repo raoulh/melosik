@@ -94,6 +94,13 @@ class Boards(Tree):
                 if file.parent.name == "fab":
                     file.parent.rmdir()
 
+    def test_a_local_file_does_not_make_a_board(self):
+        self.write("hw/pcb/old/_autosave-old.kicad_pcb")
+        self.write("hw/pcb/old/fab/old-bom.csv")
+        found, errors = pcb.boards(self.wt)
+        self.assertEqual((found, len(errors)), ([], 1))
+        self.assertTrue(errors[0].startswith("hw/pcb/old/fab: "), errors)
+
     def test_what_may_stay_beside_a_board(self):
         self.board("good")
         for path in ("good/fab/good-bom.csv", "good/sheets/power.kicad_sch", "good/power.kicad_sch",
@@ -212,7 +219,7 @@ class Check(Tree):
 
     def test_errors_lowered_to_warning(self):
         for kind in ("shorting_items", "clearance", "hole_clearance", "tracks_crossing",
-                     "copper_edge_clearance"):
+                     "copper_edge_clearance", "zones_intersect"):
             with self.subTest(kind):
                 errors, said = self.check(drc=[violation(kind, "warning")])
                 self.assertEqual([e.split(":")[0] for e in errors], [f"DRC {kind}"])

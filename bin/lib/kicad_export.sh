@@ -17,6 +17,12 @@ for table in sym-lib-table fp-lib-table; do
     echo ')' >>"$HOME/.config/kicad/10.0/$table"
 done
 
+# At its first start kicad-cli makes its folders. Started side by side, two of them try the same
+# one, and the DRC that fails to skips the schematic without its usual message. So: all of them
+# are made before, by one command, and the two that only the exports of the build make.
+kicad-cli version >/dev/null
+mkdir -p "$HOME/.cache/kicad/10.0/3d" "$HOME/.config/kicad/10.0/3d"
+
 # kicad-cli leaves out, without a word, a layer that the board does not have.
 layers=F.Cu,B.Cu,F.Mask,B.Mask,F.Paste,B.Paste,F.Silkscreen,B.Silkscreen,Edge.Cuts
 for n in {1..30}; do layers+=,In$n.Cu; done
@@ -44,7 +50,7 @@ drc() {
     said=$(kicad-cli pcb drc --format json --severity-all --schematic-parity --refill-zones "$@" 2>&1)
     rc=$?
     echo "$said"
-    [[ $said != *"Failed to fetch schematic netlist"* ]] || rc=1
+    [[ $said != *"Failed to fetch schematic netlist"* && $said != *"couldn't be created"* ]] || rc=1
     return $rc
 }
 

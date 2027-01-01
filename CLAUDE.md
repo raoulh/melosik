@@ -120,3 +120,12 @@ Embedded software (embedded-reviewer, reviewer):
 - read-only rootfs: writes only in the data partition;
 - the local alarm rings even without network, without LMS and on battery;
 - mains loss or empty battery: no corrupted state at restart.
+
+## Compact Instructions
+
+Keep the summary under 10,000 characters. The source of truth is on disk:
+`docs/REPRISE.md`, `docs/BOARD.md`, `docs/DECISIONS.md` and the task files.
+- Keep: the current request, running agents, unanswered questions to the human,
+  and anything not yet written to disk.
+- Refer to files instead of copying decisions, facts or history from them.
+- Do not carry over old user messages or finished work from a previous summary.

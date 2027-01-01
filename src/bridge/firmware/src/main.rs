@@ -187,6 +187,8 @@ async fn main(spawner: Spawner) {
     let booster = Output::new(p.PIN_11, Level::Low);
     let enable = Output::new(p.PIN_8, Level::Low);
     let mute = Output::new(p.PIN_9, Level::Low);
+    // The mute of an Amp4, also low to mute. It goes nowhere on the other boards.
+    let amp4_mute = Output::new(p.PIN_12, Level::Low);
     // Pulled down: only the pull-up of a supplied amplifier raises it, and the bridge feeds
     // nothing into one that has no supply.
     let error = Input::new(p.PIN_10, Pull::Down);
@@ -217,6 +219,7 @@ async fn main(spawner: Spawner) {
         booster,
         enable,
         mute,
+        amp4_mute,
         clocks,
         state: Lines::SAFE,
     };
@@ -616,6 +619,7 @@ struct AmpLines {
     booster: Output<'static>,
     enable: Output<'static>,
     mute: Output<'static>,
+    amp4_mute: Output<'static>,
     clocks: i2s::Gate,
     state: Lines,
 }
@@ -627,7 +631,10 @@ impl AmpLines {
             Line::Booster => self.booster.set_level(on.into()),
             Line::Enable => self.enable.set_level(on.into()),
             // /MUTE itself: low is muted.
-            Line::Mute => self.mute.set_level((!on).into()),
+            Line::Mute => {
+                self.mute.set_level((!on).into());
+                self.amp4_mute.set_level((!on).into());
+            }
             Line::Clocks => self.clocks.set(on),
         }
     }

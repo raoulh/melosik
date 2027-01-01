@@ -2,7 +2,7 @@
 //!
 //! It is not part of the product. Wiring is the bridge's: GP6 SDA, GP7 SCL, I2C1, and
 //! GP1 data, GP2 BCLK, GP3 LRCLK for the I2S and watch phases. The amplifier is switched on
-//! as the bridge does, with GP11 booster, GP8 enable and GP9 mute, but stays muted.
+//! as the bridge does, with GP11 booster, GP8 enable, GP9 and GP12 mute, but stays muted.
 
 #![no_std]
 #![no_main]
@@ -327,6 +327,8 @@ async fn main(spawner: Spawner) {
     // pulled up to 4.2 V.
     let mut enable = Output::new(p.PIN_8, Level::Low);
     let mut mute = Output::new(p.PIN_9, Level::Low);
+    // The power stage of an Amp4 stays muted: dropping this output would let the pin float.
+    let _amp4_mute = Output::new(p.PIN_12, Level::Low);
     let mut booster = Output::new(p.PIN_11, Level::Low);
     let error = Input::new(p.PIN_10, Pull::Up);
 

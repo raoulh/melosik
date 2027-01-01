@@ -5,13 +5,14 @@
 use crate::volume;
 
 /// Control lines of the amplifier board, in their logical sense: `Set(Mute, true)` silences.
-/// Except the clocks, they do nothing on a board that does not bring them out, nor on the
-/// TAS5756M.
+/// They move the same way on both amplifiers; a line that a board does not bring out does
+/// nothing there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Line {
     /// Supply of the MA12070P power stage.
     Booster,
     Enable,
+    /// Mute of the MA12070P, and of the TAS5756M power stage.
     Mute,
     /// BCLK, LRCLK and DATA: held low when off, since a line left high feeds an amplifier
     /// without supply through its input protections.
@@ -200,6 +201,18 @@ mod tas {
     pub const VOL_0DB: u8 = 0x30;
     pub const VOL_MUTE: u8 = 0xFF;
 }
+
+/// Level of the TAS5756M in half decibels, so that a sample gives the same voltage at the
+/// speaker on both boards and the limiter of the host fits both. The gain of the Amp4 is not
+/// published: this covers the highest of its possible values, and is not yet measured. The
+/// measurement that sets it is in `src/bridge/README.md`, "First power-up of an Amp4".
+pub const TAS5756M_TRIM_HALF_DB: i16 = -3;
+const _: () = {
+    let full = tas::VOL_0DB as i16 - TAS5756M_TRIM_HALF_DB;
+    let lowest = full - 2 * (volume::MIN / volume::DB);
+    // The top code mutes: the lowest volume must stay under it.
+    assert!(full >= 0 && lowest < tas::VOL_MUTE as i16);
+};
 
 /// Fixed-capacity list of steps, so sequences need no allocator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -409,11 +422,11 @@ impl Amp {
     /// valid for about 4 ms.
     pub fn power_up(self, vol: i16) -> Seq {
         let mut s = Seq::new();
+        // Also run on an amplifier that has reset while playing: its registers are back to
+        // unmuted, 0 dB, so the line falls before any write.
+        s.push(Op::Set(Line::Mute, true));
         match self {
             Amp::Ma12070p => {
-                // Also run on an amplifier that has reset while playing: its registers are
-                // back to unmuted, 0 dB, so the line falls before any write.
-                s.push(Op::Set(Line::Mute, true));
                 s.push(Op::Write(
                     ma::I2S_CONFIG,
                     ma::I2S_CONFIG_PLAY | ma::AUDIO_PROC_MUTE,
@@ -439,27 +452,27 @@ impl Amp {
     pub fn output(self, vol: i16, mute: bool) -> Seq {
         let mut s = Seq::new();
         let regs = self.registers(vol, mute);
-        match self {
-            Amp::Ma12070p if mute || vol < ma::FLOOR => {
-                s.extend(&regs);
-                s.push(Op::DelayMs(MUTE_RAMP_MS));
-                s.push(Op::Set(Line::Mute, true));
-            }
-            Amp::Ma12070p => {
-                s.push(Op::Set(Line::Mute, false));
-                s.extend(&regs);
-            }
-            Amp::Tas5756m => s.extend(&regs),
+        if self.silent(vol, mute) {
+            s.extend(&regs);
+            s.push(Op::DelayMs(MUTE_RAMP_MS));
+            s.push(Op::Set(Line::Mute, true));
+        } else {
+            s.push(Op::Set(Line::Mute, false));
+            s.extend(&regs);
         }
         s
+    }
+
+    fn silent(self, vol: i16, mute: bool) -> bool {
+        mute || (self == Amp::Ma12070p && vol < ma::FLOOR)
     }
 
     /// The register part of `output`, for a caller that times the ramp and the line itself.
     pub fn registers(self, vol: i16, mute: bool) -> Seq {
         let mut s = Seq::new();
+        let mute = self.silent(vol, mute);
         match self {
             Amp::Ma12070p => {
-                let mute = mute || vol < ma::FLOOR;
                 let q = volume::attenuation_quarter_db(vol.max(ma::FLOOR));
                 s.push(Op::Write(ma::VOL_DB, ma::VOL_0DB + (q / 4) as u8));
                 s.push(Op::Write(ma::VOL_LSB, (q % 4) as u8));
@@ -470,7 +483,8 @@ impl Amp {
                 let v = if mute {
                     tas::VOL_MUTE
                 } else {
-                    tas::VOL_0DB + volume::attenuation_half_db(vol) as u8
+                    let att = volume::attenuation_half_db(vol) as i16 - TAS5756M_TRIM_HALF_DB;
+                    (i16::from(tas::VOL_0DB) + att) as u8
                 };
                 s.push(Op::Write(tas::VOL_LEFT, v));
                 s.push(Op::Write(tas::VOL_RIGHT, v));
@@ -481,11 +495,7 @@ impl Amp {
 
     /// Register steps before `STOP`.
     pub fn power_down(self) -> Seq {
-        let mut s = self.output(volume::MIN, true);
-        if self == Amp::Tas5756m {
-            s.push(Op::DelayMs(10));
-        }
-        s
+        self.output(volume::MIN, true)
     }
 }
 
@@ -503,6 +513,9 @@ mod tests {
             })
             .collect()
     }
+
+    /// Register code of the TAS5756M at the full level of the host.
+    const TAS_FULL: u8 = 0x30 + 3;
 
     fn position(s: &Seq, op: Op) -> usize {
         s.as_slice().iter().position(|o| *o == op).unwrap()
@@ -640,16 +653,33 @@ mod tests {
     }
 
     #[test]
-    fn the_tas5756m_never_moves_a_line() {
+    fn the_tas5756m_line_follows_the_same_order() {
         let amp = Amp::Tas5756m;
-        for s in [
-            amp.power_up(volume::DEFAULT),
-            amp.output(0, false),
-            amp.output(0, true),
-            amp.power_down(),
-        ] {
-            assert!(!s.as_slice().iter().any(|o| matches!(o, Op::Set(..))));
-        }
+        let mute = [
+            Op::Write(0x3D, 0xFF),
+            Op::Write(0x3E, 0xFF),
+            Op::DelayMs(MUTE_RAMP_MS),
+            Op::Set(Line::Mute, true),
+        ];
+        assert_eq!(amp.output(-10 * DB, true).as_slice(), mute);
+        assert_eq!(amp.power_down().as_slice(), mute);
+        assert_eq!(
+            amp.output(-10 * DB, false).as_slice(),
+            [
+                Op::Set(Line::Mute, false),
+                Op::Write(0x3D, TAS_FULL + 20),
+                Op::Write(0x3E, TAS_FULL + 20),
+            ]
+        );
+    }
+
+    /// The voltages are those of "Voltage at full scale" in `docs/hardware/audio.md`.
+    #[test]
+    fn the_amp4_is_never_louder_than_the_amp_pro() {
+        let amp_pro = 19.8_f64;
+        let amp4_highest = 22.4 * 10_f64.powf(f64::from(TAS5756M_TRIM_HALF_DB) / 40.0);
+        assert!(amp4_highest <= amp_pro);
+        assert!(amp4_highest > amp_pro / 10_f64.powf(1.0 / 20.0));
     }
 
     #[test]
@@ -693,7 +723,7 @@ mod tests {
         // The TAS5756M has no such erratum.
         assert_eq!(
             writes(&Amp::Tas5756m.output(-80 * DB, false))[0],
-            (0x3D, 0x30 + 160)
+            (0x3D, TAS_FULL + 160)
         );
     }
 
@@ -713,8 +743,8 @@ mod tests {
             r.as_slice(),
             [
                 (0x00, 0x00),
-                (0x3D, 0x30),
-                (0x3E, 0x30),
+                (0x3D, TAS_FULL),
+                (0x3E, TAS_FULL),
                 (0x0D, 0x10),
                 (0x28, 0x03),
                 (0x02, 0x00)
@@ -729,10 +759,10 @@ mod tests {
     fn tas5756m_volume_in_half_db() {
         assert_eq!(
             writes(&Amp::Tas5756m.output(0, false)),
-            [(0x3D, 0x30), (0x3E, 0x30)]
+            [(0x3D, TAS_FULL), (0x3E, TAS_FULL)]
         );
         let w = writes(&Amp::Tas5756m.output(-20 * DB - DB / 2, false));
-        assert_eq!(w, [(0x3D, 0x30 + 41), (0x3E, 0x30 + 41)]);
+        assert_eq!(w, [(0x3D, TAS_FULL + 41), (0x3E, TAS_FULL + 41)]);
         let lowest = writes(&Amp::Tas5756m.output(volume::MIN, false))[0].1;
         assert!(lowest < 0xFF, "the lowest step must not be the mute code");
         assert_eq!(
@@ -744,14 +774,16 @@ mod tests {
     #[test]
     fn tas5756m_power_up_waits_for_clocks_and_starts_muted() {
         let s = Amp::Tas5756m.power_up(volume::DEFAULT);
-        assert!(matches!(s.as_slice()[0], Op::DelayMs(d) if d >= 4));
+        assert_eq!(s.as_slice()[0], Op::Set(Line::Mute, true));
+        assert!(matches!(s.as_slice()[1], Op::DelayMs(d) if d >= 4));
         let w = writes(&s);
         assert_eq!(w[0], (0x00, 0x00));
         assert_eq!(&w[1..3], [(0x3D, 0xFF), (0x3E, 0xFF)]);
         assert!(w.contains(&(0x28, 0x03)));
         assert!(w.contains(&(0x0D, 0x10)));
         assert_eq!(*w.last().unwrap(), (0x02, 0x00));
-        assert!(!s.as_slice().iter().any(|o| matches!(o, Op::Set(..))));
+        let sets = s.as_slice().iter().filter(|o| matches!(o, Op::Set(..)));
+        assert_eq!(sets.count(), 1, "the mute line stays held");
     }
 
     #[test]
@@ -761,9 +793,6 @@ mod tests {
         let mute = position(&s, Op::Set(Line::Mute, true));
         assert!(position(&s, Op::Write(0x36, 0x81)) < mute);
         assert!(!s.as_slice().contains(&Op::Set(Line::Enable, false)));
-        let s = Amp::Tas5756m.power_down();
-        assert_eq!(&writes(&s)[..], [(0x3D, 0xFF), (0x3E, 0xFF)]);
-        assert!(matches!(s.as_slice().last(), Some(Op::DelayMs(_))));
     }
 
     #[test]

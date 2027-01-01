@@ -17895,7 +17895,7 @@
 				)
 			)
 		)
-		(property "Value" "27"
+		(property "Value" "150"
 			(at 243.84 217.23 90)
 			(effects
 				(font
@@ -17930,7 +17930,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C25100"
+		(property "LCSC" "C25082"
 			(at 243.84 214.63 0)
 			(hide yes)
 			(effects
@@ -17939,7 +17939,7 @@
 				)
 			)
 		)
-		(property "MPN" "0402WGF270JTCE"
+		(property "MPN" "0402WGF1500TCE"
 			(at 243.84 214.63 0)
 			(hide yes)
 			(effects

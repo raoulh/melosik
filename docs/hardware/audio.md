@@ -484,10 +484,11 @@ The same bridge with a bare RP2040, ordered assembled at JLCPCB, for the AMP Pro
 [hw/pcb/bridge/README.md](../../hw/pcb/bridge/README.md). Not ordered yet. Same GPIO, same resistors
 and same rule: the amp stays muted until the firmware runs. What differs from the board built by hand:
 
-- **Pin 7** goes to GP12 through 27 Ω, with 1 kΩ to GND: low, it mutes the power stage of the
+- **Pin 7** goes to GP12 through 150 Ω, with 1 kΩ to GND: low, it mutes the power stage of the
   Amp4 (HiFiBerry, "GPIO usage"). The Amp4 pulls it up to 3.3 V by about 10 kΩ, so left free it does not
   mute: 0.298 V with 1 kΩ, 0.60 V with 2.2 kΩ (measured 2027-01-01), for a recommended low of 0.33 V at most.
-  The firmware must set GP12 to 12 mA ([levels](../../hw/pcb/bridge/README.md#r13-and-r14-the-level-of-pin-7)).
+  150 Ω keeps the average sum of the RP2040 pins under its 50 mA if the amp loses its supply while it plays, and the
+  firmware must set GP12 to 12 mA ([levels](../../hw/pcb/bridge/README.md#r13-and-r14-the-level-of-pin-7)).
   The AMP Pro does not use this pin.
 - **Pins 2 and 4**, the 5 V of the amp, are connected, in one direction only: the RP2040 takes its
   supply there through a diode, and nothing on the board feeds these pins. It is the load they are made

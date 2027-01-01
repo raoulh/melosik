@@ -90,7 +90,7 @@ Never close it with an AMP Pro.
 |---|---|---|---|
 | 12, 35, 40 | I2S: clock, left/right, data, 100 Ω each | used | used |
 | 3, 5 | I2C, 2.2 kΩ to 3.3 V | used | used |
-| 7 | GP12 through 27 Ω (R13), 1 kΩ to GND (R14) | free, does nothing | low = power stage muted |
+| 7 | GP12 through 150 Ω (R13), 1 kΩ to GND (R14) | free, does nothing | low = power stage muted |
 | 8 | /ENABLE, through the transistor Q1 | used | not in the list of HiFiBerry |
 | 10, 11 | mute, booster, 10 kΩ to GND | used | not in the list |
 | 16 | /ERROR, 2.2 kΩ | used | not in the list |
@@ -217,27 +217,43 @@ The amplifier chip ([TAS5756M](https://www.ti.com/lit/ds/symlink/tas5756m.pdf)) 
 | thresholds (7.5, electrical characteristics) | 30 %, 0.99 V | 70 %, 2.31 V |
 | recommended (7.3, operating conditions) | 10 %, 0.33 V | 90 %, 2.97 V |
 
-The board aims at the second pair. The first is what the chip is specified to recognise.
+The first is what the chip is specified to recognise. The board keeps the low under the second, since it is what mutes, and the
+high between the two: a high that is too low leaves the amp muted, which is the safe side.
 
 **Low: R14 = 1 kΩ**, on the amp side of R13 so that R13 adds nothing to it. RP2040 without supply, in reset or in
 BOOTSEL: **0.298 V, 9.0 %, measured**. At worst 9.7 %, computed with 5 % on the resistor of that reading, 1 % on R14
 and 1 µA of leakage in the RP2040. 2.2 kΩ leaves 18 %.
 
-**High: R13 = 27 Ω and GP12 set to 12 mA** in the firmware. GP12 gives about 3 mA. Computed with both supplies at 3.3 V; "typical" is read on
-figure 172 of the [RP2040 data sheet](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf), "guaranteed" comes from
-its table 646, 2.62 V at the full current of each setting:
+**High: R13 = 150 Ω and GP12 set to 12 mA** in the firmware. The case that sets R13 is an Amp4 that loses its supply while it plays:
+for 1.1 s, 1.3 s at most, until three checks on I2C have failed, GP12 stays high and the three I2S lines run into an amp that is
+off. The RP2040 allows 50 mA for all its pins together, a maximum, where the 90 % of TI is a recommendation. So R13 is the smallest
+value, among the parts that JLCPCB mounts without a fee for the reel, that keeps the sum at about 45 mA and the high above 80 %.
 
-| GP12 set to | R13 = 100 Ω, typical | guaranteed | R13 = 27 Ω, typical | guaranteed |
-|---|---|---|---|---|
-| 4 mA, the default | 2.89 V, 87.6 % | 2.61 V, 79.2 % | 3.08 V, 93.4 % | 2.77 V, 83.8 % |
-| 8 mA | 2.93 V, 88.9 % | 2.79 V, 84.6 % | 3.13 V, 94.9 % | 2.97 V, 90.0 % |
-| 12 mA | 2.94 V, 89.2 % | 2.86 V, 86.6 % | **3.15 V, 95.4 %** | **3.05 V, 92.3 %** |
+Computed, not measured. "Typical" is read on figure 172 of the
+[RP2040 data sheet](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf), "guaranteed" comes from its table 646, 2.62 V at
+the full current of each setting, both with 3.3 V on each side. "At worst" adds 1 % on the resistors, 3.25 V on the board, and
+3.35 V taken for the amp, whose own is not published:
 
-- With 1 % on the resistors, 3.25 V on the board and 3.35 V taken for the amp, whose own is not published, 27 Ω still guarantees 89.5 %.
-- The price of 27 Ω: GP12 high into an amp without supply would give about 55 mA instead of 22, over the 50 mA the RP2040
-  allows for all its pins. The firmware keeps GP12 low until it sees the amp supplied.
-- R14 takes 10 mW, for a part of 62.5 mW. Both are parts the board already has: C25100 (217,946 in stock at JLCPCB) and C11702
-  (17.7 million), read 2027-01-01.
+| R13 | GP12 set to | High, typical | guaranteed | at worst | All pins, amp without supply |
+|---|---|---|---|---|---|
+| 27 Ω | 12 mA | 3.14 V, 95.3 % | 3.05 V, 92.3 % | 89.5 % | 79 mA |
+| 100 Ω | 12 mA | 2.94 V, 89.2 % | 2.86 V, 86.6 % | 83.9 % | 50 mA |
+| 120 Ω | 12 mA | 2.89 V, 87.6 % | 2.81 V, 85.2 % | 82.5 % | 47 mA |
+| **150 Ω** | **12 mA** | **2.82 V, 85.5 %** | **2.74 V, 83.2 %** | **80.4 %** | **44 mA** |
+| 150 Ω | 4 mA, the default | 2.77 V, 84.0 % | 2.52 V, 76.3 % | 73.8 % | 42 mA |
+| 180 Ω | 12 mA | 2.75 V, 83.4 % | 2.68 V, 81.2 % | 78.5 % | 42 mA |
+
+- The sum: 15.6 mA for GP12, 26.9 mA for the three I2S lines, each high half of the time, and about 1.5 mA for GP8, GP9 and GP11
+  (estimated). The input of the amp is taken as a diode to its dead rail, 0.6 V, without any resistor in the amp; the 22 Ω counted in
+  the [board built by hand](../../bridge-board/README.md) would give 41 mA.
+- It is an average, with typical outputs: the data sheet gives no strongest one. 1 % on the resistors and 3.35 V on the board give
+  45.1 mA, a diode of 0.3 V 48.5 mA. While the three I2S lines are high together it is about 71 mA, 54 mA of them from the I2S,
+  whatever R13 is.
+- At 4 mA the high stays above the specified 70 %, even at worst: a firmware that leaves the default still meets the threshold, with less margin.
+- R14 takes 10 mW, for a part of 62.5 mW. R13 is [C25082](https://jlcpcb.com/partdetail/25825-0402WGF1500TCE/C25082), 428,694 in
+  stock, an extended part of the "promotional" list, which pays
+  [no fee for its reel](https://jlcpcb.com/help/article/pcb-assembly-faqs) in Economic assembly; R14 is C11702, 17.7 million, already
+  on the board. Read 2027-01-01.
 - On an AMP Pro pin 7 is free: neither does anything there.
 
 #### AMP Pro, before a board goes on it

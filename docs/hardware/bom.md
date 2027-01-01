@@ -117,7 +117,7 @@ Replaces the board above and its RP2040-Zero, and also takes the Amp4. **Not ord
 [files and steps](../../hw/pcb/bridge/README.md). JLCPCB solders everything but the 40-pin
 socket, bought apart; the full list of what it solders is in `hw/pcb/bridge/fab/bridge-bom.csv`. All parts in stock there on 2027-01-01.
 
-Price of five boards assembled: about **$80.2**, $16.0 each, of which $78.30 at JLCPCB and $1.89 for the
+Price of five boards assembled: about **$80.2**, $16.0 each, of which $78.32 at JLCPCB and $1.89 for the
 five sockets. Without shipping, VAT nor customs fees. Computed from the
 [rates of JLCPCB](https://jlcpcb.com/help/article/pcb-assembly-price) and its parts library, read on 2027-01-01: only its
 quote is final.

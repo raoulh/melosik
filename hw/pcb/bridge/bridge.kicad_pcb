@@ -7895,7 +7895,7 @@
 				)
 			)
 		)
-		(property "Value" "27"
+		(property "Value" "150"
 			(at 0 1.17 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -7941,7 +7941,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C25100"
+		(property "LCSC" "C25082"
 			(at 0 0 0)
 			(layer "F.SilkS")
 			(hide yes)
@@ -7952,7 +7952,7 @@
 				)
 			)
 		)
-		(property "MPN" "0402WGF270JTCE"
+		(property "MPN" "0402WGF1500TCE"
 			(at 0 0 0)
 			(layer "F.SilkS")
 			(hide yes)

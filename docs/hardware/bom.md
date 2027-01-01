@@ -48,6 +48,30 @@ Notes:
 
 €3.5 to 4.2 for the three switches, excl. shipping; €0.48 without Snooze. The standby cap is printed.
 
+## Standby button board, JLCPCB
+
+First choice for the standby circuit, **not ordered yet**: [files and steps](../../hw/pcb/standby/README.md). Its B3F-4055 comes
+soldered, so the one above is not needed then. Strip board stays the way to do it by hand.
+
+| Reference | Item | Per board |
+|---|---|---|
+| Board 34 × 24 × 1.6 mm, two layers | assembled on one face | 1 |
+| Omron B3F-4055, LCSC C84931 | 12 × 12 tactile button | 1 |
+| JST SM02B-SRSS-TB(LF)(SN), LCSC C160402 | SH header, 2 pins, side entry | 1 |
+| JST SHR-02V-S housing with SSH-003T-P0.2-H contacts, or a ready-made SH cable | cable to the bridge board | 1 cable, 25 cm |
+
+## Snooze button board, JLCPCB
+
+**[Snooze]** First choice for the snooze circuit, **not ordered yet**: [files and steps](../../hw/pcb/snooze/README.md). Its two D2F-01F
+come soldered, so the ones above are not needed then. Strip board stays the way to do it by hand.
+
+| Reference | Item | Per board |
+|---|---|---|
+| Board 70 × 46 × 1.6 mm, two layers | assembled on one face | 1 |
+| Omron D2F-01F, LCSC C403989 | micro switch | 2 |
+| JST SM03B-SRSS-TB(LF)(SN), LCSC C160403 | SH header, 3 pins, side entry | 1 |
+| JST SHR-03V-S housing with SSH-003T-P0.2-H contacts, or a ready-made SH cable | cable to the bridge board | 1 cable, 25 cm |
+
 ## Amazon
 
 | Item | Price read | Note |
@@ -167,7 +191,7 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | M2.5 × 14 screw: Luckfox, its front right hole left empty | 3 | | not read | |
 | Foam 1 mm thick, behind the screen | 1 | | not read | |
 | Sealant for the chamber back and the wire hole; **[Light sensor]** glue dot for its board | 1 each | | not read | |
-| Strip board 1.6 mm, for the standby circuit (34 × 24 mm) and, **[Snooze]**, the snooze circuit (70 × 46 mm) | 1 | | not read | |
+| Strip board 1.6 mm, for the standby circuit (34 × 24 mm) and, **[Snooze]**, the snooze circuit (70 × 46 mm), if their boards are not ordered | 1 | | not read | |
 
 - The speaker screws must be steel: the magnets of the ring stick to their heads. A stainless A2
   or A4 screw does not hold them: [how to tell](enclosure-a.md#screws-of-the-speaker). They go in
@@ -227,6 +251,9 @@ enclosure is in [enclosure-a.md](enclosure-a.md#bodies-without-an-option).
 | Snooze | 2 D2F-01F, €3.06 (TME) to €3.68 (DigiKey); the bag of M3 × 16, €1.80 | **€4.86 to 5.48** |
 | Light sensor | the GY-302 module | **€2.40** |
 | Both | | **€7.26 to 7.88** |
+
+With the [ordered Snooze board](#snooze-button-board-jlcpcb), the board and its cable are what is left out, in place of the two
+D2F-01F: no price read for them.
 
 Nothing is taken off for the rest: the bag of 100 inserts, the strip board and the two spools are bought anyway, and the
 wires, the housings, the tape and the glue have no price read. The pad and the stop are 37 g of filament, solid. The

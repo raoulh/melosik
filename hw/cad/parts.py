@@ -46,7 +46,7 @@ PARTS = {
 
 # Options of the body, by the name of its argument, and the parts that leave with each.
 OPTIONS = {
-    "snooze": ("snooze-pad", "snooze-stop", "snooze-circuit", "snooze-switches", "snooze-screws"),
+    "snooze": ("snooze-pad", "snooze-stop", "snooze-circuit", "snooze-plug", "snooze-switches", "snooze-screws"),
     "light_sensor": ("light-board", "light-wires"),
 }
 # Bodies printed instead of "body", with the options they leave out.

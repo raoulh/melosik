@@ -4,6 +4,12 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-71 — Button boards ordered with their switches, logo and repository on every board (2027-01-01): decided
+JLCPCB solders the switches of the Standby and Snooze boards, so that they go into the printed bodies
+with nothing to solder by hand. The plug of the Snooze board is on its upper face, with the other
+parts: one face to assemble. The silkscreen of every board carries the Melosik logo and
+`github.com/raoulh/melosik`.
+
 ## D-67 — The radio comes in versions, all its files in the repository (2027-01-01): decided
 One chooses a supply (battery module, mains adapter alone, or PoE) and two options, each on its
 own: the Snooze button and the light sensor. PoE depends on a small module that fits cleanly inside

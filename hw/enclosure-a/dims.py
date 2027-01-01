@@ -183,13 +183,16 @@ AMP4_WAYS = dict(x=128.01, z=5.0, screw_x=133.0,
                  y={"R -": 63.72, "R +": 68.8, "L +": 73.88, "L -": 78.96, "minus": 84.04, "plus": 89.12})
 # Lower tray, over the floor of the body: nothing of the battery module under it.
 SHELF_MAINS = dict(z0=11.0, z1=14.0, y0=44.0, x0=123.0)
-# Bridge board with its RP2040, parts downwards, plugged on the header of the Amp4 by a socket: z, its lower
-# face above the upper face of the amp. Drawing of the board: docs/hardware/audio.md. low: depth of every
-# part but the socket; plugs: x of each, mouth at plug_y; power: plug of its 5 V, in the second row.
-BRIDGE_MAINS = dict(x0=169.5, x1=200.0, y0=51.0, y1=113.0, z=11.4, pcb=1.6, low=3.2,
+# Bridge board with its RP2040, parts upwards, plugged on the header of the Amp4 by the socket under it: z, its
+# lower face above the upper face of the amp. Drawing of the board: docs/hardware/audio.md. high: of every part
+# over its upper face; plugs: x of each, mouth at plug_y; power: plug of its 5 V, in the second row; usb_c: edge,
+# middle and axis over the board of the socket for a computer; buttons: BOOT and RUN. free: room to keep over the
+# face of the amp; over: room of the wires of power above the front row, over the board; front: that of the others.
+BRIDGE_MAINS = dict(x0=169.5, x1=200.0, y0=51.0, y1=113.0, z=11.04, pcb=1.6, high=3.2,
                     socket=dict(x0=171.5, x1=176.5, y0=60.35, y1=111.65), pin=dict(x=174.0, y=86.0),
                     plugs=dict(encoder=174.25, snooze=182.25, standby=188.75, usb=195.75), plug_y=53.0,
-                    power=dict(x=184.0, y=66.0), usb_c=dict(x=200.0, y=72.0))
+                    power=dict(x=184.0, y=66.0), usb_c=dict(x=200.0, y=72.0, z=1.58, play=3.0),
+                    buttons=dict(x=195.0, y=(84.0, 90.0)), free=17.0, over=8.0, front=8.0)
 # HCTL HC-DC022B-F-2WB-2.0-HT-08, 5.5 x 2.1, drawing of the manufacturer (hw/vendor/README.md): same place and
 # same key as JACK. thread: its whole body behind the flange, cut by the two flats; smooth: a circle round its
 # tags, and the longest one; back: with the first bend of the wires, assumed, to be measured.

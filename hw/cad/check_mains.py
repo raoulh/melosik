@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+from build123d import Compound, Face, Wire
 
 import check
 from check_assembly import BLADE, M3_SUNK, REACH_OUT, blade, check_jack_seat, sunk, tool, way_out
@@ -15,7 +16,7 @@ from check_drawer import near_pieces, ribbon_loop
 from fixings import DRAWER_Y, light_relief
 from front import hull
 from mains import amp_post, drawer_mains, jack_key_mains
-from mains_envelopes import ENVELOPES, LEFT_OUT, amp4_model
+from mains_envelopes import ENVELOPES, LEFT_OUT, amp4_model, computer_plug
 from measure import HW, OVERLAP, Report, overlap, spread
 from parts import MAINS_PARTS, PARTS
 from rear import PLATE
@@ -31,6 +32,7 @@ DRAWER = (*OWN, "amp4", "amp4-screws", "bridge", *LUCKFOX, *LF_SCREWS, "jack")
 # Ordinary L key for the M3 heads, 2.5 mm across its flats: larger than the 18 x 56 of ISO 2936. turn: least free
 # arc of its long arm, a flat of the head and a margin; lift: to leave the head.
 L_KEY = dict(d=3.0, short=22.0, long=65.0, turn=75, lift=3.0)
+STICK = 5.0  # mm, what presses BOOT and RUN, assumed: a pen
 CLAMP_BLADE = 4.0  # mm, flat driver of the screw terminals, assumed
 MARGIN = 0.5  # mm, around every driver, on the exported mesh
 
@@ -145,13 +147,25 @@ def crossed(starts, ways, triangles):
     return False
 
 
+def mesh_gap(shape, meshes, reach=10.0):
+    """Distance to the triangles of the exported meshes, at most reach."""
+    least, at = reach, shape.bounding_box()
+    low, high = np.array(tuple(at.min)) - reach, np.array(tuple(at.max)) + reach
+    for mesh in meshes.values():
+        near = mesh[(mesh.max(axis=1) >= low).all(axis=1) & (mesh.min(axis=1) <= high).all(axis=1)]
+        if len(near):
+            faces = Compound([Face(Wire.make_polygon([tuple(map(float, v)) for v in t])) for t in near])
+            least = min(least, shape.distance_to(faces))
+    return least
+
+
 def driver(report, label, heads, way, dia, solids, meshes, length=REACH_OUT):
     """A straight driver on each head: against the boards, and against the exported meshes."""
-    tool(report, label, [blade(at, way, dia, length) for at in heads], solids)
-    hits = sorted({name for at in heads for name, mesh in meshes.items()
-                   if crossed(*rod(at, way, dia + 2 * MARGIN, length), mesh)})
-    report.add(not hits, f"{label}, on the exported meshes: blade of {dia:g} mm, {MARGIN:g} mm around"
-                         + (f", stopped by {', '.join(hits)}" if hits else ""))
+    blades = [blade(at, way, dia, length) for at in heads]
+    tool(report, label, blades, solids)
+    gaps = [mesh_gap(one, meshes) for one in blades]
+    report.add(min(gaps) >= MARGIN, f"{label}, on the exported meshes: blade of {dia:g} mm, "
+                                    f"{', '.join(f'{gap:.2f}' for gap in gaps)} mm around (minimum {MARGIN:g})")
 
 
 def free_arc(at, solids, meshes):
@@ -184,6 +198,9 @@ def check_bench(report, parts, bought, meshes):
     def without(*names):
         return {name: shape for name, shape in there.items() if name not in names}
 
+    for name in (*DRAWER, *FLEXIBLE):
+        if ("drawer-mains", name) not in CONTACTS and name not in OWN and (gap := mesh_gap(every[name], meshes)) < 10:
+            report.add(gap >= GAP, f"{name}, on the exported meshes: {gap:.2f} mm")
     a = d.AMP4_WAYS
     driver(report, "screw terminals, every board in place",
            [(a["screw_x"], y + dy, v["amp4_face"] + d.AMP4["terminals"]["top"] + dz + 0.1) for y in a["y"].values()],
@@ -199,6 +216,8 @@ def check_bench(report, parts, bought, meshes):
     way_out(report, "bench, bridge board, Luckfox in place", {"bridge": there["bridge"]}, without("bridge"),
             ((0, 0, 8), (0, -140, 0)))
 
+    check_room(report, there, meshes)
+    check_computer(report, there, meshes)
     head = v["amp4_face"] + AMP4_SCREW["head_k"] + dz + 0.1
     places = {at: (x, y + dy, head) for at, (x, y) in AMP4_HOLES.items()}
     last = places.pop("rear-right")
@@ -218,6 +237,38 @@ def check_bench(report, parts, bought, meshes):
                     d.JACK_MAINS, JACK_SEAT_MAINS)
 
 
+def check_room(report, there, meshes):
+    """What the bridge board asks for: nothing over the amp under it, nor where its wires leave its plugs."""
+    b, face, (dy, dz) = d.BRIDGE_MAINS, d.derived()["amp4_face"], d.BLOCK
+    top = d.derived()["mains_bridge"] + b["pcb"]
+    for label, y0, y1, z0, z1 in (
+            ("over the outline of the bridge board", b["y0"], b["y1"], top - b["pcb"], face + b["free"]),
+            ("of the wires of its 5 V", b["y0"] - b["front"], b["power"]["y"], top, top + b["over"]),
+            ("in front of its plugs", b["y0"] - b["front"], b["y0"], top, top + b["high"])):
+        room = box(b["x0"], b["x1"], y0 + dy, y1 + dy, z0 + dz, z1 + dz)
+        for name in ("drawer-mains", *LUCKFOX):
+            if spread(room, there[name]) < GAP:
+                report.gap(f"room {label} / {name}", room, there[name])
+        gap = mesh_gap(room, meshes)
+        report.add(gap >= GAP, f"room {label}, on the exported meshes: {gap:.2f} mm")
+
+
+def check_computer(report, there, meshes):
+    """Every board in place: the plug of a computer in the bridge board, a stick on BOOT and on RUN."""
+    b, (dy, dz) = d.BRIDGE_MAINS, d.BLOCK
+    play, top = b["usb_c"]["play"], d.derived()["mains_bridge"] + b["pcb"] + dz
+    grip, label = computer_plug(play), f"USB-C plug of a computer, {play:g} mm either way"
+    for name, still in there.items():
+        if spread(grip, still) < 2 * GAP and name != "bridge":
+            report.gap(f"{label} / {name}", grip, still)
+    gap = mesh_gap(grip, meshes)
+    report.add(gap >= GAP, f"{label}, on the exported meshes: {gap:.2f} mm")
+    heads = [(b["buttons"]["x"], y + dy, top + b["high"] + STICK / 2) for y in b["buttons"]["y"]]
+    for label, way in (("from the right", (1, 0, 1)), ("from the front", (0, -2, 1))):
+        way = tuple(v / math.hypot(*way) for v in way)
+        driver(report, f"stick on BOOT and RUN, {label}", heads, way, STICK, there, meshes)
+
+
 def check_closed(report, parts, bought, meshes):
     """From the closed enclosure: plug, rear cap, drawer. The rest of the body is that of the other radio."""
     solids = {name: shape for name, shape in {**parts, **bought}.items() if name not in FLEXIBLE}
@@ -226,9 +277,9 @@ def check_closed(report, parts, bought, meshes):
         if names == DRAWER:
             heads = [(x, PLATE, z) for x, z in DRAWER_SCREWS]
             tool(report, "drawer", [sunk(at, (0, 1, 0)) for at in heads], solids)
-            hits = [at for at in heads for mesh in meshes.values()
-                    if crossed(*rod(np.add(at, (0, 0.1, 0)), (0, 1, 0), M3_SUNK, REACH_OUT), mesh)]
-            report.add(not hits, f"drawer, on the exported meshes: {len(heads)} heads and drivers")
+            gap = min(mesh_gap(blade((x, y + 0.1, z), (0, 1, 0), M3_SUNK, REACH_OUT), meshes) for x, y, z in heads)
+            report.add(gap > 0, f"drawer, on the exported meshes: {len(heads)} drivers as wide as the heads, from "
+                                f"0.1 mm behind the plate: {'free' if gap > 0 else 'stopped'}")
         moving = {name: solids.pop(name) for name in names}
         way_out(report, label, moving, solids, (path,))
 

@@ -67,9 +67,9 @@ def amp_post(at="rear-right"):
 def right_wall():
     right, w = DRAWER_RIGHT, MAINS_WINDOW
     s = prism_x([*MAINS_WALL, (REAR, right["z1"]), (REAR, d.SHELF_MAINS["z0"])], right["x0"], right["x1"])
-    half = (w["z1"] - w["z0"]) / 2
-    return s - prism_x([(w["y1"], w["z0"]), (w["y0"] + half, w["z0"]), (w["y0"], w["z0"] + half),
-                        (w["y0"] + half, w["z1"]), (w["y1"], w["z1"])], right["x0"] - 1, right["x1"] + 1)
+    low, high = w["flat"]
+    return s - prism_x([(w["y1"], w["z0"]), (w["y0"] + low - w["z0"], w["z0"]), (w["y0"], low), (w["y0"], high),
+                        (w["y0"] + w["z1"] - high, w["z1"]), (w["y1"], w["z1"])], right["x0"] - 1, right["x1"] + 1)
 
 
 def upper_tray():

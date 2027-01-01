@@ -56,11 +56,20 @@ def luckfox_screw(at):
 
 
 def bridge():
-    """Parts downwards: a layer as deep as the deepest of them, and the socket. The header of the amp goes into it."""
+    """A layer as high as the highest of its parts, and the socket under it, over the header of the amp."""
     b, z, s = d.BRIDGE_MAINS, d.derived()["mains_bridge"], d.BRIDGE_MAINS["socket"]
     h, face = d.AMP4["header"], d.derived()["amp4_face"]
-    shape = block(b, z - b["low"], z + b["pcb"]) + block(s, face + 2.5, z)
+    shape = block(b, z, z + b["pcb"] + b["high"]) + block(s, face + 2.5, z)
     return in_block(shape - box(h["x0"], h["x1"], h["y0"], h["y1"], face, face + h["top"]))
+
+
+def computer_plug(play=0.0):
+    """USB-C plug of a computer in the bridge board: only with the drawer out. play: room on both sides."""
+    b, plug = d.BRIDGE_MAINS, d.USB_PLUG
+    port, half = b["usb_c"], plug["w"] / 2 + play
+    z = d.derived()["mains_bridge"] + b["pcb"] + port["z"]
+    return in_block(box(port["x"] + 0.1, port["x"] + plug["length"], port["y"] - half, port["y"] + half,
+                        z - plug["h"] / 2, z + plug["h"] / 2))
 
 
 def luckfox_housing(z0=0.0, z1=None):
@@ -89,13 +98,14 @@ def power_plug():
 
 
 def power_wires():
-    """From the plug of the second row: a ribbon to the front edge, then a bundle up and back over the Luckfox."""
+    """From the plug of the second row: a ribbon over the front row, then a bundle up and back over the Luckfox."""
     w, b, c = MAINS_WIRES, d.BRIDGE_MAINS, LF_POWER
-    r, x, y, size = w["ribbon"], b["power"]["x"], w["y"], w["thin"][6]
-    flat = box(x - r["w"] / 2, x + r["w"] / 2, y - size / 2, b["power"]["y"], r["z"] - r["t"] / 2, r["z"] + r["t"] / 2)
-    up = wire(((x - r["w"] / 2, y, w["under"]), (w["power"], y, w["under"]), (w["power"], y, w["over"]),
+    r, x, y, z, size = w["ribbon"], b["power"]["x"], w["rise"], w["above"], w["thin"][6]
+    top = d.derived()["mains_bridge"] + b["pcb"] + b["high"]
+    flat = box(x - r["w"] / 2, x + r["w"] / 2, y - size / 2, b["power"]["y"], top, z + size / 2)
+    up = wire(((x - r["w"] / 2, y, z), (w["power"], y, z), (w["power"], y, w["over"]),
                (c["x"], c["y"] - c["pitch"] / 2, w["over"])), size)
-    return in_block(flat + up - luckfox_housing(0, c["h"] + c["bend"]))
+    return in_block(flat + up - luckfox_housing(0, c["h"] + c["bend"])) - luckfox_plug()
 
 
 def button_path():
@@ -109,7 +119,7 @@ def button_path():
 
 def plug_z():
     """Height of the wires of the plugs of the first row."""
-    return d.derived()["mains_bridge"] - d.BRIDGE_MAINS["low"] / 2
+    return d.derived()["mains_bridge"] + d.BRIDGE_MAINS["pcb"] + d.BRIDGE_MAINS["high"] / 2
 
 
 def button_wires():

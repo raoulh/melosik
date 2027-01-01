@@ -325,9 +325,11 @@ AMP4_POST = dict(half=3.0, out=3.0, inner=2.55, rim=dict(t=1.2, h=1.0, play=0.2)
 MAINS_SLOTS = dict(x0=138.0, pitch=9.0, count=3, w=6.0, y0=62.0, y1=108.0)
 # Ribs under the lower tray, from the plate forwards. x: their left faces.
 MAINS_KEELS = dict(x=(134.5, 165.0), t=3.0, z0=3.0, y0=62.0)
-# Right wall: y and z of its outline, in front of the plate, and the window of the USB-C of the bridge board.
+# Right wall: y and z of its outline, in front of the plate, and its window: a USB-C plug goes into the bridge
+# board through its front part, a finger to BOOT and RUN above its rear part. flat: z of its front side, a
+# short bridge in the print.
 MAINS_WALL = ((44.0, 11.0), (44.0, 50.0), (66.0, 72.0), (66.0, 106.0))
-MAINS_WINDOW = dict(y0=60.0, y1=84.0, z0=27.0, z1=46.0)
+MAINS_WINDOW = dict(y0=61.0, y1=100.0, z0=35.0, z1=62.0, flat=(36.5, 45.5))
 # Screws of the Luckfox from above, nuts sunk under the upper tray: the amp may stay in place.
 LF_SCREW_MAINS = dict(LF_SCREW, length=10.0, seat=2.1, play=0.2)
 # Seat of JACK_MAINS: pocket as wide as that of JACK, a wider hole for its ring.
@@ -339,11 +341,12 @@ LF_POWER = dict(LF_I2C, x=d.LF["x0"] + 45.96, pins=3)
 SPARE_ROOM = dict(x0=141.0, x1=201.0, y0=80.0, y1=105.0, z0=49.0, z1=65.0)
 # Wires of the boards, coordinates of the boards. thin: bundles of 2, 4 and 5 to 7 wires AWG 28, insulation of 1 mm
 # assumed, to be measured. They leave the plugs of the bridge board forwards, go to the right and up at y, each at
-# its x; those of the 5 V go below the others, and come forwards as a ribbon of 6. over: height at which they go
-# back over the Luckfox; usb: height of those of the USB under the upper tray, and y at which they turn.
+# its x; those of the 5 V come forwards as a ribbon of 6 over the plugs of the front row, and go up at rise.
+# over: height at which they go back over the Luckfox; usb: height of those of the USB under the upper tray, and y
+# at which they turn.
 # supply: y of the two 12 V wires on the lower tray, x and height of their way over its rib.
 MAINS_WIRES = dict(thin={2: 2.0, 4: 2.4, 5: 2.7, 6: 3.0, 7: 3.0}, bend=2.0, y=48.5, buttons=188.95, power=192.1,
-                   ribbon=dict(w=6.0, t=1.2, z=33.7), under=33.2, over=96.45, usb=dict(x=195.75, z=67.2, y=74.0),
+                   ribbon=dict(w=6.0, t=1.2), rise=58.0, above=45.2, over=96.45, usb=dict(x=195.75, z=67.2, y=74.0),
                    supply=dict(y=(84.04, 89.12), x=119.5, z=22.2, bend=3.0))
 
 # --- under the top -------------------------------------------------------------------------------

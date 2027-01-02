@@ -115,7 +115,7 @@ The names of the Amp4 pins come from its
 
 Five boards is the smallest quantity, two the smallest to assemble.
 
-**First measure the amp**: [Before ordering](#before-ordering). Then:
+**The Amp4 is measured**, and nothing read on it holds the order: [Before ordering](#before-ordering). Then:
 
 1. On https://cart.jlcpcb.com/quote, drop `fab/bridge-gerbers.zip`. Check: 30.5 × 62 mm, **2 layers**,
    thickness **1.6 mm**, quantity 5. Keep the rest as proposed. A gold finish (ENIG) is flatter under the fine
@@ -136,9 +136,10 @@ board of 70 × 70 mm at least, so in a panel. These files are not made for it.
 
 ### Before ordering
 
-The boards are ordered on the measurements of the **Amp4**. Two lists are left: [nothing powered](#amp4-nothing-powered) and
-[5 V under load](#amp4-5-v-under-load). They prove nothing for an AMP Pro: its own list
-comes first, before one of these boards is plugged on it.
+The boards are ordered on the measurements of the **Amp4**, made on 2027-01-01 and 2027-01-02:
+[nothing powered](#amp4-nothing-powered) and [5 V under load](#amp4-5-v-under-load). They prove nothing for an AMP Pro: its
+own list comes first, before one of these boards is plugged on it. The circuit itself is proven only by the
+[first power-up](../../../src/bridge/README.md#first-power-up-of-an-amp4).
 
 #### Find pin 1, on both amps
 
@@ -171,19 +172,31 @@ power the amp, and report it.
 #### Amp4, nothing powered
 
 Done on 2027-01-01: pin 1 found, the ground pins beep with the − once the screw is tight, and the header on top beeps with
-the socket below. **Still to be measured:**
+the socket below. The rest on 2027-01-02:
 
-1. Height of the plastic base of the 40 pins, 2.54 mm in the
-   [3D model](../../vendor/README.md) of HiFiBerry, and length of the pins above it.
-   Another height moves the board by as much: report it before ordering. Pin length: to be checked with the socket in
-   hand, pins fully seated and plastic against plastic, before soldering it.
-2. What the board will cover: its underside is 11.04 mm over the amp with that base. Anything above 10 mm
-   there leaves less than 1 mm: do not order. The 2 × 2 header is 1.3 mm outside the left edge of the board in the
-   model: less than 1 mm on the amp, do not order.
+| On the Amp4 | Limit | Measured |
+|---|---|---|
+| Plastic base of the 40 pins | 2.54 mm, as in the [3D model](../../vendor/README.md) of HiFiBerry: another height moves the board by as much | 2.54 mm |
+| Pins above that plastic | not published, see below | 6 mm |
+| Highest part under the board, whose underside is 11.04 mm over the amp | 10 mm at most | 3.33 mm, 7.7 left |
+| From the 40-pin header to the 2 × 2 header | 3.9 mm at least, to its plastic, see below | 5 mm |
+
+**The 6 mm pins fit the socket** C22373925. Its data sheet gives a body of 8.5 ± 0.15 mm and no insertion depth. The rest is
+**scaled on its drawing**: the contact starts about 2 mm from the mouth and pinches at 2.5 to 3 mm, the slot ends at about
+6.6 mm. The pins go about 3 mm past the pinch point and stop about 0.6 mm before the end of the slot. That is little for a
+figure taken on a drawing: **before soldering, push the socket fully on the amp by hand, plastic against plastic. If they
+do not touch, do not solder it.**
+
+**The 2 × 2 header** is the small block of four pins beside the 40-pin header, towards the middle of the amp. It is as high
+as the 40 pins and stands outside the left edge of the board, the one with the 40 holes. Measure from the side of
+the nearest pins, the row of pin 1, to the near face of its plastic: the edge of the board is at 2.9 mm, so 3.9 mm leave
+1 mm. The 3D model has 4.19 mm. It was not noted whether the 5 mm go to the plastic, which leaves 2.1 mm, or to the pins in it,
+which leaves about 1.1 mm: both are enough. Once the board is on the amp, check that at least 1 mm is there.
 
 #### Amp4, 5 V under load
 
-**Still to be measured**: the 5 V was read with nothing on it. Amp alone, **no speaker**, nothing on its header but two
+**Read on 2027-01-02: 5 V** on pin 2 with two resistors of 220 Ω to ground, about 45 mA. Pin 17 was not read: it is
+optional. To do it again on another Amp4: amp alone, **no speaker**, nothing on its header but two
 female Dupont wires. No probe on the header itself while the amp is supplied: **pins 2 and 4 carry 5 V**.
 
 1. Supply off. One wire on pin 2, the first of the row of **5**, at the end where pin 1 is. The other on pin 9, the first place

@@ -90,7 +90,7 @@ The dimensions taken from them are copied, with their source, into
 | Diodes AP2112K-3.3 regulator (read 2027-01-01) | https://www.lcsc.com/datasheet/lcsc_datasheet_2304140030_Diodes-Incorporated-AP2112K-3-3TRG1_C51118.pdf |
 | B5819W diode (read 2027-01-01) | https://www.lcsc.com/datasheet/lcsc_datasheet_2304140030_Jiangsu-Changjing-Electronics-Technology-Co---Ltd--B5819W-SL_C8598.pdf |
 | MMBT3904 transistor (read 2027-01-01) | https://www.lcsc.com/datasheet/lcsc_datasheet_2207041900_Jiangsu-Changjing-Electronics-Technology-Co---Ltd--MMBT3904-RANGE-100-300_C20526.pdf |
-| XL-2020RGBC-WS2812B light (read 2027-01-01) | https://wmsc.lcsc.com/wmsc/upload/file/pdf/v2/lcsc/2301111010_XINGLIGHT-XL-2020RGBC-WS2812B_C5349955.pdf |
+| OPSCO SK6805-EC20 light (read 2027-01-02) | https://wmsc.lcsc.com/wmsc/upload/file/pdf/v2/lcsc/2108251530_OPSCO-Optoelectronics-SK6805-EC20_C2890036.pdf |
 | HC-PM254-8.5H-2x20PZ socket (read 2027-01-01) | https://datasheet.lcsc.com/datasheet/pdf/32de9893f6bfcd91c60a6fffe2b6d608.pdf?productCode=C22373925 |
 | TYPE-C 16PIN 2MD(073) USB-C socket (read 2027-01-01) | https://datasheet.lcsc.com/datasheet/pdf/2d53d8d8199c9dd6666d9bc9ac7c3a1e.pdf?productCode=C2765186 |
 | TS-1187A-B-A-B button (read 2027-01-01) | https://www.lcsc.com/datasheet/lcsc_datasheet_2304140030_XKB-Connection-TS-1187A-B-A-B_C318884.pdf |

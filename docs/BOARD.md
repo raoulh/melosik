@@ -167,6 +167,7 @@ task file goes to `archive/tasks/`.
 | [SQ-245](tasks/SQ-245.md) | Enclosure checks that can really fail | sq-245-checks-that-fail | SQ-233 | hw-designer | hw-reviewer | 📋 | launch once SQ-233 is merged; point 1 before a body without Snooze is printed |
 | [SQ-246](tasks/SQ-246.md) | Small corrections of the tooling | sq-246-tooling-fixes | SQ-243 | implementer | reviewer, security-auditor | 📋 | launch once SQ-243 is merged |
 | [SQ-247](tasks/SQ-247.md) | Guards of a gathered branch, and what a red run says | sq-247-gathered-guards | SQ-246 | implementer | reviewer | 📋 | launch once SQ-246 is merged |
+| [SQ-250](tasks/SQ-250.md) | A status light of the bridge board that JLCPCB places in Economic | sq-250-led | SQ-234 | hw-designer | hw-reviewer | ⏸ | files ready; human: correct the [preview](../hw/pcb/bridge/README.md#parts-to-correct-in-the-preview), pay, then check the colours of the light on the board |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

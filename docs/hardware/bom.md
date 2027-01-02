@@ -73,8 +73,8 @@ it without an order.
 
 ## Order of 2027-01-02, JLCPCB
 
-Paid by a private buyer in France. Nothing is received yet. The 40-pin sockets of the bridge boards are
-not part of it: to order apart, see [Bridge board](#bridge-board-jlcpcb).
+The total includes French VAT, customs duty and the handling fee. Nothing is received yet. The 40-pin
+sockets of the bridge boards are not part of it: to order apart, see [Bridge board](#bridge-board-jlcpcb).
 
 | Line | Quantity | EUR |
 |---|---|---|

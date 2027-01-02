@@ -8,7 +8,8 @@ confirmed by a test or by the human. Interface choices are in
 The Standby and Snooze boards are made without assembly and without a connector. The human solders the
 switches, which he has in stock, and two wires per board; the cable keeps its JST SH plug on the
 bridge side only. Reason, the price: about €6 expected for ten of each, against €24 to 27 and €33 to
-36 with the switches and the plug soldered, all of it estimated until his quote. Ten of each are to be ordered. Fifteen of each were ordered on 2027-01-02, €6.35 and €9.48.
+36 with the switches and the plug soldered, all of it estimated until his quote. Fifteen of each were
+ordered on 2027-01-02, €6.35 and €9.48.
 
 Two wires on the Snooze board too: its switches are in parallel, and the third pin of its plug only
 keeps it out of the Standby socket. Each wire passes through a relief hole before its pad, which needs

@@ -3,7 +3,7 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
-## P-34 — The build caches of closed tasks fill the disk    state: proposed
+## P-34 — The build caches of closed tasks fill the disk    state: approved 2027-01-02
 - Repository: melosik (`bin/`)
 - Revealed by: SQ-248, 2027-01-02
 - Gap: the disk was full (22 MB left of 393 GB) and a `bin/verify --report` ran 48 minutes to end
@@ -17,6 +17,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   message that names the largest caches without a worktree; (3) a red caused by a full disk is not
   recorded, so that the same commit can be verified again.
 - Impact: `bin/` only, so the full CI.
+- Decision of the human: approved on 2027-01-02. Task [SQ-249](tasks/SQ-249.md).
 
 ## P-33 — `hw_cad` stays green when it skips the checks of a maker's model    state: proposed
 - Repository: melosik (`bin/`, `hw/cad/`, `docs/rules/`)
@@ -30,14 +31,44 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   rule says to copy `hw/vendor/`.
 - Impact: until then, only a run on a worktree that holds the files proves these clearances.
 
-## P-29 — The values of `status` in a task file    state: proposed
+## P-32 — The board is far over its size limit    state: proposed
+- Repository: melosik (`docs/BOARD.md`, `docs/rules/tasks.md`)
+- Revealed by: SQ-239, orchestrator, 2027-01-02
+- Gap: `docs/BOARD.md` is 143 KB for a limit of 20 KB. The rules say that a finished task leaves the
+  board and that its task file goes to `archive/tasks/`; no file takes the rows. Of the 143 KB, the
+  table is 46 KB, nearly all rows waiting for the human, and "Noted follow-ups" is 97 KB.
+- Proposal: move the done rows to an archive file, and the old follow-ups with them; say in the rules
+  where each goes. Moving the done rows alone does not reach the limit.
+- Impact: every session that reads the board pays for its size.
+
+## P-31 — The root of the hook suite    state: approved 2027-01-02
+- Repository: claude-config (hook test runner, agent rules)
+- Revealed by: SQ-239, security-auditor, 2027-01-02
+- Gap: the agent rules run the hook suite with `--root ~/repos/calaos`, which has no `.claude` on
+  this host: the runner crashes. The auditor gave it a folder made in the task scratch.
+- Proposal: the suite makes its own root, or the rule names one that always exists. The 11 failures
+  of the base may have the same cause: look at them in the same task.
+- Impact: the test runner and one line of the rules.
+- Decision of the human: approved on 2027-01-02. Task [SQ-246](tasks/SQ-246.md).
+
+## P-30 — Running a CI job again after a failure of GitHub    state: approved 2027-01-02
+- Repository: melosik (`.claude/orchestrator_guard.json`)
+- Revealed by: SQ-233, run 53215646967, orchestrator
+- Gap: an internal error of GitHub Actions cut a job after 53 minutes with no check failed.
+  `gh run rerun` is refused to sub-agents and is not in the list of the orchestrator.
+- Proposal: the orchestrator alone may run `gh run rerun <id> --failed` on a PR of a `sq-*` branch.
+- Impact: one line of the guard; about an hour of runner at each use.
+- Decision of the human: approved on 2027-01-02. Task [SQ-246](tasks/SQ-246.md).
+
+## P-29 — The values of `status` in a task file    state: approved 2027-01-02
 - Repository: melosik (`docs/rules/tasks.md`)
 - Revealed by: SQ-232, which used `in-review`, 2027-01-01
 - Gap: the rules do not list the allowed values of `status`.
 - Proposal: list them.
 - Impact: one line.
+- Decision of the human: approved on 2027-01-02. Task [SQ-246](tasks/SQ-246.md).
 
-## P-28 — Merging removes the worktree before its ignored files are looked at    state: proposed
+## P-28 — Merging removes the worktree before its ignored files are looked at    state: approved 2027-01-02
 - Repository: melosik (`docs/rules/merge.md`, `.claude/orchestrator_guard.json`)
 - Revealed by: the merges of #192, #193 and #194, 2027-01-01
 - Gap: `gh pr merge --delete-branch` also removes the worktree of the branch (gh 2.108.0); ignored
@@ -45,6 +76,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Proposal: rules and guard take `gh pr merge <n> --merge` alone; remote branch and worktree are
   removed later, after a look at the ignored files. Settle `git worktree prune` with it.
 - Impact: one rule, one guard line.
+- Decision of the human: approved on 2027-01-02. Task [SQ-246](tasks/SQ-246.md).
 
 ## P-27 — The control run of the LMS bench fails on a loaded runner    state: proposed
 - Repository: melosik (LMS bench, `docs/software/tests.md`)
@@ -55,7 +87,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   document says to raise; or a control too loaded ends "not measured" instead of red.
 - Impact: done badly, a weaker proof of group sync; reviewer on it. Not urgent.
 
-## P-26 — The cleanup scripts named by the orchestrator do not exist    state: proposed
+## P-26 — The cleanup scripts named by the orchestrator do not exist    state: approved 2027-01-02
 - Repository: melosik (`bin/`, `docs/rules/merge.md`)
 - Revealed by: the merges of SQ-232 and SQ-235, 2027-01-01
 - Gap: `bin/cleanup-task` and `bin/cleanup-stale` are not in this repository; the rules give the
@@ -63,15 +95,17 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Proposal: write both (the first refuses while another task points to the scratch folder or while
   an ignored file exists only in the worktree), or say that the cleanup is by hand.
 - Impact: two scripts and their tests, two guard lines.
+- Decision of the human: approved on 2027-01-02, the cleanup stays done by hand. Task [SQ-246](tasks/SQ-246.md).
 
-## P-25 — A stopped build leaves its container running    state: proposed
+## P-25 — A stopped build leaves its container running    state: approved 2027-01-02
 - Repository: melosik (`bin/build`, `bin/test`)
 - Revealed by: SQ-233, 2027-01-01
 - Gap: stopping a `bin/build --target cad` run leaves its container alive (P-15 covers `bin/test`).
 - Proposal: both scripts stop their container when they are interrupted.
 - Impact: two scripts, a test.
+- Decision of the human: approved on 2027-01-02. Task [SQ-246](tasks/SQ-246.md).
 
-## P-24 — A pull request that changes `bin/` cannot be verified by its own copy    state: proposed
+## P-24 — A pull request that changes `bin/` cannot be verified by its own copy    state: approved 2027-01-02
 - Repository: melosik (`.claude/orchestrator_guard.json` or `docs/rules/merge.md`)
 - Revealed by: SQ-232, orchestrator, 2027-01-01
 - Gap: the merge rules ask for `<worktree>/bin/verify`, which the guard refuses to the orchestrator,
@@ -79,6 +113,8 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Proposal: the guard allows `.wt/<ID>-melosik/bin/verify [--report] .wt/<ID>-melosik`, same ID
   twice; or the rule leaves `bin/README.md` out.
 - Impact: one guard line, read by security-auditor since it runs a script of a branch.
+- Decision of the human: approved on 2027-01-02 in a reduced form, `bin/README.md` is left out of
+  the rule; the guard gets no new form. Task [SQ-246](tasks/SQ-246.md).
 
 ## P-23 — The older holes of the command guard    state: approved 2027-01-01
 - Repository: claude-config (sub-agent hooks)
@@ -88,7 +124,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Impact: more refusals for the sub-agents, none for the reads; tests and security-auditor.
 - Decision of the human: accepted on 2027-01-01 as a separate task.
 
-## P-22 — Waiting for a test that a stopped agent left running    state: proposed
+## P-22 — Waiting for a test that a stopped agent left running    state: approved 2027-01-02
 - Repository: melosik (`bin/`, `.claude/orchestrator_guard.json`)
 - Revealed by: SQ-232, SQ-233 and SQ-236, 2027-01-01
 - Gap: an agent ends its turn while `bin/test` still runs; neither the orchestrator nor the next
@@ -96,6 +132,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Proposal: `bin/wait-test <worktree>`, which ends with the run and prints its verdict, allowed by
   the guard.
 - Impact: one small script, one guard line.
+- Decision of the human: approved on 2027-01-02. Task [SQ-246](tasks/SQ-246.md).
 
 ## P-21 — The guard of the orchestrator after the renaming of the folder    state: applied 2027-01-01 1176e9f8
 - Repository: melosik (`.claude/orchestrator_guard.json`)
@@ -120,7 +157,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   once unpacked.
 - Decision of the human: approved with the plan of the session, 2027-01-01.
 
-## P-19 — A HE-AAC file in the library of the LMS bench    state: proposed
+## P-19 — A HE-AAC file in the library of the LMS bench    state: approved 2027-01-02
 - Repository: melosik (`bin/lib/lms_bench.sh`, one line)
 - Revealed by: SQ-223, implementer, 2026-12-31
 - Gap: the bench copies a fixed list of audio fixtures into the library of its test server. The new
@@ -128,9 +165,9 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Proposal: add `sine-he.m4a` to that list. Nothing else changes in the bench.
 - Impact: without it, a HE-AAC file served by a real LMS is not checked before each merge. SQ-223 is
   merged without this case, which is added with the line. No cost: a quarter of a second of sound.
-- Decision of the human:
+- Decision of the human: approved on 2027-01-02. Task [SQ-246](tasks/SQ-246.md).
 
-## P-18 — Guards of a gathered branch, and what a red run says    state: proposed
+## P-18 — Guards of a gathered branch, and what a red run says    state: approved 2027-01-02
 - Repository: melosik (`bin/verify`, `bin/lib/mut_json.py`, `.github/workflows/verify.yml`)
 - Revealed by: SQ-202 to SQ-211 and SQ-215, orchestrator, 2026-12-30
 - Gap:
@@ -145,7 +182,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   job of their own, required by `merge-gate` like the two others.
 - Impact: no task blocked. A gathered branch takes about 3 minutes more per guard on the PC. The
   third point touches the CI, so its PR goes through GitHub.
-- Decision of the human:
+- Decision of the human: approved on 2027-01-02. Task [SQ-247](tasks/SQ-247.md).
 
 ## P-17 — A build takes the desktop session down with it    state: applied 2026-12-30
 - Repository: melosik (`bin/lib/rust.sh`)
@@ -197,7 +234,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   first two points.
 - Decision of the human: yes, 2026-12-29. Task SQ-195.
 
-## P-14 — Stale instructions after D-56 and D-58, hook false positives    state: approved 2027-01-01
+## P-14 — Stale instructions after D-56 and D-58, hook false positives    state: applied 2027-01-02 5e9b9919
 - Repository: melosik (`CLAUDE.md`, `.claude/skills/luckfox-bsp/SKILL.md`, `bin/verify`),
   claude-config (hook `subagent_sandbox`)
 - Revealed by: SQ-157, SQ-158 and SQ-160, orchestrator, 2026-12-28
@@ -225,6 +262,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   the final report and say "waiting" with `SendMessage`.
 - Impact: no task blocked. An agent on the board config could wire the buttons to the wrong board.
 - Decision of the human: accepted on 2027-01-01, guard change in claude-config included. Task SQ-239.
+- Applied: commit 5e9b9919 of claude-config, merged and pushed by the human on 2027-01-02.
 
 ## P-13 — The PC of the human verifies, GitHub accepts its result    state: approved 2026-12-27
 - Repository: melosik (`bin/verify`, `.github/workflows/verify.yml`, `docs/rules/`), and the
@@ -266,7 +304,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Impact: 1 and 2 unblock the merges. 3 saves about 25 minutes per run, minus what the second job
   needs to restore the cache and build; adding a required check is a GitHub setting.
 
-## P-11 — `bin/verify` in CI does not know the tasks `P-<n>`    state: proposed
+## P-11 — `bin/verify` in CI does not know the tasks `P-<n>`    state: approved 2027-01-02
 - Repository: melosik (`.github/workflows/verify.yml`, `.claude/skills/lms-client/SKILL.md`)
 - Revealed by: P-5, implementer-light, 2026-12-24
 - Gap: the workflow takes the task id from a branch `sq-<n>-…` only. On `sq-p5-tools` it is
@@ -276,23 +314,22 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Proposal: accept `sq-p<n>-…` as task `P-<n>` too; bring the stale lines of the skill to the
   merged code.
 - Impact: no task blocked; agents read a skill that describes a past state.
+- Decision of the human: approved on 2027-01-02. Task [SQ-246](tasks/SQ-246.md).
 
 ## P-10 — Subagent hooks: `scratch/` itself is not protected    state: proposed
 - Repository: claude-config
 - Revealed by: P-6, reviewer and implementer-light, hook `subagent_sandbox`, 2026-12-24
-- Gap: the hook protects `scratch/verify*` (the results of `bin/verify`) when a command names it
-  or a glob that covers it. A subagent can still delete it through the folder above:
-  `rm -rf …/scratch`, `cd …/scratch; rm -rf ver*`, `S=…/scratch; rm -rf $S/*`,
-  `rm -rf …/scratch/$T` with `$T` empty, `rm -rf …/scratch/T-1/../*`,
-  `find …/scratch -mindepth 1 -delete`, `rsync -a --delete x/ …/scratch/`, a listing in
-  parentheses piped to `xargs rm`, `rm -rf …/scratch/*>/dev/null`, `git clean -fdx` at the root.
-  All of them passed before P-6 too. Never seen in a task: a mistake would do it.
+- Gap: the hook protects the results of `bin/verify` when a command names their folder or a pattern
+  that covers it. A sub-agent can still remove them through the folder above, with a command that
+  does not name them in a way the hook recognises. All such forms passed before P-6 too. Never seen
+  in a task: a mistake would do it. The details are left to [SQ-243](tasks/SQ-243.md).
 - Proposal: refuse to a subagent any deletion or move whose target is `scratch` itself, a folder
   above it, or a path under it that is not resolved (variable, `..`, glob on the first level). A
-  task keeps the right to clean `scratch/<its id>/…`. One case for each form above in
+  task keeps the right to clean `scratch/<its id>/…`. One case for each form of the gap in
   `tests/run_hook_tests.py`, and what stays out of reach written under "Limits".
 - Impact: `scratch/` is not in git: keys, reviews, notes and measurements of every task would be
   lost, the results of verify included.
+- Its forms are taken by [SQ-243](tasks/SQ-243.md).
 
 ## P-9 — Guard removal: task files ask for it, a hook refuses it    state: applied 2026-12-24 1c762af
 - Repository: melosik (`docs/rules/tasks.md`), claude-config if the hook changes

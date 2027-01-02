@@ -161,9 +161,12 @@ task file goes to `archive/tasks/`.
 | [SQ-143](tasks/SQ-143.md) | A touch turns the player on, and it turns itself off when idle | merged (PR #113) | SQ-134 | implementer | reviewer, embedded-reviewer | ⏸ | human: touch while off, then the idle turn-off on the board (`scratch/SQ-143/notes.md`) |
 | [SQ-238](tasks/SQ-238.md) | Leftovers of the board check: no test case for a failing `mkdir -p`, the old name of the repository in two docs | sq-238-pcb-leftovers | — | implementer-light | reviewer | 📋 | launch |
 | [SQ-242](tasks/SQ-242.md) | The new bridge board in `hw/enclosure-a/dims.py`, so that `plan.py --check` covers the gap under tray 2 | sq-242-bridge-dims | SQ-234, AMP Pro measurements | hw-designer | hw-reviewer | 📋 | after SQ-234 and the measurements of the AMP Pro |
+| [SQ-249](tasks/SQ-249.md) | Room on the disk: caches of closed tasks, free space floor | sq-249-disk-room | SQ-239 | implementer-light | reviewer | 📋 | launch once SQ-239 is merged |
 | [SQ-243](tasks/SQ-243.md) | Close the older holes of the command guard, in claude-config | sq-243-guard-holes | SQ-239 | implementer (opus) | reviewer, security-auditor | 📋 | launch once SQ-239 is merged in claude-config |
 | [SQ-244](tasks/SQ-244.md) | The bridge stops the I2S and lowers GP12 at the first failed check of the amp | sq-244-bridge-fail-fast | — | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-245](tasks/SQ-245.md) | Enclosure checks that can really fail | sq-245-checks-that-fail | SQ-233 | hw-designer | hw-reviewer | 📋 | launch once SQ-233 is merged; point 1 before a body without Snooze is printed |
+| [SQ-246](tasks/SQ-246.md) | Small corrections of the tooling | sq-246-tooling-fixes | SQ-243 | implementer | reviewer, security-auditor | 📋 | launch once SQ-243 is merged |
+| [SQ-247](tasks/SQ-247.md) | Guards of a gathered branch, and what a red run says | sq-247-gathered-guards | SQ-246 | implementer | reviewer | 📋 | launch once SQ-246 is merged |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

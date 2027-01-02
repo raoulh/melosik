@@ -3,6 +3,33 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-34 — The build caches of closed tasks fill the disk    state: proposed
+- Repository: melosik (`bin/`)
+- Revealed by: SQ-248, 2027-01-02
+- Gap: the disk was full (22 MB left of 393 GB) and a `bin/verify --report` ran 48 minutes to end
+  red for want of space, with no defect of the branch. 260 GB were the build caches of four merged
+  tasks, whose worktrees had been removed without them. `bin/verify` records such a red for the
+  SHA like any other result (only a failed fetch of the advisory database is left out), so the
+  same commit is not run again.
+- Proposal: (1) the cleanup of a closed task also removes its build caches under
+  `scratch/cache/target/` (the main one, the bridge one, those of the contract tests), see P-26;
+  (2) `bin/verify`, and `bin/build` if simple, refuse to start under a floor of free space, with a
+  message that names the largest caches without a worktree; (3) a red caused by a full disk is not
+  recorded, so that the same commit can be verified again.
+- Impact: `bin/` only, so the full CI.
+
+## P-33 — `hw_cad` stays green when it skips the checks of a maker's model    state: proposed
+- Repository: melosik (`bin/`, `hw/cad/`, `docs/rules/`)
+- Revealed by: SQ-248, 2027-01-02
+- Gap: the comparisons with the makers' models (Luckfox, Amp4) end in an information line when the
+  file is not in `hw/vendor/`, and the run stays green. These files are ignored by git: a new
+  worktree does not have them, and neither does the CI, whose checkout fetches the repository only
+  and whose cache is `scratch/cache`. So the CI skips these checks too (read in `verify.yml` and
+  `.gitignore`, not on the log of a run).
+- Proposal: the summary of `bin/test` names the skipped checks with their count, and the worktree
+  rule says to copy `hw/vendor/`.
+- Impact: until then, only a run on a worktree that holds the files proves these clearances.
+
 ## P-29 — The values of `status` in a task file    state: proposed
 - Repository: melosik (`docs/rules/tasks.md`)
 - Revealed by: SQ-232, which used `in-review`, 2027-01-01
@@ -32,7 +59,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Repository: melosik (`bin/`, `docs/rules/merge.md`)
 - Revealed by: the merges of SQ-232 and SQ-235, 2027-01-01
 - Gap: `bin/cleanup-task` and `bin/cleanup-stale` are not in this repository; the rules give the
-  steps by hand.
+  steps by hand, which leave the build caches of the task in place (P-34).
 - Proposal: write both (the first refuses while another task points to the scratch folder or while
   an ignored file exists only in the worktree), or say that the cleanup is by hand.
 - Impact: two scripts and their tests, two guard lines.

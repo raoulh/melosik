@@ -166,20 +166,24 @@ VENTS = dict(x0=129.0, pitch=7.0, count=5, w=3.0, z0=42.0, z1=70.0)
 
 # --- drawer without a battery -------------------------------------------------------------------
 # HiFiBerry Amp4, from its STEP file (hw/vendor/README.md), header at the same side as that of the AMP Pro.
-# Coordinates of the boards; heights from the upper face of the board, under: below its lower face. The model
-# has no part under the board but the tails and the socket: what else is there is to be measured.
+# Coordinates of the boards; heights from the upper face of the board, under: below its lower face. Nothing is
+# under the board but the tails and the socket, seen on the board on 2027-01-02.
+# Not in the model, measured on the board on 2027-01-02: top of the two output coils, and parts, the highest part
+# beside the header. Places of the coils scaled on the photo of the manufacturer (hw/vendor/README.md), to about 1 mm.
 AMP4 = dict(x0=126.9, x1=182.9, y0=53.5, y1=118.5, pcb=1.4, post=11.0, hole=3.5, inset=3.5, out=1.71,
             terminals=dict(x0=128.01, x1=137.81, y0=60.81, y1=92.03, top=13.85),
             jack=dict(x0=125.19, x1=139.59, y0=91.65, y1=101.05, top=11.05),
             capacitor=dict(x0=141.1, x1=149.1, y0=97.47, y1=105.47, top=8.05),
-            coil=dict(x0=159.11, x1=166.11, y0=109.71, y1=117.37, top=2.25),
+            coil_front=dict(x0=141.0, x1=151.0, y0=64.0, y1=75.0, top=10.0),
+            coil_rear=dict(x0=141.0, x1=151.0, y0=81.0, y1=92.0, top=10.0),
+            parts=3.33,
             header=dict(x0=171.44, x1=176.52, y0=60.61, y1=111.41, top=8.59),
             pads=dict(x0=163.14, x1=168.22, y0=54.71, y1=59.79, top=8.59),
             socket=dict(x0=176.84, x1=181.94, y0=60.6, y1=111.42, down=7.26),
             tails=2.05)
 # Its screw terminals along Y, from the front: x where the wire enters, y of each way, z of the wire above the
-# board. Order of the ways from the photo of the board of the manufacturer; z assumed: to be measured.
-AMP4_WAYS = dict(x=128.01, z=5.0, screw_x=133.0,
+# board. Order of the ways and z read on the board on 2027-01-02.
+AMP4_WAYS = dict(x=128.01, z=3.5, screw_x=133.0,
                  y={"R +": 63.72, "R -": 68.8, "L -": 73.88, "L +": 78.96, "minus": 84.04, "plus": 89.12})
 # Lower tray, over the floor of the body: nothing of the battery module under it.
 SHELF_MAINS = dict(z0=11.0, z1=14.0, y0=44.0, x0=123.0)

@@ -3,6 +3,25 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-36 — `hw_cad` is longer than a command of a sub-agent    state: proposed
+- Repository: melosik (`bin/`, `docs/rules/`)
+- Revealed by: SQ-251, 2027-01-02
+- Gap: `hw_cad` lasts about 45 minutes and a command of a sub-agent is capped at 10, so a
+  `hw-designer` cannot bring this suite green by itself.
+- Proposal: a list of its checks that can be run one by one, or the run done by the main session as
+  for `bin/verify`.
+- Impact: until then, someone else than the author runs the whole suite.
+
+## P-35 — The guard refuses commands that only read    state: proposed
+- Repository: claude-config (subagent hooks)
+- Revealed by: SQ-249, 2027-01-02
+- Gap: the guard refuses a read-only `du` or `df` whose arguments or globs reach folders named after
+  mutation or coverage runs. On the same task it also refused a `grep` over a saved output and a
+  script editing a contract test, neither of which runs such a tool.
+- Proposal: reading commands pass, as in P-14. To study with SQ-243 or SQ-246; a security audit is
+  needed.
+- Impact: until then, an agent that meets such a refusal stops, even with nothing to run.
+
 ## P-34 — The build caches of closed tasks fill the disk    state: approved 2027-01-02
 - Repository: melosik (`bin/`)
 - Revealed by: SQ-248, 2027-01-02

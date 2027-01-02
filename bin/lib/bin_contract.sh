@@ -11,6 +11,8 @@
 # shellcheck source=expect.sh
 . "$SQ_LIB/expect.sh"
 SQ_BASE=main
+# The fixtures are tiny: the free space of the host must not decide these tests.
+export SQ_DISK_CHECKED=1
 WT=$(sq_worktree "${1:-}") || exit 2
 FX=$SCRATCH/tmp/bin-contract-$(basename "$WT")
 MUT=$SCRATCH/tmp/bin-contract-mut-$(basename "$WT")
@@ -198,6 +200,29 @@ chmod +x "$FX/failbin/docker"
 expect 2 '' "build: --target cad fails with its container" \
     env PATH="$FX/failbin:$PATH" "$SQ_BIN/build" "$FX" --target cad
 
+# The disk is not filled: df says it is, and du spares the walk through the real caches.
+mkdir -p "$FX/lowdisk"
+printf '#!/bin/sh\necho Avail\necho 1\n' >"$FX/lowdisk/df"
+printf '#!/bin/sh\n' >"$FX/lowdisk/du"
+chmod +x "$FX"/lowdisk/*
+# usage: lowdisk <target> [VAR=value]...
+lowdisk() {
+    local target=$1
+    shift
+    env -u GITHUB_ACTIONS -u SQ_DISK_CHECKED PATH="$FX/lowdisk:$FX/fakebin:$PATH" \
+        SQ_RAUC_KEYS="$FX/keys" "$@" "$SQ_BIN/build" "$FX" --target "$target"
+}
+: >"$FX/docker.log"
+expect 2 '1 MiB free' "build: image refused without room on the disk" lowdisk image
+expect 2 '1 MiB free' "build: host refused without room on the disk" lowdisk host
+if [ -s "$FX/docker.log" ]; then
+    echo "FAIL build: docker was called without room on the disk"
+    failed=1
+fi
+expect 0 '' "build: room already checked by the caller" lowdisk image SQ_DISK_CHECKED=1
+expect 0 '' "build: no floor on a CI runner" lowdisk image GITHUB_ACTIONS=true
+expect 0 '' "build: --target cad is not held by the floor" lowdisk cad
+
 # --target pcb alone. The fake docker makes no file: a container that leaves nothing behind is a
 # failed build, even with rc 0. bin/lib/test_pcb_kicad.sh has the real one.
 expect 3 'no board in' "build: no circuit board" "$SQ_BIN/build" "$FX" --target pcb
@@ -206,6 +231,7 @@ cp "$SQ_LIB/testdata/pcb/"* "$FX/hw/pcb/fixture/"
 : >"$FX/docker.log"
 expect 2 'fixture: nothing to order' "build: --target pcb fails when KiCad makes nothing" \
     env PATH="$FX/fakebin:$PATH" "$SQ_BIN/build" "$FX" --target pcb
+expect 2 'fixture: nothing to order' "build: --target pcb is not held by the floor" lowdisk pcb
 if grep -q -- "--network none .*-v $FX:/work:ro .*kicad:[0-9.]*-full@.*kicad_export.sh build fixture/sample\$" "$FX/docker.log" &&
     ! grep -q 'cargo' "$FX/docker.log"; then
     echo "ok   build: --target pcb runs the full KiCad image on a read-only tree, without a Rust build"

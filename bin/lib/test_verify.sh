@@ -80,10 +80,14 @@ EOF
 cat >"$PV/bin/build" <<EOF
 #!/usr/bin/env bash
 in_group build
+echo "checked \${SQ_DISK_CHECKED:-no}" >>"$CTL/disk.log"
+[ ! -e "$CTL/enospc-build" ] || echo "error: No space left on device (os error 28)"
 [ ! -e "$CTL/fail-build" ] || exit 2
 EOF
 # fail-<test>, skip-<test>, part-<test>: this test fails, leaves no line, or leaves the line of
-# a part of it, while the exit code stays 0.
+# a part of it, while the exit code stays 0. enospc-<test> and enospc-log-<test>: a full disk is
+# named in its output, or in the log of its failure. fill-<test>: it leaves the disk full.
+# no-summary, no-rc: this file of the result cannot be written.
 cat >"$PV/bin/test" <<EOF
 #!/usr/bin/env bash
 . "$PV/bin/lib/tests.sh"
@@ -102,10 +106,27 @@ fi
 [ ! -e "$CTL/slow" ] || sleep 3
 [ ! -e "$CTL/hang" ] || { echo \$\$ >>"$CTL/pids"; sleep 90; }
 [ ! -e "$CTL/die" ] || [[ " \$* " != *" hw_cad "* ]] || kill -9 \$PPID
+for d in "$RESULTS"/melosik-*/; do
+    [[ \$d == *.lock/ ]] && continue
+    [ ! -e "$CTL/no-summary" ] || mkdir -p "\${d}summary.md"
+    [ ! -e "$CTL/no-rc" ] || mkdir -p "\${d}rc"
+done
 [ \$# -gt 0 ] || set -- \$SQ_TESTS
 rc=0
 for t; do
-    if [ -e "$CTL/fail-\$t" ]; then echo "FAILED \$t (rc=1), log: none"; rc=1
+    [ ! -e "$CTL/fill-\$t" ] || echo 10 >"$CTL/free-mib"
+    [ ! -e "$CTL/enospc-\$t" ] || echo "error: No space left on device"
+    [ ! -e "$CTL/enospc-lower-\$t" ] || echo "write /var/lib/docker/x: no space left on device"
+    log=none
+    if [ -e "$CTL/enospc-log-\$t" ]; then
+        log="$CTL/full.log"
+        echo "cp: error writing 'x': No space left on device" >"\$log"
+    elif [ -e "$CTL/enospc-logs-\$t" ]; then
+        echo "cp: error writing 'x': No space left on device" >"$CTL/full.log"
+        echo "error: 1 test failed" >"$CTL/other.log"
+        log="$CTL/full.log; bridge: FAILED (rc=1), log: $CTL/other.log"
+    fi
+    if [ -e "$CTL/fail-\$t" ]; then echo "FAILED \$t (rc=1), log: \$log"; rc=1
     elif [ -e "$CTL/part-\$t" ]; then echo "ok     part of \$t"
     elif [ ! -e "$CTL/skip-\$t" ]; then echo "ok     \$t"; fi
 done
@@ -133,6 +154,18 @@ EOF
 for tool in taskset renice; do
     printf '#!/usr/bin/env bash\necho "$*" >>"%s"\n' "$CTL/$tool.log" >"$PV/fakebin/$tool"
 done
+cat >"$PV/fakebin/df" <<EOF
+#!/usr/bin/env bash
+[ ! -e "$CTL/df-fails" ] || exit 1
+[ ! -e "$CTL/df-garbled" ] || { printf 'Avail\n-\n'; exit 0; }
+free=\$(cat "$CTL/free-mib" 2>/dev/null || echo 900000)
+case "\$*" in
+    *--output=avail*) printf 'Avail\n%s\n' "\$free" ;;
+    # A device name may hold a space, which shifts every column of the full table.
+    *) echo "Filesystem 1048576-blocks Used Available Capacity Mounted on"
+        echo "fake share 1000000 0 \$free 0% /" ;;
+esac
+EOF
 cat >"$PV/fakebin/lscpu" <<EOF
 #!/usr/bin/env bash
 n=\$(cat "$CTL/cpus")
@@ -167,7 +200,7 @@ setup() {  # setup <cpus> [control file…]: nothing verified yet, no log
     for f; do touch "$CTL/$f"; done
 }
 PVENV=(-u GITHUB_ACTIONS -u GITHUB_STEP_SUMMARY -u GITHUB_HEAD_REF -u GITHUB_REF_NAME
-    -u SQ_TASK_ID -u SQ_DOCKER_OPTS -u SQ_JOBS "PATH=$PV/fakebin:$PATH")
+    -u SQ_TASK_ID -u SQ_DOCKER_OPTS -u SQ_JOBS -u SQ_DISK_CHECKED "PATH=$PV/fakebin:$PATH")
 pv() { env "${PVENV[@]}" "$PV/bin/verify" "$PV" "$@"; }
 pv_task() { env "${PVENV[@]}" SQ_TASK_ID=SQ-9 "$PV/bin/verify" "$PV" "$@"; }
 # The first line only: the durations have rows of the same name further down.
@@ -538,6 +571,97 @@ setup 64 fail-mutants
 expect 1 '^RED: ' "mutants: a survivor is red" pv_task
 check "mutants: red in the summary" grep -q 'FAILED: .*1 of 2 killed' <<<"$(row mutants)"
 check "mutants: red in lanes.log" grep -qx 'mutants 1' <<<"$(lanes_log)"
+
+free() { echo "$1" >"$CTL/free-mib"; }
+kept() { compgen -G "$RESULTS/*/rc" >/dev/null; }
+# cache_of <kind> <name>: a cache folder in the fixture scratch.
+cache_of() { mkdir -p "$PV/scratch/cache/$1/$2" && echo x >"$PV/scratch/cache/$1/$2/file"; }
+
+setup 64
+free 25599
+cache_of target SQ-1-melosik
+cache_of target SQ-3-melosik-bridge
+cache_of tmp bin-contract-SQ-4-melosik
+cache_of target mutants-SQ-5-melosik
+cache_of target bin-contract-mut-SQ-6-melosik
+cache_of target SQ-2-melosik
+cache_of pcb tree
+mkdir -p "$PV/.wt/SQ-2-melosik"
+out=$(pv 2>&1); rc=$?
+check "floor: refused under it" [ "$rc" -eq 2 ]
+check "floor: the free space and the floor are told" grep -q '25599 MiB free.*25600 MiB' <<<"$out"
+for c in target/SQ-1-melosik target/SQ-3-melosik-bridge tmp/bin-contract-SQ-4-melosik \
+    target/mutants-SQ-5-melosik target/bin-contract-mut-SQ-6-melosik; do
+    check "floor: $c has no worktree and is named" grep -qF "cache/$c" <<<"$out"
+done
+check "floor: a live cache and a shared one are not named" \
+    eval '! grep -qE "cache/(target/SQ-2-melosik|pcb/tree)" <<<"$out"'
+for c in target/SQ-1-melosik target/SQ-3-melosik-bridge tmp/bin-contract-SQ-4-melosik; do
+    check "floor: $c is not deleted" [ -f "$PV/scratch/cache/$c/file" ]
+done
+check "floor: no step ran" [ ! -e "$CTL/calls.log" ]
+
+setup 64
+free 100
+out=$(pv 2>&1); rc=$?
+check "floor: refused with no cache to name" [ "$rc" -eq 2 ]
+check "floor: no list is announced" eval '! grep -q "Largest caches" <<<"$out"'
+for c in df-fails df-garbled; do
+    setup 64 "$c"
+    free 100
+    expect 0 '^GREEN: ' "floor: the run starts when $c" pv
+done
+
+setup 64
+free 25600
+expect 0 '^GREEN: ' "floor: exactly the floor starts" pv
+check "floor: the build inside does not check again" grep -qx 'checked 1' "$CTL/disk.log"
+free 100
+expect 0 '^already verified' "floor: a kept result is still served" pv
+setup 64
+free 100
+expect 0 '^GREEN: ' "floor: CI is not held" env "${PVENV[@]}" GITHUB_ACTIONS=true "$PV/bin/verify" "$PV"
+
+full_disk_red() {  # full_disk_red <exit code> <label> <control file…>
+    local want=$1 label=$2
+    shift 2
+    setup 64 "$@"
+    expect "$want" 'disk was full' "full disk: $label" pv
+    check "full disk: $label, not kept for the SHA" eval '! kept'
+    check "full disk: $label, said in the summary" \
+        grep -q 'disk was full.*not kept' "$RESULTS"/*/summary.md
+}
+full_disk_red 1 "named by a step" fail-rust_lint enospc-rust_lint
+full_disk_red 1 "named by the log of a failure" fail-rust_lint enospc-log-rust_lint
+full_disk_red 1 "named in lower case" fail-rust_lint enospc-lower-rust_lint
+full_disk_red 1 "named by one of two logs of a line" fail-rust_lint enospc-logs-rust_lint
+full_disk_red 2 "named by the build" fail-build enospc-build
+full_disk_red 1 "no room left at the end" fail-rust_lint fill-rust_lint
+setup 64 fail-rust_lint enospc-rust_lint pushed
+expect 1 'GitHub is told nothing' "full disk: report" pv --report
+check "full disk: no status" [ ! -e "$CTL/gh.log" ]
+
+other_red() {  # other_red <exit code> <label> <control file…>
+    local want=$1 label=$2
+    shift 2
+    setup 64 "$@"
+    expect "$want" '^RED: ' "other red: $label" pv
+    expect "$want" '^already verified' "other red: $label, kept for the SHA" pv
+}
+other_red 2 "a broken build" fail-build
+other_red 1 "a failing test" fail-rust_lint
+other_red 1 "a passing step names a full disk" fail-rust_lint enospc-hw_cad
+setup 64 fill-rust_lint
+expect 0 '^GREEN: ' "full disk: a green run on a disk left full" pv
+check "full disk: that green result is kept" kept
+for c in no-summary no-rc; do
+    setup 64 "$c"
+    expect 0 'GREEN: ' "result: $c, still reported" pv
+    check "result: $c, no SHA is recorded" absent "$RESULTS/*/sha"
+done
+setup 64 no-summary
+expect 0 'not kept for the SHA' "result: no summary, told" pv
+check "result: no summary, no exit code is recorded" eval '! kept'
 
 rm -rf "$PV"
 [ $failed -eq 0 ] || exit 1

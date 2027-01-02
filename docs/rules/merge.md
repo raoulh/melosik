@@ -83,3 +83,21 @@ task, not a revert of the merge.
    (`git merge-base --is-ancestor <head> origin/main`).
 2. `git worktree remove .wt/<ID>-melosik`, then `git worktree prune`, then deletion of the
    local branch. `--delete-branch` already removed the remote one.
+3. Remove by hand the build caches of the closed task, which the removal of its worktree leaves
+   behind and which fill the disk. No script deletes them. With `<name>` = `<ID>-melosik`, under
+   `scratch/` of the main checkout:
+   - `cache/target/<name>` and `cache/target/<name>-bridge`;
+   - `cache/target/bin-contract-<name>` and `cache/target/bin-contract-<name>-bridge`, left by
+     the contract tests;
+   - `cache/tmp/<name>`, `cache/image/<name>`, `cache/cad/<name>`, `cache/pcb/<name>` and
+     `cache/pcb/<name>.lock`;
+   - `cache/target/mutants-<name>`, `cache/target/bin-contract-mut-<name>` and
+     `cache/tmp/bin-contract-<name>`;
+   - `tmp/mutants-<name>`, `tmp/bin-contract*-<name>`, `tmp/verify-contract-<name>`,
+     `tmp/test-contract-<name>` and `tmp/lms-bench-<name>`;
+   - left by a test that was killed: `tmp/pcb-kicad-<name>`, `cache/pcb/pcb-kicad-<name>`,
+     `cache/pcb/pcb-kicad-<name>.lock`, `cache/target/pcb-kicad-<name>` and
+     `cache/target/wt-caps-<name>`.
+
+   The rest of `cache/` is shared by every task and stays. Remove nothing of a task whose worktree
+   still exists.

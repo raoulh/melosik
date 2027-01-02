@@ -87,6 +87,8 @@ if known=$(recorded "$nobench"); then
     echo "already verified: $OUT/summary.md"
     exit "$known"
 fi
+sq_check_free_space || exit 2
+export SQ_DISK_CHECKED=1
 mkdir -p "$SCRATCH/verify"
 # The run and its steps hold a flock on the owner file, through the descriptor 7 they inherit.
 # It tells whether they live; the process id in the file only names them, since another program
@@ -418,7 +420,7 @@ else rc=0; fi
 case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;; esac
 [ -z "$nobench" ] || verdict="$verdict (partial: LMS bench not run)"
 
-{
+report=$(
     echo "# verify melosik $SHA: $verdict"
     echo
     echo "Branch: ${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-$(git -C "$WT" rev-parse --abbrev-ref HEAD)}}, $(date -Iseconds)"
@@ -480,7 +482,34 @@ case $rc in 0) verdict="GREEN" ;; 3) verdict="INCOMPLETE" ;; *) verdict="RED" ;;
         tail -60 "$OUT/mutants.txt"
         echo '```'
     fi
-} >"$OUT/summary.md"
+)
+# In one write, so that its status says whether the whole summary is there.
+unsaved=
+printf '%s\n' "$report" >"$OUT/summary.md" || unsaved=1
+
+# Under this at the end of a red run, the red says nothing about the SHA.
+DISK_FULL_MIB=1024
+# Only what a failed or unfinished step says, or the log it names: a passing test may well
+# print the message of a full disk. test.txt gathers them all, passing ones included.
+disk_filled() {
+    local free file name log
+    free=$(sq_free_mib) && [ "$free" -lt "$DISK_FULL_MIB" ] && return 0
+    for file in "$OUT"/*.txt; do
+        name=$(basename "$file" .txt)
+        [ "$name" != test ] && [ "$(rc_of "$name")" -ne 0 ] || continue
+        grep -qi 'No space left on device' "$file" && return 0
+        while read -r log; do
+            grep -qis 'No space left on device' "$log" && return 0
+        done < <(grep -o ', log: /[^; ]*' "$file" | sed 's/^, log: //')
+    done
+    return 1
+}
+full=
+if [ $rc -ne 0 ] && [ "$arc" -ne 3 ] && disk_filled; then
+    full=1
+    printf '\nThe disk was full: this result is not kept for the SHA.\n' >>"$OUT/summary.md"
+fi
+
 # A cut may leave a code block open, which would swallow the rest of the page; an intact
 # summary gets no fence.
 emit_bounded() {
@@ -494,10 +523,14 @@ fi
 # The Actions log is all a red run leaves without the artifact: print the summary, which
 # carries the tail of every red step, bounded.
 [ -z "${GITHUB_ACTIONS:-}" ] || emit_bounded "$OUT/summary.md" 200000
-# Not cached while advisories were unavailable: the next run retries the whole SHA.
-if [ "$arc" -ne 3 ]; then
-    echo $rc >"$OUT/rc${nobench:+.nobench}"
-    echo "$FULL" >"$OUT/sha"
+# Not cached while advisories were unavailable, nor a red on a full disk: the next run retries
+# the whole SHA.
+if [ -n "$full" ]; then
+    echo "the disk was full: this result is not kept for the SHA"
+elif [ -n "$unsaved" ]; then
+    echo "summary.md could not be written: this result is not kept for the SHA"
+elif [ "$arc" -ne 3 ]; then
+    echo $rc >"$OUT/rc${nobench:+.nobench}" && echo "$FULL" >"$OUT/sha"
 fi
 echo "$verdict: $OUT/summary.md"
 exit $rc

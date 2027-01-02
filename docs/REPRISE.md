@@ -798,9 +798,10 @@ State as of 2027-01-02.
   SQ-12 is launchable.
 - Circuit boards: `bin/build <worktree> --target pcb` exports the files to order, and
   `bin/test <worktree> hw_pcb` checks them (P-20). SQ-238, what that check left over, is launchable.
-- Next radio: the boards are ordered (SQ-251). SQ-240 (slot of the light sensor),
-  [SQ-244](tasks/SQ-244.md) (bridge) and [SQ-245](tasks/SQ-245.md) (checks) follow.
-- Tooling, in this order: [SQ-249](tasks/SQ-249.md) (room on the disk), then
+- Next radio: SQ-248 (measures of the Amp4) is merged and the boards are ordered (SQ-251). SQ-240
+  (slot of the light sensor), [SQ-244](tasks/SQ-244.md) (bridge) and [SQ-245](tasks/SQ-245.md)
+  (checks) follow.
+- Tooling, in this order: [SQ-249](tasks/SQ-249.md) (room on the disk) is pushed, its PR to open, then
   [SQ-243](tasks/SQ-243.md) (older holes of the guard), [SQ-246](tasks/SQ-246.md) (small
   corrections) and [SQ-247](tasks/SQ-247.md) (guards of a gathered branch).
 

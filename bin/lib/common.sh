@@ -14,6 +14,54 @@ SCRATCH=$SQ_MAIN/scratch
 
 die() { echo "$*" >&2; exit "${2:-2}"; }
 
+# One full verification, measured on 2027-01-02: 19948 MiB of build cache and 765 MiB of results
+# for its SHA. The rest of the floor is a margin for what was not measured (temporary files,
+# container layers).
+SQ_FREE_FLOOR_MIB=25600
+
+sq_free_mib() {  # MiB free for scratch/; fails if df cannot tell
+    local mib
+    mkdir -p "$SCRATCH" 2>/dev/null
+    # Not the full table: a device name with a space shifts its columns.
+    mib=$(df -m --output=avail "$SCRATCH" 2>/dev/null | awk 'NR == 2 { print $1 }')
+    [[ $mib =~ ^[0-9]+$ ]] && echo "$mib"
+}
+
+# The cache folders named after a task whose worktree is gone, largest first. What every task
+# shares never has such a name.
+sq_orphan_caches() {
+    local dir name orphans=()
+    for dir in "$SCRATCH"/cache/{target,tmp,image,cad,pcb}/*; do
+        name=${dir##*/}
+        name=${name#bin-contract-mut-}
+        name=${name#bin-contract-}
+        name=${name#mutants-}
+        name=${name%.lock}
+        name=${name%-bridge}
+        [[ -e $dir && $name =~ ^[A-Z]+[0-9]*(-[0-9]+)?-melosik$ ]] || continue
+        [ -d "$SQ_MAIN/.wt/$name" ] || orphans+=("$dir")
+    done
+    [ ${#orphans[@]} -gt 0 ] || return 0
+    du -sm "${orphans[@]}" 2>/dev/null | sort -rn | head -5 |
+        awk -F '\t' '{ print "  " $1 " MiB " $2 }'
+}
+
+# Refuses to start a run that would fill the disk. Not in CI, whose runners are thrown away, nor
+# inside a run that has already checked: it would stop half way on its own cache.
+sq_check_free_space() {
+    local free caches
+    [ -z "${GITHUB_ACTIONS:-}${SQ_DISK_CHECKED:-}" ] || return 0
+    free=$(sq_free_mib) || return 0
+    [ "$free" -lt "$SQ_FREE_FLOOR_MIB" ] || return 0
+    caches=$(sq_orphan_caches)
+    {
+        echo "not enough room: $free MiB free for $SCRATCH, $SQ_FREE_FLOOR_MIB MiB needed"
+        echo "Nothing is deleted here."
+        [ -z "$caches" ] || printf 'Largest caches without a worktree (docs/rules/merge.md):\n%s\n' "$caches"
+    } >&2
+    return 1
+}
+
 sq_worktree() {
     [ -n "${1:-}" ] || die "usage: $(basename "$0") <worktree> …"
     [ -d "$1" ] || die "worktree not found: $1"

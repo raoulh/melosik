@@ -26,12 +26,14 @@ def wire(points, diameter, bend=MAINS_WIRES["bend"]):
 
 
 def amp4():
-    """A layer as high as its coil over the board: what the model shows there is lower."""
+    """A layer over the board as high as the part measured beside the header: its place is not known. None in front of
+    the terminals, where the wires enter, nor at the ends of the header, under the socket: the photo shows no part."""
     a, pcb, face = d.AMP4, d.derived()["amp4_pcb"], d.derived()["amp4_face"]
-    s = block(a, pcb, face + a["coil"]["top"])
+    s = block(a, pcb, face + a["parts"])
+    s -= box(a["x0"], a["terminals"]["x0"], a["y0"], a["y1"], face, FAR) + block(d.BRIDGE_MAINS["socket"], face, FAR)
     for x, y in AMP4_HOLES.values():
         s -= cyl_z(x, y, AMP4_SCREW["head_d"] + 2 * GAP, face, FAR) + cyl_z(x, y, a["hole"], pcb - 1, face + 1)
-    for name in ("terminals", "jack", "capacitor", "header", "pads"):
+    for name in ("terminals", "jack", "capacitor", "coil_front", "coil_rear", "header", "pads"):
         s += block(a[name], face, face + a[name]["top"])
     for name in ("terminals", "jack", "capacitor", "header", "pads"):
         s += block(a[name], pcb - a["tails"], pcb)

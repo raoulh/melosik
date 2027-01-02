@@ -25,6 +25,19 @@ upper face, in sight once the board is on the amp. Under it, only the socket.
 
 The whole list is in `fab/bridge-bom.csv`, but for J1, which is bought apart.
 
+### Data level of the light
+
+LED1 takes its supply from VSYS, the 5 V less one diode, and its data from GP16 at 3.3 V. Its
+[data sheet](https://wmsc.lcsc.com/wmsc/upload/file/pdf/v2/lcsc/2108251530_OPSCO-Optoelectronics-SK6805-EC20_C2890036.pdf)
+(section 9, electrical parameters) asks for a high of 0.6 × VDD at least. Computed, not measured:
+
+| Case | VSYS | High needed | High given | Margin |
+|---|---|---|---|---|
+| usual, diode drop of about 0.3 V (estimated) | 4.7 V | 2.82 V | 3.25 V | 0.43 V |
+| worst: 5.25 V source, no drop, regulator at its lowest | 5.25 V | 3.15 V | 3.25 V | 0.10 V |
+
+3.25 V is the lowest of the 3.3 V regulator. Enough in both; on the first board, measure VSYS with the light on.
+
 ### Plugs
 
 All JST SH, 1.0 mm pitch, side entry. Each has its own number of pins, so none fits in the place of
@@ -115,7 +128,7 @@ The names of the Amp4 pins come from its
 
 Five boards is the smallest quantity, two the smallest to assemble. Ten go through the same steps.
 
-**First measure the amp**: [Before ordering](#before-ordering). Then:
+**The Amp4 is measured**, and nothing read on it holds the order: [Before ordering](#before-ordering). Then:
 
 1. On https://cart.jlcpcb.com/quote, drop `fab/bridge-gerbers.zip`. Check: 30.5 × 62 mm, **2 layers**,
    thickness **1.6 mm**, quantity 5 or 10. Surface finish: **LeadFree HASL**, where the form proposes OSP (seen on
@@ -127,9 +140,10 @@ Five boards is the smallest quantity, two the smallest to assemble. Ten go throu
    the same package. U1, U2, Y1, J7 and LED1 have no free replacement: wait, or ask the project. R13 and R14
    keep their values. LED1 is easy to get wrong: most lights of its size are "Standard Only" at JLCPCB, and the
    pins are not in the same places from one to the next. If JLCPCB says that the 40 holes of J1 have no part, that is expected.
-5. In the preview, check how the parts are turned: next section. **Do not pay before.**
+5. In the preview, turn and move the parts that need it: next section. **Do not pay before.**
 6. Look at the price, then order.
-7. Order the sockets apart, for instance at [LCSC](https://www.lcsc.com/product-detail/C22373925.html): C22373925, one a board. Another one fits if it
+7. Order the sockets apart, for instance at [LCSC](https://www.lcsc.com/product-detail/C22373925.html): C22373925 (the part number ends in PZ, through
+   the board; PS is surface mounted), one a board. Another one fits if it
    has 2 × 20 contacts at 2.54 mm, straight legs for a board and a body **8.5 mm** high.
 
 Why the socket is apart: it sits on the other face than the parts, and JLCPCB solders two faces only with its
@@ -138,9 +152,10 @@ board of 70 × 70 mm at least, so in a panel. These files are not made for it.
 
 ### Before ordering
 
-The boards are ordered on the measurements of the **Amp4**. Two lists are left: [nothing powered](#amp4-nothing-powered) and
-[5 V under load](#amp4-5-v-under-load). They prove nothing for an AMP Pro: its own list
-comes first, before one of these boards is plugged on it.
+The boards are ordered on the measurements of the **Amp4**, made on 2027-01-01 and 2027-01-02:
+[nothing powered](#amp4-nothing-powered) and [5 V under load](#amp4-5-v-under-load). They prove nothing for an AMP Pro: its
+own list comes first, before one of these boards is plugged on it. The circuit itself is proven only by the
+[first power-up](../../../src/bridge/README.md#first-power-up-of-an-amp4).
 
 #### Find pin 1, on both amps
 
@@ -173,19 +188,31 @@ power the amp, and report it.
 #### Amp4, nothing powered
 
 Done on 2027-01-01: pin 1 found, the ground pins beep with the − once the screw is tight, and the header on top beeps with
-the socket below. **Still to be measured:**
+the socket below. The rest on 2027-01-02:
 
-1. Height of the plastic base of the 40 pins, 2.54 mm in the
-   [3D model](../../vendor/README.md) of HiFiBerry, and length of the pins above it.
-   Another height moves the board by as much: report it before ordering. Pin length: to be checked with the socket in
-   hand, pins fully seated and plastic against plastic, before soldering it.
-2. What the board will cover: its underside is 11.04 mm over the amp with that base. Anything above 10 mm
-   there leaves less than 1 mm: do not order. The 2 × 2 header is 1.3 mm outside the left edge of the board in the
-   model: less than 1 mm on the amp, do not order.
+| On the Amp4 | Limit | Measured |
+|---|---|---|
+| Plastic base of the 40 pins | 2.54 mm, as in the [3D model](../../vendor/README.md) of HiFiBerry: another height moves the board by as much | 2.54 mm |
+| Pins above that plastic | not published, see below | 6 mm |
+| Highest part under the board, whose underside is 11.04 mm over the amp | 10 mm at most | 3.33 mm, 7.7 left |
+| From the 40-pin header to the 2 × 2 header | 3.9 mm at least, to its plastic, see below | 5 mm |
+
+**The 6 mm pins fit the socket** C22373925. Its data sheet gives a body of 8.5 ± 0.15 mm and no insertion depth. The rest is
+**scaled on its drawing**: the contact starts about 2 mm from the mouth and pinches at 2.5 to 3 mm, the slot ends at about
+6.6 mm. The pins go about 3 mm past the pinch point and stop about 0.6 mm before the end of the slot. That is little for a
+figure taken on a drawing: **before soldering, push the socket fully on the amp by hand, plastic against plastic. If they
+do not touch, do not solder it.**
+
+**The 2 × 2 header** is the small block of four pins beside the 40-pin header, towards the middle of the amp. It is as high
+as the 40 pins and stands outside the left edge of the board, the one with the 40 holes. Measure from the side of
+the nearest pins, the row of pin 1, to the near face of its plastic: the edge of the board is at 2.9 mm, so 3.9 mm leave
+1 mm. The 3D model has 4.19 mm. It was not noted whether the 5 mm go to the plastic, which leaves 2.1 mm, or to the pins in it,
+which leaves about 1.1 mm: both are enough. Once the board is on the amp, check that at least 1 mm is there.
 
 #### Amp4, 5 V under load
 
-**Still to be measured**: the 5 V was read with nothing on it. Amp alone, **no speaker**, nothing on its header but two
+**Read on 2027-01-02: 5 V** on pin 2 with two resistors of 220 Ω to ground, about 45 mA. Pin 17 was not read: it is
+optional. To do it again on another Amp4: amp alone, **no speaker**, nothing on its header but two
 female Dupont wires. No probe on the header itself while the amp is supplied: **pins 2 and 4 carry 5 V**.
 
 1. Supply off. One wire on pin 2, the first of the row of **5**, at the end where pin 1 is. The other on pin 9, the first place
@@ -279,31 +306,39 @@ the full current of each setting, both with 3.3 V on each side. "At worst" adds 
 
 The order of the wires of the J2 and J6 cables, with the meter: [Plugs](#plugs).
 
-### Parts to look at in the preview
+### Parts to correct in the preview
 
-`bridge-cpl.csv` gives the angles of KiCad. JLCPCB counts its own from the way each part lies in its
-reel, and does not publish them part by part. The table of
-[JLCKicadTools](https://github.com/matthewlai/JLCKicadTools) (`jlc_kicad_tools/cpl_rotations_db.csv`, read 2027-01-01)
-gives a correction for three of these parts and for another footprint of the RP2040; other tables
-disagree with it. So the eye decides: the **place of pin 1** below is sure, the angles are only a help.
+`bridge-cpl.csv` gives the angles and places of KiCad. JLCPCB draws each part with its own model, whose zero angle and
+origin are not always those. Seen in the preview on 2027-01-02 with the files of `fab/`, **four parts to correct**:
 
-Seen from above, the four plugs of the front at the bottom and the 40 holes of the socket on the left:
+| Part | To correct |
+|---|---|
+| **U2**, flash | turn 90° clockwise: angle 270 |
+| **U3**, regulator | turn 90° clockwise: angle 270 |
+| **Q1**, transistor | turn half a turn: angle 180 |
+| **J7**, USB-C | move about **1.3 mm to the left**, without turning it: its two pegs in the two holes, its contacts on the pads |
 
-| Part | Pin 1 or mark | Angle in the file | Angle with the correction |
+Select the part, then use the rotate buttons or the four arrows. The other parts need nothing, U1 and LED1 included.
+**Loading the files again may lose the corrections**: look again before paying.
+
+The **place of pin 1** below is what counts. The preview marks pin 1 of its models with a pink dot. Seen from above, the
+four plugs of the front at the bottom and the 40 holes of the socket on the left:
+
+| Part | Pin 1 or mark | Angle in the file | Angle in the preview |
 |---|---|---|---|
-| **U1**, RP2040 | pin 1 at the **top right** | -90 | 180 |
+| **U1**, RP2040 | pin 1 at the **top right** | -90 | unchanged |
 | **U2**, flash | pin 1 at the **top left** | 0 | 270 |
 | **U3**, regulator | pin 1 at the **top left**; three pins on the left, two on the right | 0 | 270 |
-| **Q1**, transistor | pin 1 at the **top left**; two pins on the left, one on the right | 0 | 270 |
-| **LED1** | pin 1 (GND) at the **bottom left**, next to the white dot of the board; the dark square seen through its window at the **bottom**; turned by a half turn, its supply is reversed | 90 | not in the table |
-| **D1** | band (cathode) on the **right** | 180 | not in the table |
-| **D2** and **D3** | band (cathode) on the **left** | 0 | not in the table |
-| **J7**, USB-C | mouth on the **right** edge of the board | 90 | not in the table |
-| **J2** to **J6**, SH plugs | mouth to the **bottom**, small contacts at the top | 0 | not in the table |
-| Y1, SW1, SW2 | on their pads; turned by a half turn it is the same | 180, 0, 0 | not in the table |
+| **Q1**, transistor | pin 1 at the **top left**; two pins on the left, one on the right | 0 | 180 |
+| **LED1** | pin 1 (GND, marked "-" in the preview) at the **bottom left**, next to the white dot of the board; turned by a half turn, its supply is reversed | 90 | unchanged |
+| **D1** | band (cathode) on the **right** | 180 | unchanged |
+| **D2** and **D3** | band (cathode) on the **left** | 0 | unchanged |
+| **J7**, USB-C | mouth on the **right** edge of the board | 90 | unchanged, moved |
+| **J2** to **J6**, SH plugs | mouth to the **bottom**, small contacts at the top | 0 | unchanged |
+| Y1, SW1, SW2 | on their pads; turned by a half turn it is the same | 180, 0, 0 | unchanged |
 
-A white triangle on the board marks pin 1 of U1, U2, U3 and Q1, a white dot the one of LED1. If a part is wrong, turn it in the preview, or write the right
-angle in the column "Rotation" of a copy of the file and drop it again. Resistors and capacitors have no way round.
+A white triangle on the board marks pin 1 of U1, U2, U3 and Q1, a white dot the one of LED1. An angle can also be written
+in the column "Rotation" of a copy of the file, dropped again. Resistors and capacitors have no way round.
 
 ## Solder the socket
 

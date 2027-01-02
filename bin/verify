@@ -88,8 +88,47 @@ if known=$(recorded "$nobench"); then
     exit "$known"
 fi
 mkdir -p "$SCRATCH/verify"
-mkdir "$OUT.lock" 2>/dev/null || die "verify already running for $SHA ($OUT.lock)"
-trap 'rmdir "$OUT.lock"' EXIT
+# The run and its steps hold a flock on the owner file, through the descriptor 7 they inherit.
+# It tells whether they live; the process id in the file only names them, since another program
+# may have that id by now. The folder changes only under owners.lock, which is never removed.
+take_lock() {
+    local owner=$OUT.lock/owner old
+    exec 6>"$SCRATCH/verify/owners.lock" && flock 6 || die "cannot lock $SCRATCH/verify/owners.lock"
+    if ! mkdir "$OUT.lock" 2>/dev/null; then
+        [ -f "$owner" ] ||
+            die "verify already running for $SHA: $OUT.lock names no process, rmdir it if none runs"
+        old=$(head -c 20 "$owner" | tr -cd 0-9)
+        exec 7<>"$owner" && flock -n 7 ||
+            die "verify already running for $SHA: process ${old:-unknown}, or steps it left ($OUT.lock)"
+        echo "taking over the lock of $SHA: process ${old:-unknown} is gone"
+        [ -z "$old" ] || stop_containers "melosik.verify=$SHA-$old" ||
+            echo "docker did not stop the containers of process $old: some may still run" >&2
+    fi
+    exec 7>"$owner" && flock -n 7 && echo $$ >&7 || die "cannot write $owner"
+    exec 6>&-
+}
+
+# shellcheck disable=SC2317  # called by the trap
+give_lock() {
+    exec 6>"$SCRATCH/verify/owners.lock" && flock 6
+    rm -f "$OUT.lock/owner"
+    rmdir "$OUT.lock"
+}
+
+# Bounded: the runs of every SHA wait for owners.lock while a dead lock is taken over.
+stop_containers() {  # stop_containers <label>
+    local ids
+    ids=$(timeout -k 5 10 docker ps -q --filter "label=$1" 2>/dev/null) || return 1
+    [ -z "$ids" ] || xargs timeout -k 5 30 docker kill <<<"$ids" >/dev/null 2>&1
+}
+
+take_lock
+trap give_lock EXIT
+# The run that held the lock may have ended since the first look.
+if known=$(recorded "$nobench"); then
+    echo "already verified: $OUT/summary.md"
+    exit "$known"
+fi
 rm -rf "$OUT" && mkdir "$OUT" || die "cannot empty $OUT"
 
 app=
@@ -134,7 +173,7 @@ do_tests() {  # do_tests <log name> [test…]
 # The control loop of the bench outlives a killed run: it inherits no lock.
 do_bench() (
     sq_bench_lock || exit 2
-    SQ_BENCH_LOCKED=1 step bench "$SQ_BIN/test" "$WT" lms_bench lms_long 8<&- 9>&-
+    SQ_BENCH_LOCKED=1 step bench "$SQ_BIN/test" "$WT" lms_bench lms_long 7>&- 8<&- 9>&-
 )
 
 # Prints the summary cell. 3: the database could not be fetched, which says nothing about this
@@ -208,10 +247,6 @@ lane() {
     set +m
 }
 
-stop_containers() {
-    docker ps -q --filter "label=$label" | xargs -r docker kill >/dev/null 2>&1
-}
-
 # shellcheck disable=SC2317  # called by the trap
 interrupted() {
     local p
@@ -219,9 +254,9 @@ interrupted() {
     echo "interrupted: stopping the steps" >&2
     for p in "${lanes[@]}"; do kill -TERM -- "-$p" 2>/dev/null; done
     # The first process of a container ignores SIGTERM unless it asks for it.
-    stop_containers
+    stop_containers "$label"
     wait
-    stop_containers
+    stop_containers "$label"
     exit 130
 }
 

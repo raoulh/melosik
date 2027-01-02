@@ -62,10 +62,10 @@ applies to both boards, or says explicitly which one it does not cover.
   `dmesg`), not at build.
 - LF40-720720-ARK screen: RGB, timings and overlay on the Luckfox wiki "RGB-Screen". GT911
   touch on I2C. Does not work on the Lyra (DSI).
-- Controls, two ways, chosen by SQ-17 and declared in the board config: `gpio-keys` (snooze,
-  standby, click) and `rotary-encoder` (channels A and B), read by the app through evdev; or
-  GPIO lines left free, read by the app through the kernel's character interface. External
-  3.3 kΩ pull-ups, so no internal pull-up on top.
+- No button nor encoder on the Luckfox (D-56): the knob, the snooze pad and the standby button are
+  wired to the RP2040 of the bridge, with its internal pull-ups, and reach the board as a USB HID
+  device that the app reads through evdev. No `gpio-keys` nor `rotary-encoder` node, no external
+  pull-up; the wiring is in `docs/hardware/controls.md`.
 - I2C: amp codec, INA219 of the UPS module, light sensor. Addresses to be checked on the
   datasheets before writing them.
 - Memory: on 256 MB, check what the SDK DTS reserves (areas for the camera and the NPU, to be

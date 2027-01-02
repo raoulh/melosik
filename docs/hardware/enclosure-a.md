@@ -1383,7 +1383,7 @@ red for plus and black for minus.
 
 | Wire | From | To | On the model | To cut | Wire and colour |
 |---|---|---|---|---|---|
-| 12 V | tags of the panel jack, soldered and sleeved | supply ways of the amp, bare end or ferrule | 126 mm | 150 mm | AWG 22: red on terminal 1 of the jack, its pin; black on terminal 2, its barrel. Terminal 3 stays free |
+| 12 V | tags of the panel jack, soldered and sleeved | supply ways of the amp, bare end or ferrule | 124 mm | 150 mm | AWG 22: red on terminal 1 of the jack, its pin; black on terminal 2, its barrel. Terminal 3 stays free |
 | 5 V | 6-pin JST SH plug of the bridge board | female housing 1×3 on pins 2, 4 (5 V) and 6 (GND) of the Luckfox | 95 mm | 120 mm | AWG 28, three red in two contacts, three black in one |
 | USB | 4-pin JST SH plug of the bridge board | joints under the USB-A of the Luckfox, [as in the other drawer](#route-of-the-usb-cable-of-the-bridge) | 106 mm | 130 mm | AWG 28: D− white, D+ green, GND black. **5 V is not connected there**: the 6-pin plug brings it |
 | Encoder | 5-pin JST SH plug | encoder, under the top | 190 mm | 250 mm | AWG 28: A, GND, B, GND, CLICK |
@@ -1393,8 +1393,11 @@ red for plus and black for minus.
 
 - The two 12 V wires lie on the lower tray and are tied through its slots. They leave the terminal to the
   left.
-- **The order of the ways of the amp is read on the photo of HiFiBerry**, from the front of the drawer: R+,
-  R−, L−, L+, minus, plus. Read it on the board before wiring.
+- **Order of the ways of the amp**, from the front of the drawer: R+, R−, L−, L+, minus, plus. Read on the board on
+  2027-01-02, as on the photo of HiFiBerry. The wires enter 3.5 mm above the board (measured the same day).
+- **The speaker goes on L+ and L−, the middle block, never on the minus of the supply**: both ways are live, each
+  at about half the supply at rest. Look at the white marks behind the terminals before wiring. Then, power
+  off, an ohmmeter between each speaker wire and GND: no short.
 - **The plugs of 4 and 6 pins carry 5 V. Check them with a meter before the Luckfox is connected**:
   cables sold with both plugs on exist with the pins in both orders.
 - The housing on pins 2, 4, 6 stands beside that of the sensor: a shift by one pin puts 5 V on GND. Mark pin
@@ -1450,19 +1453,28 @@ Measured on the exported mesh of the drawer, `bin/test <worktree> hw_cad` fails 
 The least distance between any two parts of the loaded drawer is 1.00 mm. The manufacturer's model
 of the Amp4 does not cut the drawer, the posts, the bridge board nor the wires.
 
+That model lacks the two output coils and the highest part near the header. The drawer is checked with both, as
+measured on the board on 2027-01-02:
+
+- the coils, 10 mm high, at X 141 to 151 and Y 64 to 92 in the coordinates of the boards in `dims.py`: **places scaled
+  on the photo** of HiFiBerry, to about 1 mm. Nearest to them: the drawer at 8.9 mm, the heads of the amp screws at
+  9.9, the 12 V wires at 10.5, the free room above at 12.6, the bridge board at 18.5;
+- the part, 3.33 mm high, its place not noted: a layer of that height stands over the board, except in front of the
+  terminals and at the ends of the 40-pin header, where the photo shows no part. 7.7 mm are left between it and the
+  bridge board.
+
 ### To be measured on the first Amp4
 
-Before the drawer is printed, in this order:
+Points 1 to 4 are done, points 5 and 6 are left: **the drawer is not printed before them.**
 
-1. **Ground**, a check. Amp unpowered, **the screw of the minus way tightened first**: loose, it makes no contact
-   and nothing beeps. A meter on that screw, then on each of the 40 pins of the header: 6, 9, 14, 20, 25, 30, 34
-   and 39 must beep, and no other. Eight other pins that beep mean that pin 1 was taken at the wrong place. If none
+1. **Ground**, done on 2027-01-01: the ground pins beep with the minus way. To do it again on another board:
+   amp unpowered, **the screw of the minus way tightened first**: loose, it makes no contact and nothing
+   beeps. A meter on that screw, then on each of the 40 pins of the header: 6, 9, 14, 20, 25, 30, 34 and 39
+   must beep, and no other. Eight other pins that beep mean that pin 1 was taken at the wrong place. If none
    beeps with that screw tight, stop: neither the bridge board nor the Luckfox goes on it.
-2. What is soldered under the board beside the tails and the socket: the model of the maker shows nothing there.
-   The posts touch it within 3 mm of the holes, and 11 mm are free under it: any part near a hole, and the
-   height of the tallest.
-3. Terminals: order of the ways on the silkscreen, height where the wire enters (5 mm taken).
-4. Height of the two output coils behind the terminals: on the photo, not in the model of the maker.
+2. Under the board, done on 2027-01-02: no part beside the tails and the socket, as in the model of the maker.
+3. Terminals, done on 2027-01-02: [order of the ways](#wires-of-that-drawer), and 3.5 mm from the board to the wire.
+4. Output coils behind the terminals, done on 2027-01-02: 10 mm high. Their places stay those of the photo.
 5. The jack, once bought: flange, nut across its flats (not published), tags with their wires and sleeves, which
    keep 16 mm behind the front of the flange, then leave straight.
 6. Grip of the plug of the adapter, not published: taken as that of the 12.6 V charger, diameter and length.

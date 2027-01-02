@@ -164,6 +164,7 @@ task file goes to `archive/tasks/`.
 | [SQ-243](tasks/SQ-243.md) | Close the older holes of the command guard, in claude-config | sq-243-guard-holes | SQ-239 | implementer (opus) | reviewer, security-auditor | 📋 | launch once SQ-239 is merged in claude-config |
 | [SQ-244](tasks/SQ-244.md) | The bridge stops the I2S and lowers GP12 at the first failed check of the amp | sq-244-bridge-fail-fast | — | implementer | reviewer, embedded-reviewer | 📋 | launch |
 | [SQ-245](tasks/SQ-245.md) | Enclosure checks that can really fail | sq-245-checks-that-fail | SQ-233 | hw-designer | hw-reviewer | 📋 | launch once SQ-233 is merged; point 1 before a body without Snooze is printed |
+| [SQ-250](tasks/SQ-250.md) | A status light of the bridge board that JLCPCB places in Economic | sq-250-led | SQ-234 | hw-designer | hw-reviewer | 👀 | review, pin by pin on the light; then the human orders with the new files of `hw/pcb/bridge/fab/` |
 
 SQ-10 (merged) models enclosure A in 3D from `hw/enclosure-a/dims.py`; SQ-15 carries the
 measurements into that file.

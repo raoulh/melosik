@@ -496,11 +496,15 @@ State as of 2027-01-02.
   screens that show the translation (SQ-43).
 
 ## Waiting on the human
-- Next radio, SQ-232 to SQ-236 merged, nothing of it tried. The human is ordering the boards at
-  JLCPCB himself: 10 bridge boards, 10 Standby and some Snooze boards, LeadFree HASL, nothing paid
-  yet. The Amp4 is measured (SQ-248), and nothing read on it holds the order of the bridge board:
-  [Before ordering](../hw/pcb/bridge/README.md#before-ordering). To measure: the Snooze cable
-  (before its board), and for the mains drawer the jack, its adapter and the rest of
+- Next radio, SQ-232 to SQ-236 merged, nothing of it tried. The boards are ordered and paid at JLCPCB
+  since 2027-01-02, 172.50 EUR ([what was ordered](hardware/bom.md#order-of-2027-01-02-jlcpcb)): 10 bridge
+  boards assembled, 15 Standby and 15 Snooze bare. Nothing is received and no board was ever powered.
+  To order: the 40-pin sockets, LCSC C22373925, one per bridge board. At reception: solder one socket,
+  one Standby and one Snooze board, make their checks
+  ([bridge](../hw/pcb/bridge/README.md#first-power-up-in-order),
+  [Standby](../hw/pcb/standby/README.md#to-check), [Snooze](../hw/pcb/snooze/README.md#to-check)),
+  then the [first power-up](../src/bridge/README.md#first-power-up-of-an-amp4) and the colours of the
+  light. To measure: for the mains drawer the jack, its adapter and the rest of
   [SQ-233](tasks/SQ-233.md#closing).
 - Not yet: the mains drawer printed before its measurements; a body without Snooze printed before
   SQ-240 and point 1 of [SQ-245](tasks/SQ-245.md); a speaker connected before the first power-up
@@ -794,11 +798,10 @@ State as of 2027-01-02.
   SQ-12 is launchable.
 - Circuit boards: `bin/build <worktree> --target pcb` exports the files to order, and
   `bin/test <worktree> hw_pcb` checks them (P-20). SQ-238, what that check left over, is launchable.
-- Next radio: SQ-248 (measures of the Amp4) is merged and SQ-239 (reads of the guard) is closing.
-  SQ-250 (a status LED of the bridge board that Economic assembly accepts) is in progress on its own
-  branch. SQ-240 (slot of the light sensor), [SQ-244](tasks/SQ-244.md) (bridge) and
-  [SQ-245](tasks/SQ-245.md) (checks) follow.
-- Tooling: [SQ-249](tasks/SQ-249.md) (room on the disk) is pushed, its PR to open, then
+- Next radio: SQ-248 (measures of the Amp4) is merged and the boards are ordered (SQ-251). SQ-240
+  (slot of the light sensor), [SQ-244](tasks/SQ-244.md) (bridge) and [SQ-245](tasks/SQ-245.md)
+  (checks) follow.
+- Tooling, in this order: [SQ-249](tasks/SQ-249.md) (room on the disk) is pushed, its PR to open, then
   [SQ-243](tasks/SQ-243.md) (older holes of the guard), [SQ-246](tasks/SQ-246.md) (small
   corrections) and [SQ-247](tasks/SQ-247.md) (guards of a gathered branch).
 

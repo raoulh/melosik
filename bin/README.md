@@ -183,8 +183,8 @@ of the same worktree. Cleanup by label, never by image. The image carries `melos
 ## Circuit boards
 
 A board is a folder `hw/pcb/<board>/` (lower case, digits, `-` and `_`) with one KiCad project, its
-schematic and its layout under the same name, and `fab/`, which holds the three files sent to
-JLCPCB and nothing else:
+schematic and its layout under the same name, and `fab/`, which holds the files sent to JLCPCB and
+nothing else. A board without a part to place is ordered bare: its `fab/` holds the archive alone.
 
 | File | Content |
 |---|---|
@@ -197,7 +197,8 @@ JLCPCB and nothing else:
   the headers left out.
 - The part number of JLCPCB is the symbol field `LCSC` (`C25804`), required on every placed part.
 - A part soldered by hand: tick "Exclude from position files" in its symbol, then update the layout
-  from the schematic. It leaves both CSV files. A part not fitted: "Do not populate".
+  from the schematic. It leaves both CSV files; when all do, neither file is made, and the board is
+  ordered bare. A part not fitted: "Do not populate".
 - JLCPCB turns some footprints by 90 or 180 degrees against KiCad. Nothing corrects it here: check
   the preview of the order.
 - Errors whatever their severity in KiCad: an unconnected item, a difference between schematic and

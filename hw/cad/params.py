@@ -359,11 +359,11 @@ STRIP_T = 1.6  # board of both circuits, ordered or cut from strip board
 # Under them: terminals of both switches, 3.5 +0.4 in the Omron datasheets, through a board at the thin end
 # of its tolerance, 1.6 -10 %. Wires and pins soldered by hand are cut to 2.
 PIN_TAIL = 2.5
-# JST SH header, side entry, with its housing in it, http://www.jst-mfg.com/product/pdf/eng/eSH.pdf.
-# l, h: header from its mouth, and height once mated; lead: its solder tails behind; out: housing past the
-# mouth; side: width past the number of pins, housing with protrusions. wire, run, drop: insulation, then
-# room kept for the wires, straight out of the housing and down; these three taken, to be measured.
-SH = dict(l=4.25, h=2.95, lead=0.7, out=2.0, side=3.0, wire=0.8, run=4.0, drop=8.0)
+# Wires soldered on both circuits, holes of hw/pcb/buttons.pretty/Wires_2x_Relief: each comes from below through a
+# relief hole, loops over the board and goes down into its pad, soldered below. d: insulation, AWG 26 in UL1007, the
+# largest that passes in relief, https://www.remingtonindustries.com/content/UL1007%20Hook%20Up%20Wire%20Data%20Sheet.pdf;
+# pad, tail: joint under the board. loop, above the board, and drop, kept free under it, are taken, to be measured.
+CIRCUIT_WIRES = dict(d=1.3, relief=1.5, pad=2.4, tail=2.0, loop=3.0, drop=8.0)
 
 # Omron D2F-01F, https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf. op: height of the
 # plunger above the board when the contact switches, 5.5 above the mounting holes, themselves
@@ -384,9 +384,9 @@ TOUCH = dict(
     plungers=(-12.0, 12.0),  # from the centre of the pad, along X
 )
 TOUCH_FRAME = dict(x0=113.0, x1=183.0, y0=29.0, y1=75.0, corner=3.0, window=(26.0, 9.0))  # the board too
-# Its plug, from the centre of the board, as placed in hw/pcb/snooze: in the window of the stop, which covers
-# the rest of the upper face. y: mouth, to the front. slot: x0, x1, y0, y1, for the cable to go down.
-SNOOZE_PLUG = dict(pins=3, x=21.2, y=1.5, slot=(17.7, 24.7, -6.0, 0.0), corner=1.0)
+# Its wires, from the centre of the board, as placed in hw/pcb/snooze: relief hole, then pad. In the window of the
+# stop, which covers the rest of the upper face.
+SNOOZE_WIRES = (((18.3, 1.75), (22.3, 1.75)), ((18.3, -1.75), (22.3, -1.75)))
 TOUCH_SCREW = 16.0  # M3 ISO 4762, from under the board to the inserts of the roof
 
 # Standby button. Omron B3F-4055, https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf.
@@ -402,7 +402,7 @@ STANDBY_CAP = dict(
     travel=1.0,  # total travel of the switch, not published: taken past the pretravel, to be measured
 )
 STANDBY_BOARD = dict(x0=165.0, x1=199.0, y0=85.0, y1=109.0, screws=((170.4, 89.9), (192.4, 104.0)))
-# Its plug, from the front left corner of the board, as placed in hw/pcb/standby. y: mouth, to the front.
-STANDBY_PLUG = dict(pins=2, x=22.5, y=0.725)
+# Its wires, from the front left corner of the board, as placed in hw/pcb/standby: relief hole, then pad.
+STANDBY_WIRES = (((25.0, 7.1), (21.0, 7.1)), ((25.0, 3.6), (21.0, 3.6)))
 STANDBY_SCREW = 6.0
 M3_CAP = dict(d=5.5, h=3.0)  # head of ISO 4762 M3

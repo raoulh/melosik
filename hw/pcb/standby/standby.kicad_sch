@@ -6,7 +6,7 @@
 	(paper "A5")
 	(title_block
 		(title "Standby button board")
-		(date "2027-01-01")
+		(date "2027-01-02")
 		(rev "A")
 		(company "Melosik")
 		(comment 1 "Places, order and checks: README.md")
@@ -179,7 +179,7 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "Connector_Generic_MountingPin:Conn_01x02_MountingPin"
+		(symbol "Connector_Generic:Conn_01x02"
 			(pin_names
 				(offset 1.016)
 				(hide yes)
@@ -199,15 +199,14 @@
 					)
 				)
 			)
-			(property "Value" "Conn_01x02_MountingPin"
-				(at 1.27 -5.08 0)
+			(property "Value" "Conn_01x02"
+				(at 0 -5.08 0)
 				(show_name no)
 				(do_not_autoplace no)
 				(effects
 					(font
 						(size 1.27 1.27)
 					)
-					(justify left)
 				)
 			)
 			(property "Footprint" ""
@@ -232,7 +231,7 @@
 					)
 				)
 			)
-			(property "Description" "Generic connectable mounting pin connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"
+			(property "Description" "Generic connector, single row, 01x02, script generated (kicad-library-utils/schlib/autogen/connector/)"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -254,7 +253,7 @@
 					)
 				)
 			)
-			(property "ki_fp_filters" "Connector*:*_1x??-1MP*"
+			(property "ki_fp_filters" "Connector*:*_1x??_*"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -265,7 +264,7 @@
 					)
 				)
 			)
-			(symbol "Conn_01x02_MountingPin_1_1"
+			(symbol "Conn_01x02_1_1"
 				(rectangle
 					(start -1.27 1.27)
 					(end 1.27 -3.81)
@@ -299,27 +298,6 @@
 						(type none)
 					)
 				)
-				(polyline
-					(pts
-						(xy -1.016 -4.572)
-						(xy 1.016 -4.572)
-					)
-					(stroke
-						(width 0.1524)
-						(type default)
-					)
-					(fill
-						(type none)
-					)
-				)
-				(text "Mounting"
-					(at 0 -4.191 0)
-					(effects
-						(font
-							(size 0.381 0.381)
-						)
-					)
-				)
 				(pin passive line
 					(at -5.08 0 0)
 					(length 3.81)
@@ -349,24 +327,6 @@
 						)
 					)
 					(number "2"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-				)
-				(pin passive line
-					(at 0 -7.62 90)
-					(length 3.048)
-					(name "MountPin"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-					(number "MP"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -724,7 +684,7 @@
 		(exclude_from_sim no)
 		(in_bom yes)
 		(on_board yes)
-		(in_pos_files yes)
+		(in_pos_files no)
 		(dnp no)
 		(uuid "f9f532b1-07bb-5fac-a4ca-732f9aedeae0")
 		(property "Reference" "SW1"
@@ -813,13 +773,13 @@
 		)
 	)
 	(symbol
-		(lib_id "Connector_Generic_MountingPin:Conn_01x02_MountingPin")
+		(lib_id "Connector_Generic:Conn_01x02")
 		(at 101.6 50.8 0)
 		(unit 1)
 		(exclude_from_sim no)
-		(in_bom yes)
+		(in_bom no)
 		(on_board yes)
-		(in_pos_files yes)
+		(in_pos_files no)
 		(dnp no)
 		(uuid "8857410a-335f-57a3-9a9b-243c01f331a4")
 		(property "Reference" "J1"
@@ -831,7 +791,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "SM02B-SRSS-TB"
+		(property "Value" "2 wires to solder"
 			(at 104.14 44.45 0)
 			(effects
 				(font
@@ -840,7 +800,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Connector_JST:JST_SH_SM02B-SRSS-TB_1x02-1MP_P1.00mm_Horizontal"
+		(property "Footprint" "buttons:Wires_2x_Relief"
 			(at 101.6 50.8 0)
 			(hide yes)
 			(effects
@@ -849,7 +809,7 @@
 				)
 			)
 		)
-		(property "Datasheet" "http://www.jst-mfg.com/product/pdf/eng/eSH.pdf"
+		(property "Datasheet" ""
 			(at 101.6 50.8 0)
 			(hide yes)
 			(effects
@@ -858,34 +818,7 @@
 				)
 			)
 		)
-		(property "Description" "JST SH header, 2 pins, side entry"
-			(at 101.6 50.8 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "MPN" "SM02B-SRSS-TB(LF)(SN)"
-			(at 101.6 50.8 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Manufacturer" "JST"
-			(at 101.6 50.8 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "LCSC" "C160402"
+		(property "Description" "Two wires AWG 30 to 26, soldered"
 			(at 101.6 50.8 0)
 			(hide yes)
 			(effects
@@ -899,9 +832,6 @@
 		)
 		(pin "2"
 			(uuid "adae229a-8245-5e5d-a642-025e1acad30f")
-		)
-		(pin "MP"
-			(uuid "01837823-f48d-5476-9797-93ff019914f7")
 		)
 		(instances
 			(project "standby"
@@ -1192,83 +1122,6 @@
 			)
 		)
 	)
-	(wire
-		(pts
-			(xy 101.6 58.42)
-			(xy 101.6 66.04)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "defc6bfb-6803-56a9-a454-faa4f6252cde")
-	)
-	(symbol
-		(lib_id "power:GND")
-		(at 101.6 66.04 0)
-		(unit 1)
-		(exclude_from_sim no)
-		(in_bom no)
-		(on_board yes)
-		(in_pos_files no)
-		(dnp no)
-		(uuid "6a366f41-374c-51c6-9388-861704450471")
-		(property "Reference" "#PWR12"
-			(at 101.6 59.69 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Value" "GND"
-			(at 101.6 69.85 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Footprint" ""
-			(at 101.6 66.04 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Datasheet" ""
-			(at 101.6 66.04 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(property "Description" "Power symbol creates a global label with name \\\"GND\\\" , ground"
-			(at 101.6 66.04 0)
-			(hide yes)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-			)
-		)
-		(pin "1"
-			(uuid "95bec303-a9d0-5b26-a8ab-dfde385ec427")
-		)
-		(instances
-			(project "standby"
-				(path "/4ffef886-c514-56f1-bf04-d9006d4e47cb"
-					(reference "#PWR12")
-					(unit 1)
-				)
-			)
-		)
-	)
 	(symbol
 		(lib_id "Mechanical:MountingHole")
 		(at 134.62 50.8 0)
@@ -1406,9 +1259,9 @@
 			)
 			(justify left top)
 		)
-		(uuid "2acc2a70-ccde-5e54-a2e1-e9d277acc59e")
+		(uuid "defc6bfb-6803-56a9-a454-faa4f6252cde")
 	)
-	(text "J1 goes to the Standby plug of the bridge board, pin 1 to pin 1; a crossed cable works too."
+	(text "J1: wires to the Standby plug of the bridge board, the pins carry the numbers of this plug."
 		(exclude_from_sim no)
 		(at 25.4 90.17 0)
 		(effects
@@ -1417,7 +1270,7 @@
 			)
 			(justify left top)
 		)
-		(uuid "6696f725-f641-5800-92a3-4dd0bec250a1")
+		(uuid "ac3afd29-b68c-5fb3-8fa0-a79067681f37")
 	)
 	(sheet_instances
 		(path "/"

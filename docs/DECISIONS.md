@@ -4,11 +4,25 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-72 — Button boards ordered bare, wires soldered on them (2027-01-02): decided
+The Standby and Snooze boards are made without assembly and without a connector. The human solders the
+switches, which he has in stock, and two wires per board; the cable keeps its JST SH plug on the
+bridge side only. Reason, the price: about €6 expected for ten of each, against €24 to 27 and €33 to
+36 with the switches and the plug soldered, all of it estimated until his quote. Fifteen of each were
+ordered on 2027-01-02, €6.35 and €9.48.
+
+Two wires on the Snooze board too: its switches are in parallel, and the third pin of its plug only
+keeps it out of the Standby socket. Each wire passes through a relief hole before its pad, which needs
+no cable tie. The slot of the Snooze board goes away with the plug, and with it the cable to measure
+before the order. The bridge board and the printed parts do not change.
+Replaces D-71 for the switches and the Snooze plug.
+
 ## D-71 — Button boards ordered with their switches, logo and repository on every board (2027-01-01): decided
 JLCPCB solders the switches of the Standby and Snooze boards, so that they go into the printed bodies
 with nothing to solder by hand. The plug of the Snooze board is on its upper face, with the other
 parts: one face to assemble. The silkscreen of every board carries the Melosik logo and
 `github.com/raoulh/melosik`.
+Since D-72, only the silkscreen part holds.
 
 ## D-69 — Bridge board assembled by JLCPCB, its socket soldered by hand (2027-01-01): decided
 Five boards of `hw/pcb/bridge/` are ordered with every part soldered by JLCPCB but the 40-pin socket,
@@ -22,11 +36,14 @@ No board is made for the light sensor nor for the encoder. Five sensor boards wo
 $4.8 each, while the GY-302 module costs €2.40, is in hand and works. Five encoder boards would cost
 about $16 with a plug alone, $34 to 37 with the encoder soldered; the encoder is in hand, €3.00, and
 its cable is soldered on its five pins. The Standby and Snooze buttons have
-boards of their own, $21 to 24 and $25 to 28 for five of each with the switches soldered: ordered
-together, all the boards share the shipping.
+boards of their own, $21 to 24 and $25 to 28 for five of each with the switches soldered (ordered
+bare since D-72): ordered together, all the boards share the shipping.
 
 Prices computed from the rates of JLCPCB read on 2027-01-01, without shipping nor VAT: only its
 quote is final.
+
+Note of 2027-01-02: ten boards were ordered, not five, €97.43 of assembly and €5.87 of bare boards
+([order](hardware/bom.md#order-of-2027-01-02-jlcpcb)). Their sockets are still to order.
 
 ## D-68 — Radios without a battery, second amp, ordered circuits (2027-01-01): decided
 - **Supply without a battery**: 12 V goes to the amp, and the amp feeds the Luckfox, the screen
@@ -42,8 +59,8 @@ quote is final.
   the network socket. Otherwise that version waits.
 - **The HiFiBerry Amp4 is a second amp of the project**, with its drawer, beside the AMP Pro.
 - **Circuits are ordered, not wired by hand**: the bridge and the circuits of the buttons become
-  boards ordered at JLCPCB with their parts soldered, from files kept in the repository. Wires end
-  in JST SH plugs, 1.0 mm pitch, each with its own number of pins. Boards for the light sensor and the
+  boards ordered at JLCPCB with their parts soldered (the buttons bare since D-72), from files kept
+  in the repository. Wires end in JST SH plugs, 1.0 mm pitch, each with its own number of pins. Boards for the light sensor and the
   encoder wait for their price. Reason: the board built by hand took long, takes room, and nobody
   else could make it again.
 - **One bridge board for both amps.** It plugs on the pins that both have on top, with the numbering

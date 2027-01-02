@@ -157,8 +157,12 @@ def write_fab(name, export):
         csv_rows(export / "parts.csv"), csv_rows(export / "placement.csv"))
     fab = export / "fab"
     fab.mkdir(exist_ok=True)
-    write_csv(fab / f"{name}-bom.csv", bom)
-    write_csv(fab / f"{name}-cpl.csv", cpl)
+    for path, rows in ((fab / f"{name}-bom.csv", bom), (fab / f"{name}-cpl.csv", cpl)):
+        # Without a part to place, the board is ordered bare: two headers alone would ask for an assembly.
+        if len(cpl) > 1:
+            write_csv(path, rows)
+        else:
+            path.unlink(missing_ok=True)
     with zipfile.ZipFile(fab / f"{name}-gerbers.zip", "w", zipfile.ZIP_DEFLATED) as z:
         for g in gerbers:
             # A fixed date: the same board gives the same archive.

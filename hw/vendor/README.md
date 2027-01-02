@@ -62,6 +62,9 @@ The dimensions taken from them are copied, with their source, into
 | ROHM BH1750FVI light sensor, 2010.04 Rev.C (copy at a vendor, read 2026-12-28) | https://www.elechouse.com/elechouse/images/product/Digital%20light%20Sensor/bh1750fvi-e.pdf |
 | Omron B3F | https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf |
 | JST SH connector, header and housing (read 2027-01-01) | http://www.jst-mfg.com/product/pdf/eng/eSH.pdf |
+| UL1571 wire, conductor and insulation (read 2027-01-02) | https://www.letronic.de/de/produkte/kabel/pdf/368/ul-1571.pdf |
+| UL1061 wire, Remington (read 2027-01-02) | https://www.remingtonindustries.com/content/UL1061%20Hook%20Up%20Wire%20Data%20Sheet.pdf |
+| UL1007 wire, Remington (read 2027-01-02) | https://www.remingtonindustries.com/content/UL1007%20Hook%20Up%20Wire%20Data%20Sheet.pdf |
 | FREI GF 62-6 stick-on foot, Ø20.6 (vendor page, read 2026-12-24; gives both 5 and 6 mm high) | https://www.reichelt.com/de/en/shop/product/adhesive_feet_20_6_mm_5_mm_black_6-pack-53677 |
 | ruthex RX-M3x5.7 heat-set insert (candidate, vendor page, read 2026-12-22) | https://www.3djake.com/ruthex/threaded-insert-m3-100-pieces |
 | RS PRO 204-0616 heat-set insert (hole diameter, vendor page, read 2026-12-22) | https://uk.rs-online.com/web/p/threaded-inserts/2040616 |

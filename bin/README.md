@@ -15,6 +15,16 @@ for `bin/test` and `bin/verify`: interrupted, its containers removed, no result.
 told nothing: commit not pushed, `gh` missing or refused, or a branch that changes the workflow
 or the gate.
 
+`bin/build` and `bin/verify` refuse to start (rc 2) under 25 GiB (25600 MiB) free for
+`scratch/`, and name the largest caches left without a worktree: nothing is deleted. One full
+verification, measured on 2027-01-02, takes 19948 MiB of build cache and 765 MiB of results for
+its SHA; the rest is a margin for what was not measured (temporary files, container layers). A
+SHA already verified is still served, and CI (`GITHUB_ACTIONS`) is not held. Only the file
+system of `scratch/` is checked: docker's data folder, if it is on another one, is not.
+A red `bin/verify` is not kept for the SHA, so the next run redoes it, when less than 1 GiB is
+free at its end or when a failed step says "No space left on device", itself or in the log it
+names. Its exit code does not change, and `--report` tells GitHub nothing.
+
 A power cut or a `kill -9` leaves the lock of the SHA, `scratch/verify/melosik-<sha>.lock`: the
 next `bin/verify` of that SHA says that its process is gone and takes it over. Its steps hold the
 lock too: after a `kill -9` of `bin/verify` alone, the answer stays "verify already running" until

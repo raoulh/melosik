@@ -198,6 +198,24 @@ chmod +x "$FX/failbin/docker"
 expect 2 '' "build: --target cad fails with its container" \
     env PATH="$FX/failbin:$PATH" "$SQ_BIN/build" "$FX" --target cad
 
+# The disk is not filled: df says it is, and du spares the walk through the real caches.
+mkdir -p "$FX/lowdisk"
+printf '#!/bin/sh\necho header\necho "fake 100 99 1 99%% /"\n' >"$FX/lowdisk/df"
+printf '#!/bin/sh\n' >"$FX/lowdisk/du"
+chmod +x "$FX"/lowdisk/*
+lowdisk() {
+    env -u GITHUB_ACTIONS -u SQ_DISK_CHECKED PATH="$FX/lowdisk:$FX/fakebin:$PATH" "$@" \
+        "$SQ_BIN/build" "$FX" --target cad
+}
+: >"$FX/docker.log"
+expect 2 '1 MiB free' "build: refused without room on the disk" lowdisk
+if [ -s "$FX/docker.log" ]; then
+    echo "FAIL build: docker was called without room on the disk"
+    failed=1
+fi
+expect 0 '' "build: room already checked by the caller" lowdisk SQ_DISK_CHECKED=1
+expect 0 '' "build: no floor on a CI runner" lowdisk GITHUB_ACTIONS=true
+
 # --target pcb alone. The fake docker makes no file: a container that leaves nothing behind is a
 # failed build, even with rc 0. bin/lib/test_pcb_kicad.sh has the real one.
 expect 3 'no board in' "build: no circuit board" "$SQ_BIN/build" "$FX" --target pcb

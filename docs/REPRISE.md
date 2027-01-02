@@ -798,7 +798,7 @@ State as of 2027-01-02.
   SQ-250 (a status LED of the bridge board that Economic assembly accepts) is in progress on its own
   branch. SQ-240 (slot of the light sensor), [SQ-244](tasks/SQ-244.md) (bridge) and
   [SQ-245](tasks/SQ-245.md) (checks) follow.
-- Tooling, once SQ-239 is merged: [SQ-249](tasks/SQ-249.md) (room on the disk), then
+- Tooling: [SQ-249](tasks/SQ-249.md) (room on the disk) is pushed, its PR to open, then
   [SQ-243](tasks/SQ-243.md) (older holes of the guard), [SQ-246](tasks/SQ-246.md) (small
   corrections) and [SQ-247](tasks/SQ-247.md) (guards of a gathered branch).
 

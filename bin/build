@@ -195,6 +195,8 @@ build_pcb() {
     done
 }
 
+sq_check_free_space || exit 2
+
 logs=()
 if [ ${#triples[@]} -gt 0 ]; then
     logs+=("$(sq_log "$WT" build)")

@@ -9,7 +9,7 @@ of the amp lines.
 30.5 × 62 × 1.6 mm, two copper layers. The parts, the plugs, the buttons and the names are on the
 upper face, in sight once the board is on the amp. Under it, only the socket.
 
-**Not ordered nor tried yet**: everything below comes from data sheets and from KiCad.
+**Ten ordered on 2027-01-02, not received nor tried**: everything below comes from data sheets and from KiCad.
 
 ## What is on it
 
@@ -20,10 +20,23 @@ upper face, in sight once the board is on the amp. Under it, only the socket.
 | U3 | AP2112K-3.3 | C51118 | 3.3 V |
 | Y1 | ABM8-272-T3, 12 MHz | C20625731 | the crystal the RP2040 guide was tried with |
 | D1, D2, D3 | B5819W | C8598 | one for each source of 5 V: none feeds another |
-| LED1 | XL-2020RGBC-WS2812B | C5349955 | status light, colours in the order G, R, B, to be checked on the board |
+| LED1 | SK6805-EC20 | C2890036 | status light; pins 1 GND, 2 DIN, 3 VDD, 4 DOUT; colours in the order G, R, B on its data sheet, to be checked on the board |
 | J1 | HC-PM254-8.5H-2x20PZ | C22373925 | socket for the amp, 8.5 mm high, through the board |
 
 The whole list is in `fab/bridge-bom.csv`, but for J1, which is bought apart.
+
+### Data level of the light
+
+LED1 takes its supply from VSYS, the 5 V less one diode, and its data from GP16 at 3.3 V. Its
+[data sheet](https://wmsc.lcsc.com/wmsc/upload/file/pdf/v2/lcsc/2108251530_OPSCO-Optoelectronics-SK6805-EC20_C2890036.pdf)
+(section 9, electrical parameters) asks for a high of 0.6 × VDD at least. Computed, not measured:
+
+| Case | VSYS | High needed | High given | Margin |
+|---|---|---|---|---|
+| usual, diode drop of about 0.3 V (estimated) | 4.7 V | 2.82 V | 3.25 V | 0.43 V |
+| worst: 5.25 V source, no drop, regulator at its lowest | 5.25 V | 3.15 V | 3.25 V | 0.10 V |
+
+3.25 V is the lowest of the 3.3 V regulator. Enough in both; on the first board, measure VSYS with the light on.
 
 ### Plugs
 
@@ -113,23 +126,31 @@ The names of the Amp4 pins come from its
 
 ## To order
 
-Five boards is the smallest quantity, two the smallest to assemble.
+Five boards is the smallest quantity, two the smallest to assemble. Ten go through the same steps.
 
 **The Amp4 is measured**, and nothing read on it holds the order: [Before ordering](#before-ordering). Then:
 
 1. On https://cart.jlcpcb.com/quote, drop `fab/bridge-gerbers.zip`. Check: 30.5 × 62 mm, **2 layers**,
-   thickness **1.6 mm**, quantity 5. Keep the rest as proposed. A gold finish (ENIG) is flatter under the fine
-   pins of the RP2040, but not required.
+   thickness **1.6 mm**, quantity 5 or 10. Surface finish: **LeadFree HASL**, where the form proposes OSP (seen on
+   2027-01-02): tinned holes are easier for the socket, soldered by hand later. A gold finish (ENIG) is flatter
+   under the fine pins of the RP2040, but not required. Keep the rest as proposed.
 2. Turn on "PCB Assembly": **Economic**, **Top side**, the quantity to assemble, and **"Confirm Parts Placement": yes**.
 3. Drop `fab/bridge-bom.csv` and `fab/bridge-cpl.csv`.
-4. In the list of parts, every line must be found and in stock. A part out of stock: take the same value in
+4. In the list of parts, every line must be found, in stock and at the quantity of the boards, **not at 0**. A part out of stock: take the same value in
    the same package. U1, U2, Y1, J7 and LED1 have no free replacement: wait, or ask the project. R13 and R14
-   keep their values. If JLCPCB says that the 40 holes of J1 have no part, that is expected.
-5. In the preview, check how the parts are turned: next section. **Do not pay before.**
+   keep their values. LED1 is easy to get wrong: most lights of its size are "Standard Only" at JLCPCB, and the
+   pins are not in the same places from one to the next. If JLCPCB says that the 40 holes of J1 have no part, that is expected.
+5. In the preview, turn and move the parts that need it: next section. **Do not pay before.**
 6. Look at the price, then order.
 7. Order the sockets apart, for instance at [LCSC](https://www.lcsc.com/product-detail/C22373925.html): C22373925 (the part number ends in PZ, through
    the board; PS is surface mounted), one a board. Another one fits if it
    has 2 × 20 contacts at 2.54 mm, straight legs for a board and a body **8.5 mm** high.
+
+Taxes of an order to France: the 150 EUR limit is on the
+[goods alone](https://vat-one-stop-shop.ec.europa.eu/document/download/774b31ca-03c6-4fb1-8209-9e447aeeb1e9_en?filename=Explanatory+Notes_revised_1Jan2027_0.pdf),
+without shipping nor taxes. Below it, a [customs duty of 3 EUR per tariff line](https://commission.europa.eu/news-and-media/news/ensuring-fairness-and-safety-eur3-customs-duty-low-value-parcels-2026-06-29_en)
+(since 1 July 2026) and a [handling fee of 2 EUR per item](https://eur-lex.europa.eu/eli/reg_del/2026/2152/oj)
+(since 1 November 2026) apply; JLCPCB [says how it collects them](https://jlcpcb.com/help/article/eu-customs-reform-faq).
 
 Why the socket is apart: it sits on the other face than the parts, and JLCPCB solders two faces only with its
 "Standard" assembly ([limits](https://jlcpcb.com/capabilities/pcb-assembly-capabilities), read 2027-01-01), about twice the price, for a
@@ -291,31 +312,39 @@ the full current of each setting, both with 3.3 V on each side. "At worst" adds 
 
 The order of the wires of the J2 and J6 cables, with the meter: [Plugs](#plugs).
 
-### Parts to look at in the preview
+### Parts to correct in the preview
 
-`bridge-cpl.csv` gives the angles of KiCad. JLCPCB counts its own from the way each part lies in its
-reel, and does not publish them part by part. The table of
-[JLCKicadTools](https://github.com/matthewlai/JLCKicadTools) (`jlc_kicad_tools/cpl_rotations_db.csv`, read 2027-01-01)
-gives a correction for four of these parts and for another footprint of the RP2040; other tables
-disagree with it. So the eye decides: the **place of pin 1** below is sure, the angles are only a help.
+`bridge-cpl.csv` gives the angles and places of KiCad. JLCPCB draws each part with its own model, whose zero angle and
+origin are not always those. Seen in the preview on 2027-01-02 with the files of `fab/`, **four parts to correct**:
 
-Seen from above, the four plugs of the front at the bottom and the 40 holes of the socket on the left:
+| Part | To correct |
+|---|---|
+| **U2**, flash | turn 90° clockwise: angle 270 |
+| **U3**, regulator | turn 90° clockwise: angle 270 |
+| **Q1**, transistor | turn half a turn: angle 180 |
+| **J7**, USB-C | move about **1.3 mm to the left**, without turning it: its two pegs in the two holes, its contacts on the pads |
 
-| Part | Pin 1 or mark | Angle in the file | Angle with the correction |
+Select the part, then use the rotate buttons or the four arrows. The other parts need nothing, U1 and LED1 included.
+**Loading the files again may lose the corrections**: look again before paying.
+
+The **place of pin 1** below is what counts. The preview marks pin 1 of its models with a pink dot. Seen from above, the
+four plugs of the front at the bottom and the 40 holes of the socket on the left:
+
+| Part | Pin 1 or mark | Angle in the file | Angle in the preview |
 |---|---|---|---|
-| **U1**, RP2040 | pin 1 at the **top right** | -90 | 180 |
+| **U1**, RP2040 | pin 1 at the **top right** | -90 | unchanged |
 | **U2**, flash | pin 1 at the **top left** | 0 | 270 |
 | **U3**, regulator | pin 1 at the **top left**; three pins on the left, two on the right | 0 | 270 |
-| **Q1**, transistor | pin 1 at the **top left**; two pins on the left, one on the right | 0 | 270 |
-| **LED1** | round dot, at pin 1 (DO), at the **top left**; turned by a half turn, its supply is reversed | 0 | 90 |
-| **D1** | band (cathode) on the **right** | 180 | not in the table |
-| **D2** and **D3** | band (cathode) on the **left** | 0 | not in the table |
-| **J7**, USB-C | mouth on the **right** edge of the board | 90 | not in the table |
-| **J2** to **J6**, SH plugs | mouth to the **bottom**, small contacts at the top | 0 | not in the table |
-| Y1, SW1, SW2 | on their pads; turned by a half turn it is the same | 180, 0, 0 | not in the table |
+| **Q1**, transistor | pin 1 at the **top left**; two pins on the left, one on the right | 0 | 180 |
+| **LED1** | pin 1 (GND, marked "-" in the preview) at the **bottom left**, next to the white dot of the board; turned by a half turn, its supply is reversed | 90 | unchanged |
+| **D1** | band (cathode) on the **right** | 180 | unchanged |
+| **D2** and **D3** | band (cathode) on the **left** | 0 | unchanged |
+| **J7**, USB-C | mouth on the **right** edge of the board | 90 | unchanged, moved |
+| **J2** to **J6**, SH plugs | mouth to the **bottom**, small contacts at the top | 0 | unchanged |
+| Y1, SW1, SW2 | on their pads; turned by a half turn it is the same | 180, 0, 0 | unchanged |
 
-A white triangle on the board marks pin 1 of U1, U2, U3 and Q1. If a part is wrong, turn it in the preview, or write the right
-angle in the column "Rotation" of a copy of the file and drop it again. Resistors and capacitors have no way round.
+A white triangle on the board marks pin 1 of U1, U2, U3 and Q1, a white dot the one of LED1. An angle can also be written
+in the column "Rotation" of a copy of the file, dropped again. Resistors and capacitors have no way round.
 
 ## Solder the socket
 
@@ -380,7 +409,7 @@ One difference with the board built by hand: here the 5 V of the amp supplies th
 
 - `bridge.kicad_sch`, `.kicad_pcb`, `.kicad_pro`: the sources, KiCad 10.
 - `bridge.pretty`: the footprints KiCad does not have, after the drawings of
-  the socket and the USB-C (addresses in [hw/vendor](../../vendor/README.md)).
+  the socket, the USB-C and the light (addresses in [hw/vendor](../../vendor/README.md)).
 - `../logo.pretty`: the logo of the project for the silkscreen, drawn from [logo/](../../../logo/).
 - `bridge.3dshapes`: three simple shapes, **drawn for this project** with build123d from the outer dimensions of the data sheets; no
   manufacturer's model is copied. mm:
@@ -389,7 +418,7 @@ One difference with the board built by hand: here the 5 V of the amp supplies th
   |---|---|
   | USB-C | 8.94 × 7.35 × 3.16 |
   | button TS-1187A | 5.1 × 5.1 × 1.5 |
-  | LED | 2.0 × 2.0 × 0.65 |
+  | LED SK6805-EC20 | 2.0 × 2.0 × 0.65 |
 
   The shapes of the other parts are those of the KiCad library: the project names them, and does not copy them.
 - `fab/`: the three files to send. They come from the sources: make them again after any change.

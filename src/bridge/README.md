@@ -17,7 +17,7 @@ Audio Class 1 and HID device: Linux drives it with snd-usb-audio and usbhid, no 
 Build: `bin/build <worktree> --target bridge` writes `melosik-bridge-grb.uf2` (standard WS2812B
 order: the AYWHP RP2040-Zero, measured 2026-12-19, and the
 [JLCPCB board](../../hw/pcb/bridge/README.md), the bridge board to order assembled, whose light LED1
-is an XL-2020RGBC-WS2812B, its colour order to be checked on the board; the Pico has no WS2812, so
+is an SK6805-EC20, GRB on its data sheet, to be checked on the board; the Pico has no WS2812, so
 both images behave the same there) and `melosik-bridge-rgb.uf2` (for a board whose LED is wired RGB).
 The same build also writes `melosik-i2c-scan-grb.uf2` and `-rgb.uf2`, the I2C scan tool below.
 
@@ -90,7 +90,7 @@ to GND and uses the RP2040's internal pull-up: no resistor, no 3V3 nor 5V on the
 
 ## Status LED
 
-| State | RP2040-Zero, LED1 of the JLCPCB board (WS2812) | Pico (GP25) |
+| State | RP2040-Zero, LED1 of the JLCPCB board | Pico (GP25) |
 |---|---|---|
 | no amp found: no supply on it, or no answer on I2C | red, blinking at 1 Hz | blinking at 1 Hz |
 | amp fault, until a check passes or the USB host leaves: error register non-zero (bit 2 alone only once 15 s have passed since the power-up or rate change, 60 s at most), registers lost again right after a power-up, or /ERROR low outside the 15 s window | solid red | blinking at 5 Hz |

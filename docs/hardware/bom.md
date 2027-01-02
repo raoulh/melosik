@@ -51,28 +51,43 @@ strip board. The standby cap is printed.
 
 ## Standby button board, JLCPCB
 
-First choice for the standby circuit, **not ordered yet**: [files and steps](../../hw/pcb/standby/README.md). Ordered
+First choice for the standby circuit, **ordered on 2027-01-02**, not received: [files and steps](../../hw/pcb/standby/README.md). Ordered
 **bare**: the switch above and the wires are soldered by hand
 ([D-72](../DECISIONS.md#d-72--button-boards-ordered-bare-wires-soldered-on-them-2027-01-02-decided)). Strip board stays the way to do
 it without an order.
 
 | Item | Per order, or per radio | Price |
 |---|---|---|
-| Board 34 × 24 × 1.6 mm, two layers, LeadFree HASL, no assembly | 10 | about €6 the ten, **estimated** |
+| Board 34 × 24 × 1.6 mm, two layers, LeadFree HASL, no assembly | 15 | **€6.35** the fifteen (JLCPCB, 2027-01-02) |
 | Cable to the bridge board: JST SHR-02V-S housing with two AWG 28 wires, bare at the other end; or a ready-made SH cable, cut | 1 cable, 25 cm | not read |
-
-The estimate is the price of ten bare bridge boards with the same finish, €5.87 on the JLCPCB quote of the project on 2027-01-02,
-without shipping: to be checked on the quote of this board. Assembled with its switch: €24 to 27, estimated too.
 
 ## Snooze button board, JLCPCB
 
-**[Snooze]** First choice for the snooze circuit, **not ordered yet**: [files and steps](../../hw/pcb/snooze/README.md). Ordered
+**[Snooze]** First choice for the snooze circuit, **ordered on 2027-01-02**, not received: [files and steps](../../hw/pcb/snooze/README.md). Ordered
 **bare** too: the two switches above and the wires are soldered by hand.
 
 | Item | Per order, or per radio | Price |
 |---|---|---|
-| Board 70 × 46 × 1.6 mm, two layers, LeadFree HASL, no assembly | 10 | about €6 the ten, **estimated** the same way; €33 to 36 assembled, estimated too |
+| Board 70 × 46 × 1.6 mm, two layers, LeadFree HASL, no assembly | 15 | **€9.48** the fifteen (JLCPCB, 2027-01-02) |
 | Cable to the bridge board: JST SHR-03V-S housing with two AWG 28 wires, the third pin empty, bare at the other end; or a ready-made SH cable, cut | 1 cable, 25 cm | not read |
+
+## Order of 2027-01-02, JLCPCB
+
+Paid by a private buyer in France. Nothing is received yet. The 40-pin sockets of the bridge boards are
+not part of it: to order apart, see [Bridge board](#bridge-board-jlcpcb).
+
+| Line | Quantity | EUR |
+|---|---|---|
+| Bridge board, bare | 10 | 5.87 |
+| Bridge board, assembly: top side, Economic, LeadFree HASL | 10 | 97.43 |
+| Standby board, bare | 15 | 6.35 |
+| Snooze board, bare | 15 | 9.48 |
+| Goods | | **119.13** |
+| Shipping, Global Standard Direct Line | | 16.05 |
+| VAT | | 27.04 |
+| Customs duty | | 6.17 |
+| Union handling fee | | 4.11 |
+| **Total paid** | | **172.50** |
 
 ## Amazon
 
@@ -142,14 +157,16 @@ contacts moved into the 1×6 housing. Not priced. The bill of the project keeps 
 
 ### Bridge board, JLCPCB
 
-Replaces the board above and its RP2040-Zero, and also takes the Amp4. **Not ordered yet**:
+Replaces the board above and its RP2040-Zero, and also takes the Amp4. **Ten ordered on 2027-01-02**, not received
+([order](#order-of-2027-01-02-jlcpcb)):
 [files and steps](../../hw/pcb/bridge/README.md). JLCPCB solders everything but the 40-pin
-socket, bought apart; the full list of what it solders is in `hw/pcb/bridge/fab/bridge-bom.csv`. All parts in stock there on 2027-01-01.
+socket, bought apart; the full list of what it solders is in `hw/pcb/bridge/fab/bridge-bom.csv`. All parts in stock there on 2027-01-01, the status light
+on 2027-01-02.
 
-Price of five boards assembled: about **$80.2**, $16.0 each, of which $78.32 at JLCPCB and $1.89 for the
+Estimate made before the order, for five boards assembled: about **$80.2**, $16.0 each, of which $78.32 at JLCPCB and $1.89 for the
 five sockets. Without shipping, VAT nor customs fees. Computed from the
-[rates of JLCPCB](https://jlcpcb.com/help/article/pcb-assembly-price) and its parts library, read on 2027-01-01: only its
-quote is final.
+[rates of JLCPCB](https://jlcpcb.com/help/article/pcb-assembly-price) and its parts library, read on 2027-01-01, with
+another status light, under the same fee: only its quote is final.
 
 | Reference | Item | Per board |
 |---|---|---|
@@ -159,7 +176,7 @@ quote is final.
 | Abracon ABM8-272-T3, LCSC C20625731 | 12 MHz crystal | 1 |
 | Diodes AP2112K-3.3, LCSC C51118 | 3.3 V regulator | 1 |
 | B5819W, LCSC C8598 | diode, one for each source of 5 V | 3 |
-| XL-2020RGBC-WS2812B, LCSC C5349955 | status light | 1 |
+| SK6805-EC20, LCSC C2890036 | status light | 1 |
 | HC-PM254-8.5H-2x20PZ, LCSC C22373925, $0.38 by 5 (2027-01-01) | socket for the 40 pins of the amp, under the board, to solder by hand from above | 1 |
 | TYPE-C 16PIN 2MD(073), LCSC C2765186 | USB-C, for a computer | 1 |
 | JST SM02B to SM06B-SRSS-TB(LF)(SN), LCSC C160402, C160403, C160404, C136657, C160405 | SH headers, 2 to 6 pins, side entry | 1 of each |
@@ -305,8 +322,8 @@ enclosure is in [enclosure-a.md](enclosure-a.md#bodies-without-an-option).
 | Light sensor | the GY-302 module | **€2.40** |
 | Both | | **€7.26 to 7.88** |
 
-The [ordered Snooze board](#snooze-button-board-jlcpcb) and its cable are left out as well: about €6 for ten boards, estimated,
-so not counted here; no price read for the cable.
+The [ordered Snooze board](#snooze-button-board-jlcpcb) and its cable are left out as well: €9.48 for fifteen boards (2027-01-02),
+not counted here; no price read for the cable.
 
 Nothing is taken off for the rest: the bag of 100 inserts, the strip board and the two spools are bought anyway, and the
 wires, the housings, the tape and the glue have no price read. The pad and the stop are 37 g of filament, solid. The

@@ -107,7 +107,7 @@ Two ways to make them, same places and same switches:
 
 - **Ordered, first choice**: a bare printed circuit made at JLCPCB; the switches and two wires are soldered by hand, every joint on
   its lower face: [hw/pcb/standby](../../hw/pcb/standby/README.md) and [hw/pcb/snooze](../../hw/pcb/snooze/README.md), file
-  to send, steps to order, to solder and to check. None has been ordered yet.
+  to send, steps to order, to solder and to check. Ordered on 2027-01-02, not received.
 - **By hand**: a piece of strip board, cut, drilled and wired as below.
 
 In both, the wires are **soldered on the circuit** and have a plug at the bridge board only.

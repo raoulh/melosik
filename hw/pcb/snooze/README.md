@@ -60,13 +60,13 @@ under the stop. JLCPCB prints from 1.0 mm high and lines of 0.15, 0.15 away from
 
 ## To order
 
-Nothing here has been ordered yet.
+Ordered on 2027-01-02, 15 bare boards for €9.48
+([order](../../../docs/hardware/bom.md#order-of-2027-01-02-jlcpcb)), not received. The steps, for another order:
 
 1. On https://cart.jlcpcb.com/quote, drop `fab/snooze-gerbers.zip`. Check: 70 × 46 mm, **2 layers**, no slot on the drawing.
 2. Thickness **1.6 mm**, surface finish **LeadFree HASL**, quantity **10**. Keep the rest as proposed.
 3. Leave **PCB Assembly off**, and the stencil too: the board is bare, and there is no parts list to send.
-4. Look at the price, about €6 expected for the ten ([estimate](../../../docs/hardware/bom.md#snooze-button-board-jlcpcb)),
-   then order.
+4. Look at the price, then order.
 
 To have at home, for each board:
 

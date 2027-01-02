@@ -71,7 +71,7 @@ Authoritative contracts:
 - Nothing is installed on the host: Rust toolchain, Luckfox SDK, Buildroot, CAD and the test
   LMS run in Docker containers.
 - Purchases, tags, force pushes and branches outside `sq-*`: never without the human's
-  approval; `main` moves only through a PR with a green CI (D-32).
+  approval; `main` moves only through a PR with a green `merge-gate`, given by the PC or GitHub (D-58).
 - License GPL-3.0-or-later (D-21): a new dependency must be compatible with it.
 
 App (`src/app/`, decisions D-14 to D-18):

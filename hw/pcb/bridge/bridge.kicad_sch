@@ -4252,7 +4252,7 @@
 			)
 			(embedded_fonts no)
 		)
-		(symbol "LED:WS2812B-2020"
+		(symbol "LED:SK6812"
 			(pin_names
 				(offset 0.254)
 			)
@@ -4272,7 +4272,7 @@
 					(justify right bottom)
 				)
 			)
-			(property "Value" "WS2812B-2020"
+			(property "Value" "SK6812"
 				(at 1.27 -5.715 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -4283,7 +4283,7 @@
 					(justify left top)
 				)
 			)
-			(property "Footprint" "LED_SMD:LED_WS2812B-2020_PLCC4_2.0x2.0mm"
+			(property "Footprint" "LED_SMD:LED_SK6812_PLCC4_5.0x5.0mm_P3.2mm"
 				(at 1.27 -7.62 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -4295,7 +4295,7 @@
 					(justify left top)
 				)
 			)
-			(property "Datasheet" "https://cdn-shop.adafruit.com/product-files/4684/4684_WS2812B-2020_V1.3_EN.pdf"
+			(property "Datasheet" "https://cdn-shop.adafruit.com/product-files/1138/SK6812+LED+datasheet+.pdf"
 				(at 2.54 -9.525 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -4307,7 +4307,7 @@
 					(justify left top)
 				)
 			)
-			(property "Description" "RGB LED with integrated controller, 2.0 x 2.0 mm, 12 mA"
+			(property "Description" "RGB LED with integrated controller"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -4318,7 +4318,7 @@
 					)
 				)
 			)
-			(property "ki_keywords" "RGB LED NeoPixel Nano addressable"
+			(property "ki_keywords" "RGB LED NeoPixel addressable"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -4329,7 +4329,7 @@
 					)
 				)
 			)
-			(property "ki_fp_filters" "LED*WS2812*-2020_PLCC4*"
+			(property "ki_fp_filters" "LED*SK6812*PLCC*5.0x5.0mm*P3.2mm*"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -4340,7 +4340,7 @@
 					)
 				)
 			)
-			(symbol "WS2812B-2020_0_0"
+			(symbol "SK6812_0_0"
 				(text "RGB"
 					(at 2.286 -4.191 0)
 					(effects
@@ -4350,7 +4350,7 @@
 					)
 				)
 			)
-			(symbol "WS2812B-2020_0_1"
+			(symbol "SK6812_0_1"
 				(polyline
 					(pts
 						(xy 1.27 -2.54)
@@ -4459,25 +4459,7 @@
 					)
 				)
 			)
-			(symbol "WS2812B-2020_1_1"
-				(pin output line
-					(at 7.62 0 180)
-					(length 2.54)
-					(name "DOUT"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-					(number "1"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-				)
+			(symbol "SK6812_1_1"
 				(pin power_in line
 					(at 0 -7.62 90)
 					(length 2.54)
@@ -4488,7 +4470,7 @@
 							)
 						)
 					)
-					(number "2"
+					(number "1"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -4506,7 +4488,7 @@
 							)
 						)
 					)
-					(number "3"
+					(number "2"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -4524,6 +4506,24 @@
 							)
 						)
 					)
+					(number "3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin output line
+					(at 7.62 0 180)
+					(length 2.54)
+					(name "DOUT"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
 					(number "4"
 						(effects
 							(font
@@ -4535,6 +4535,7 @@
 			)
 			(embedded_fonts no)
 		)
+
 		(symbol "Jumper:SolderJumper_2_Bridged"
 			(pin_numbers
 				(hide yes)
@@ -7587,6 +7588,26 @@
 			(justify left top)
 		)
 		(uuid "b170b732-bee9-50a5-8ae6-c5f53fcf4cfd")
+	)
+	(text "BOOTSEL"
+		(exclude_from_sim no)
+		(at 86.36 209.57 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+		(uuid "863cdf32-c656-5a80-8cd8-ec91be6ce489")
+	)
+	(text "RUN"
+		(exclude_from_sim no)
+		(at 86.36 242.59 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+		(uuid "1ca8b013-42f4-562a-8b85-960799cc7cc7")
 	)
 	(symbol
 		(lib_id "Device:D_Schottky")
@@ -13662,7 +13683,7 @@
 				)
 			)
 		)
-		(property "Value" "BOOTSEL"
+		(property "Value" "TS-1187A-B-A-B"
 			(at 86.36 207.07 0)
 			(effects
 				(font
@@ -13979,7 +14000,7 @@
 				)
 			)
 		)
-		(property "Value" "RUN"
+		(property "Value" "TS-1187A-B-A-B"
 			(at 86.36 240.09 0)
 			(effects
 				(font
@@ -15702,7 +15723,7 @@
 		(uuid "44c41e06-bab4-52c3-b49e-e2285b280936")
 	)
 	(symbol
-		(lib_id "LED:WS2812B-2020")
+		(lib_id "LED:SK6812")
 		(at 167.64 250.19 0)
 		(unit 1)
 		(exclude_from_sim no)
@@ -15720,7 +15741,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "XL-2020RGBC-WS2812B"
+		(property "Value" "SK6805-EC20"
 			(at 173.64 255.69 0)
 			(effects
 				(font
@@ -15729,7 +15750,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "LED_SMD:LED_WS2812B-2020_PLCC4_2.0x2.0mm"
+		(property "Footprint" "bridge:LED_SK6805-EC20_2.0x2.0mm"
 			(at 167.64 250.19 0)
 			(hide yes)
 			(effects
@@ -15747,7 +15768,7 @@
 				)
 			)
 		)
-		(property "Description" "RGB LED with integrated controller, 2.0 x 2.0 mm, 12 mA"
+		(property "Description" "RGB LED with integrated controller, 2.0 x 2.0 mm, 15 mA"
 			(at 167.64 250.19 0)
 			(hide yes)
 			(effects
@@ -15756,7 +15777,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C5349955"
+		(property "LCSC" "C2890036"
 			(at 167.64 250.19 0)
 			(hide yes)
 			(effects
@@ -15765,7 +15786,7 @@
 				)
 			)
 		)
-		(property "MPN" "XL-2020RGBC-WS2812B"
+		(property "MPN" "SK6805-EC20"
 			(at 167.64 250.19 0)
 			(hide yes)
 			(effects
@@ -15775,16 +15796,16 @@
 			)
 		)
 		(pin "1"
-			(uuid "a09e67e8-9a82-568b-9685-26b2860457e8")
-		)
-		(pin "2"
 			(uuid "6a87333a-61ba-5100-a4f4-a8ee54398464")
 		)
-		(pin "3"
+		(pin "2"
 			(uuid "9713e6d6-f84b-5524-9351-41058097aa7c")
 		)
-		(pin "4"
+		(pin "3"
 			(uuid "9093483e-91d8-5172-ae03-e8eaf99d2e86")
+		)
+		(pin "4"
+			(uuid "a09e67e8-9a82-568b-9685-26b2860457e8")
 		)
 		(instances
 			(project "bridge"

@@ -457,7 +457,7 @@ A board carries the RP2040-Zero, soldered under it, and plugs onto the 40-pin he
 Pro. Schematic,
 values with their computation, parts and checks before ordering:
 [hw/bridge-board/README.md](../../hw/bridge-board/README.md). Built by hand on a
-prototyping board; its successor is a real PCB, not ordered yet, which also takes the Amp4:
+prototyping board; its successor is a real PCB, ordered on 2027-01-02 and not received, which also takes the Amp4:
 [below](#bridge-board-to-order). The I2S and I2C pins are those of the table above; the board also
 wires the amp control pins:
 
@@ -502,7 +502,7 @@ checked for continuity from "−" of its screw terminal to header pin 9
 ### Bridge board to order
 
 The same bridge with a bare RP2040, ordered assembled at JLCPCB, for the AMP Pro **and** the Amp4:
-[hw/pcb/bridge/README.md](../../hw/pcb/bridge/README.md). Not ordered yet. Same GPIO, same resistors
+[hw/pcb/bridge/README.md](../../hw/pcb/bridge/README.md). Ordered on 2027-01-02, not received. Same GPIO, same resistors
 and same rule: the amp stays muted until the firmware runs. What differs from the board built by hand:
 
 - **Pin 7** goes to GP12 through 150 Ω, with 1 kΩ to GND: low, it mutes the power stage of the

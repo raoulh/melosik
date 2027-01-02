@@ -496,11 +496,16 @@ State as of 2027-01-02.
   screens that show the translation (SQ-43).
 
 ## Waiting on the human
-- Next radio, SQ-232 to SQ-236 merged, nothing of it ordered nor tried. The Amp4 is
-  measured (SQ-248), and nothing read on it holds the order of the bridge board:
-  [Before ordering](../hw/pcb/bridge/README.md#before-ordering). The Standby and Snooze boards are
-  ordered bare, ten of each (SQ-251), with no cable to measure first. To measure: for the mains drawer
-  the jack, its adapter and the rest of [SQ-233](tasks/SQ-233.md#closing).
+- Next radio, SQ-232 to SQ-236 merged, nothing of it tried. The boards are ordered and paid at JLCPCB
+  since 2027-01-02, 172.50 EUR ([what was ordered](hardware/bom.md#order-of-2027-01-02-jlcpcb)): 10 bridge
+  boards assembled, 15 Standby and 15 Snooze bare. Nothing is received and no board was ever powered.
+  To order: the 40-pin sockets, LCSC C22373925, one per bridge board. At reception: solder one socket,
+  one Standby and one Snooze board, make their checks
+  ([bridge](../hw/pcb/bridge/README.md#first-power-up-in-order),
+  [Standby](../hw/pcb/standby/README.md#to-check), [Snooze](../hw/pcb/snooze/README.md#to-check)),
+  then the [first power-up](../src/bridge/README.md#first-power-up-of-an-amp4) and the colours of the
+  light. To measure: for the mains drawer the jack, its adapter and the rest of
+  [SQ-233](tasks/SQ-233.md#closing).
 - Not yet: the mains drawer printed before its measurements; a body without Snooze printed before
   SQ-240 and point 1 of [SQ-245](tasks/SQ-245.md); a speaker connected before the first power-up
   has passed.
@@ -780,7 +785,7 @@ State as of 2027-01-02.
 ## Next launchable tasks
 - Code, next: nothing is started. The opening of the AAC decoder is to be measured on the board
   (SQ-223), then the image `0.2854.0` (start, memory, frame rate) against `0.2514.0`. The guards
-  of a gathered branch wait for the answer to P-18. The light sensor works on the bench and its
+  of a gathered branch are SQ-247. The light sensor works on the bench and its
   hand test is to come (SQ-172). The cells of the battery module are held by the acrylic plate
   delivered with it, as the human asked, and the 12.6 V jack by a slide (SQ-178): to be assembled.
 - Wide screens: every page of [SPEC-wide.md](design/ui/SPEC-wide.md) and of the 1280×400 strip of
@@ -793,8 +798,11 @@ State as of 2027-01-02.
   SQ-12 is launchable.
 - Circuit boards: `bin/build <worktree> --target pcb` exports the files to order, and
   `bin/test <worktree> hw_pcb` checks them (P-20). SQ-238, what that check left over, is launchable.
-- Next radio: SQ-239 (reads of the guard), SQ-240 (slot of the light sensor), then [SQ-243](tasks/SQ-243.md) (older
-  holes of the guard), [SQ-244](tasks/SQ-244.md) (bridge) and [SQ-245](tasks/SQ-245.md) (checks).
+- Next radio: the boards are ordered (SQ-251). SQ-240 (slot of the light sensor),
+  [SQ-244](tasks/SQ-244.md) (bridge) and [SQ-245](tasks/SQ-245.md) (checks) follow.
+- Tooling, in this order: [SQ-249](tasks/SQ-249.md) (room on the disk), then
+  [SQ-243](tasks/SQ-243.md) (older holes of the guard), [SQ-246](tasks/SQ-246.md) (small
+  corrections) and [SQ-247](tasks/SQ-247.md) (guards of a gathered branch).
 
 ## Watch points
 - Agents have no access to the physical board: any test on hardware is a protocol handed back to the human (⏸).

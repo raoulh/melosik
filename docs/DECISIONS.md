@@ -8,7 +8,7 @@ confirmed by a test or by the human. Interface choices are in
 The Standby and Snooze boards are made without assembly and without a connector. The human solders the
 switches, which he has in stock, and two wires per board; the cable keeps its JST SH plug on the
 bridge side only. Reason, the price: about €6 expected for ten of each, against €24 to 27 and €33 to
-36 with the switches and the plug soldered, all of it estimated until his quote. Ten of each are to be ordered.
+36 with the switches and the plug soldered, all of it estimated until his quote. Ten of each are to be ordered. Fifteen of each were ordered on 2027-01-02, €6.35 and €9.48.
 
 Two wires on the Snooze board too: its switches are in parallel, and the third pin of its plug only
 keeps it out of the Standby socket. Each wire passes through a relief hole before its pad, which needs
@@ -40,6 +40,9 @@ bare since D-72): ordered together, all the boards share the shipping.
 
 Prices computed from the rates of JLCPCB read on 2027-01-01, without shipping nor VAT: only its
 quote is final.
+
+Note of 2027-01-02: ten boards were ordered, not five, €97.43 of assembly and €5.87 of bare boards
+([order](hardware/bom.md#order-of-2027-01-02-jlcpcb)). Their sockets are still to order.
 
 ## D-68 — Radios without a battery, second amp, ordered circuits (2027-01-01): decided
 - **Supply without a battery**: 12 V goes to the amp, and the amp feeds the Luckfox, the screen

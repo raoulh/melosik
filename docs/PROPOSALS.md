@@ -3,6 +3,23 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-31 — The root of the hook suite    state: proposed
+- Repository: claude-config (hook test runner, agent rules)
+- Revealed by: SQ-239, security-auditor, 2027-01-02
+- Gap: the agent rules run the hook suite with `--root ~/repos/calaos`, which has no `.claude` on
+  this host: the runner crashes. The auditor gave it a folder made in the task scratch.
+- Proposal: the suite makes its own root, or the rule names one that always exists. The 11 failures
+  of the base may have the same cause: look at them in the same task.
+- Impact: the test runner and one line of the rules.
+
+## P-30 — Running a CI job again after a failure of GitHub    state: proposed
+- Repository: melosik (`.claude/orchestrator_guard.json`)
+- Revealed by: SQ-233, run 53215646967, orchestrator
+- Gap: an internal error of GitHub Actions cut a job after 53 minutes with no check failed.
+  `gh run rerun` is refused to sub-agents and is not in the list of the orchestrator.
+- Proposal: the orchestrator alone may run `gh run rerun <id> --failed` on a PR of a `sq-*` branch.
+- Impact: one line of the guard; about an hour of runner at each use.
+
 ## P-29 — The values of `status` in a task file    state: proposed
 - Repository: melosik (`docs/rules/tasks.md`)
 - Revealed by: SQ-232, which used `in-review`, 2027-01-01
@@ -266,6 +283,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   `tests/run_hook_tests.py`, and what stays out of reach written under "Limits".
 - Impact: `scratch/` is not in git: keys, reviews, notes and measurements of every task would be
   lost, the results of verify included.
+- Its forms are taken by [SQ-243](tasks/SQ-243.md).
 
 ## P-9 — Guard removal: task files ask for it, a hook refuses it    state: applied 2026-12-24 1c762af
 - Repository: melosik (`docs/rules/tasks.md`), claude-config if the hook changes

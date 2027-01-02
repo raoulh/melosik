@@ -496,13 +496,15 @@ State as of 2027-01-02.
   screens that show the translation (SQ-43).
 
 ## Waiting on the human
-- Next radio, SQ-232 to SQ-236 merged, nothing of it ordered nor tried. To measure: what
-  [Before ordering](../hw/pcb/bridge/README.md#before-ordering) lists on the Amp4 (before ordering the
-  bridge board), the Snooze cable (before its board), and for the mains drawer the list of
-  [SQ-233](tasks/SQ-233.md#closing).
-- Not yet: the mains drawer printed before its measurements; a body without Snooze printed before
-  SQ-240 and point 1 of [SQ-245](tasks/SQ-245.md); a speaker connected before the first power-up
-  has passed.
+- Next radio: its five tasks, SQ-232 to SQ-236, are merged, PR #196 the last (`main` at
+  `685180d1`); nothing is ordered nor tried. Left:
+  - measure what [Before ordering](../hw/pcb/bridge/README.md#before-ordering) lists on the Amp4,
+    then order the boards (the Snooze cable is to be measured before its board);
+  - measure the jack block and the rest of the list of [SQ-233](tasks/SQ-233.md#closing), then
+    print the mains drawer, not before;
+  - try the test piece of the light sensor (SQ-240, then [SQ-245](tasks/SQ-245.md)) before a body
+    without Snooze is printed.
+  No speaker is connected before the first power-up has passed.
 - SQ-4: the image runs on the board; left in `scratch/SQ-4/notes.md`: power cuts, damaged `/data`, boot
   time, on the image now on the board. The player protocols below can be run.
 - SQ-14: most parts in hand, the AMP Pro and an Amp4 included (D-28); note what

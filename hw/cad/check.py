@@ -123,12 +123,12 @@ CONTACTS = {
     ("snooze-stop", "snooze-circuit"): "board on the columns of the frame",
     ("snooze-stop", "snooze-screws"): "screws through the columns",
     ("snooze-circuit", "snooze-switches"): "switches soldered on the board",
-    ("snooze-circuit", "snooze-plug"): "header soldered on the board",
+    ("snooze-circuit", "snooze-wires"): "wires soldered on the board",
     ("snooze-circuit", "snooze-screws"): "heads under the board",
     ("standby-cap", "standby-switch"): "cap resting on the plunger",
     ("standby-circuit", "standby-switch"): "switch soldered on the board",
     ("standby-circuit", "standby-screws"): "heads under the board",
-    ("standby-circuit", "standby-plug"): "header soldered on the board",
+    ("standby-circuit", "standby-wires"): "wires soldered on the board",
     ("encoder", "knob"): "knob on the shaft, over the nut",
 }
 # The same tail, drawn at the two depths its fold may take.

@@ -46,31 +46,33 @@ Notes:
 | Omron B3F-4055 | 12 × 12 tactile button, standby | 1 | €0.48 (DigiKey) |
 | Bourns PEC11R-4215F-S0012 | spare encoder, 12 pulses per turn: it takes [`steps_per_notch = 1`](controls.md#volume-bourns-pec11r-encoder), the part bought 2 | option | £1.47 excl. VAT ([Farnell UK](https://uk.farnell.com/bourns/pec11r-4215f-s0012/incremental-encoder-2ch-12pulse/dp/2474845), seen in a search result of 2026-12-27, page not opened) |
 
-€3.5 to 4.2 for the three switches, excl. shipping; €0.48 without Snooze. The standby cap is printed.
+€3.5 to 4.2 for the three switches, excl. shipping; €0.48 without Snooze. They are soldered by hand on the boards below or on
+strip board. The standby cap is printed.
 
 ## Standby button board, JLCPCB
 
-First choice for the standby circuit, **not ordered yet**: [files and steps](../../hw/pcb/standby/README.md). Its B3F-4055 comes
-soldered, so the one above is not needed then. Strip board stays the way to do it by hand.
+First choice for the standby circuit, **not ordered yet**: [files and steps](../../hw/pcb/standby/README.md). Ordered
+**bare**: the switch above and the wires are soldered by hand
+([D-72](../DECISIONS.md#d-72--button-boards-ordered-bare-wires-soldered-on-them-2027-01-02-decided)). Strip board stays the way to do
+it without an order.
 
-| Reference | Item | Per board |
+| Item | Per order, or per radio | Price |
 |---|---|---|
-| Board 34 × 24 × 1.6 mm, two layers | assembled on one face | 1 |
-| Omron B3F-4055, LCSC C84931 | 12 × 12 tactile button | 1 |
-| JST SM02B-SRSS-TB(LF)(SN), LCSC C160402 | SH header, 2 pins, side entry | 1 |
-| JST SHR-02V-S housing with SSH-003T-P0.2-H contacts, or a ready-made SH cable | cable to the bridge board | 1 cable, 25 cm |
+| Board 34 × 24 × 1.6 mm, two layers, LeadFree HASL, no assembly | 10 | about €6 the ten, **estimated** |
+| Cable to the bridge board: JST SHR-02V-S housing with two AWG 28 wires, bare at the other end; or a ready-made SH cable, cut | 1 cable, 25 cm | not read |
+
+The estimate is the price of ten bare bridge boards with the same finish, €5.87 on the JLCPCB quote of the project on 2027-01-02,
+without shipping: to be checked on the quote of this board. Assembled with its switch: €24 to 27, estimated too.
 
 ## Snooze button board, JLCPCB
 
-**[Snooze]** First choice for the snooze circuit, **not ordered yet**: [files and steps](../../hw/pcb/snooze/README.md). Its two D2F-01F
-come soldered, so the ones above are not needed then. Strip board stays the way to do it by hand.
+**[Snooze]** First choice for the snooze circuit, **not ordered yet**: [files and steps](../../hw/pcb/snooze/README.md). Ordered
+**bare** too: the two switches above and the wires are soldered by hand.
 
-| Reference | Item | Per board |
+| Item | Per order, or per radio | Price |
 |---|---|---|
-| Board 70 × 46 × 1.6 mm, two layers | assembled on one face | 1 |
-| Omron D2F-01F, LCSC C403989 | micro switch | 2 |
-| JST SM03B-SRSS-TB(LF)(SN), LCSC C160403 | SH header, 3 pins, side entry | 1 |
-| JST SHR-03V-S housing with SSH-003T-P0.2-H contacts, or a ready-made SH cable | cable to the bridge board | 1 cable, 25 cm |
+| Board 70 × 46 × 1.6 mm, two layers, LeadFree HASL, no assembly | 10 | about €6 the ten, **estimated** the same way; €33 to 36 assembled, estimated too |
+| Cable to the bridge board: JST SHR-03V-S housing with two AWG 28 wires, the third pin empty, bare at the other end; or a ready-made SH cable, cut | 1 cable, 25 cm | not read |
 
 ## Amazon
 
@@ -283,7 +285,7 @@ What changes for the [drawer of the Amp4](enclosure-a.md#the-radio-without-a-bat
 | M2.5 × 10 screw, head Ø4.5 at most: Luckfox | 3 | [Audiophonics 13504](https://audiophonics.fr/en/button-head-screw/tbhc-buttonhead-screw-iso-7380-steel-109-black-m25x10mm-x10-p-13504.html), button head, bag of 10, last items. Its head is not on the page: **to be measured**. Otherwise a cap screw DIN 912, head Ø4.5: [Accu SSCF-M2.5-10-A2](https://accu-components.com/fr/vis-a-tete-cylindrique-a-douille-metrique/3806-SSCF-M2-5-10-A2), price not read | €1.40 incl. VAT the bag |
 | Supple AWG 22 wire, red and black, 150 mm each, two heat-shrink sleeves | 1 | the kind of [Battery to amp](#battery-to-amp) | not read |
 | Ready-made JST SH 1.0 mm leads, AWG 28, 305 mm, a contact at each end: 6 for the 5 V, 3 for the USB, 5 for the encoder, 2 for Standby. Cut in two for the short ones | 12 | JST [ASSHSSH28K305](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/ASSHSSH28K305/6009453), DigiKey, 20,990 in stock; €0.61 for one | €6.34 incl. VAT |
-| JST SH housings of 2, 4, 5 and 6 pins for these leads | 2 of 2 pins, one at each end of the Standby cable; 1 of the others | DigiKey, in stock: [SHR-02V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-02V-S-B/759866) 67,723, [SHR-05V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-05V-S-B/759869) 9,067, [SHR-06V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-06V-S-B/759870) 459. **[SHR-04V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-04V-S-B/759868), for the USB: none**, 2,000 expected on 2027-01-18 | €0.60 |
+| JST SH housings of 2, 4, 5 and 6 pins for these leads | 1 of each: the Standby wires are soldered at their other end | DigiKey, in stock: [SHR-02V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-02V-S-B/759866) 67,723, [SHR-05V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-05V-S-B/759869) 9,067, [SHR-06V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-06V-S-B/759870) 459. **[SHR-04V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-04V-S-B/759868), for the USB: none**, 2,000 expected on 2027-01-18 | €0.48 |
 | Female housing 1×3, 2.54 mm, with three contacts: 5 V on the Luckfox | 1 | [Bridge board](#bridge-board) gives the kind | in the wiring line |
 
 Not bought for that radio: the UPS module and its cells, the 12.6 V adapter, the fuse, its holder and its
@@ -303,8 +305,8 @@ enclosure is in [enclosure-a.md](enclosure-a.md#bodies-without-an-option).
 | Light sensor | the GY-302 module | **€2.40** |
 | Both | | **€7.26 to 7.88** |
 
-With the [ordered Snooze board](#snooze-button-board-jlcpcb), the board and its cable are what is left out, in place of the two
-D2F-01F: no price read for them.
+The [ordered Snooze board](#snooze-button-board-jlcpcb) and its cable are left out as well: about €6 for ten boards, estimated,
+so not counted here; no price read for the cable.
 
 Nothing is taken off for the rest: the bag of 100 inserts, the strip board and the two spools are bought anyway, and the
 wires, the housings, the tape and the glue have no price read. The pad and the stop are 37 g of filament, solid. The
@@ -336,7 +338,7 @@ AMP Pro: about €45 less. The budget still counts the Amp4, but the prototype s
 AMP Pro, already in hand, and tries the Amp4 when it arrives (D-28).
 
 [Radio without a battery](#radio-without-a-battery), Amp4: €375, less €46 of module and cells, €10 of adapter and
-€7 of fuse and wires, plus €29.50 for the parts above: **about €342**, without shipping nor the AWG 22 wire, whose
+€7 of fuse and wires, plus €29.38 for the parts above: **about €341**, without shipping nor the AWG 22 wire, whose
 price is not read. The parts of the Snooze button are still counted in it: see [Options](#options).
 
 ## Links

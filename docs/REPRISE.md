@@ -498,9 +498,9 @@ State as of 2027-01-02.
 ## Waiting on the human
 - Next radio, SQ-232 to SQ-236 merged, nothing of it ordered nor tried. The Amp4 is
   measured (SQ-248), and nothing read on it holds the order of the bridge board:
-  [Before ordering](../hw/pcb/bridge/README.md#before-ordering). To measure: the Snooze cable (before its
-  board), and for the mains drawer the jack, its adapter and the rest of
-  [SQ-233](tasks/SQ-233.md#closing).
+  [Before ordering](../hw/pcb/bridge/README.md#before-ordering). The Standby and Snooze boards are
+  ordered bare, ten of each (SQ-251), with no cable to measure first. To measure: for the mains drawer
+  the jack, its adapter and the rest of [SQ-233](tasks/SQ-233.md#closing).
 - Not yet: the mains drawer printed before its measurements; a body without Snooze printed before
   SQ-240 and point 1 of [SQ-245](tasks/SQ-245.md); a speaker connected before the first power-up
   has passed.

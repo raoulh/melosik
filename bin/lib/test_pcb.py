@@ -174,6 +174,19 @@ class Fab(Tree):
         self.assertIn("fab/old-bom.csv: not a file to order", errors)
         self.assertRegex(errors[-1], "b-gerbers.zip: broken")
 
+    def export(self, *placement):
+        head = "Ref,Val,Package,PosX,PosY,Rot,Side\n"
+        self.write("out/gerbers/b.gtl", self.gerber("d"))
+        self.write("out/parts.csv", "Reference,Value,Footprint,LCSC\nR1,10k,R_0603,C25804\nJ1,wires,Wires_2x,\n")
+        self.write("out/placement.csv", head + "".join(f"{p}\n" for p in placement))
+        by_hand, errors = pcb.write_fab("b", self.wt / "out")
+        return by_hand, errors, sorted(p.name for p in (self.wt / "out/fab").iterdir())
+
+    def test_a_board_without_a_part_to_place_is_ordered_bare(self):
+        placed_too = self.export("R1,10k,R_0603,1.0,-2.0,0.0,top")
+        self.assertEqual(placed_too, (["J1"], [], ["b-bom.csv", "b-cpl.csv", "b-gerbers.zip"]))
+        self.assertEqual(self.export(), (["J1", "R1"], [], ["b-gerbers.zip"]))
+
     def test_an_export_without_gerbers_orders_nothing(self):
         self.assertEqual(pcb.write_fab("b", self.wt)[1], ["nothing to order: the export failed"])
 

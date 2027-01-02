@@ -98,29 +98,33 @@ Mechanical principle:
 | Cap | printed, Ø11, flush with the lowest edge of its hole; a flange keeps it in the body | `hw/cad/params.py` |
 | Hole | Ø12, 0.5 mm around the cap | `hw/cad/params.py` |
 | Position | X 179, Y 102 | params.py |
-| Circuit | board 34 × 24 × 1.6 mm, [ordered assembled](../../hw/pcb/standby/README.md) or cut from strip board, held by 2 M3 × 6 screws from below | params.py |
+| Circuit | board 34 × 24 × 1.6 mm, [ordered bare](../../hw/pcb/standby/README.md) or cut from strip board, held by 2 M3 × 6 screws from below | params.py |
 | Price | €0.48 | DigiKey, Dec 2026 |
 
 ## The two button circuits
 
 Two ways to make them, same places and same switches:
 
-- **Ordered, first choice**: a printed circuit assembled at JLCPCB, switches included, every part on its upper face, with a JST SH
-  plug for the cable: [hw/pcb/standby](../../hw/pcb/standby/README.md) and [hw/pcb/snooze](../../hw/pcb/snooze/README.md), files
-  to send and steps to order. None has been ordered yet.
-- **By hand**: a piece of strip board, cut, drilled and wired as below. No plug: the wires are soldered on it.
+- **Ordered, first choice**: a bare printed circuit made at JLCPCB; the switches and two wires are soldered by hand, every joint on
+  its lower face: [hw/pcb/standby](../../hw/pcb/standby/README.md) and [hw/pcb/snooze](../../hw/pcb/snooze/README.md), file
+  to send, steps to order, to solder and to check. None has been ordered yet.
+- **By hand**: a piece of strip board, cut, drilled and wired as below.
 
-The plugs of the ordered boards, in the 3D model with their cable and the terminals below:
+In both, the wires are **soldered on the circuit** and have a plug at the bridge board only.
+
+The wires of the ordered boards, in the 3D model with their loops and joints:
 
 | | Snooze | Standby |
 |---|---|---|
-| Header | 3 pins, JST SM03B-SRSS-TB | 2 pins, JST SM02B-SRSS-TB: neither cable enters the other |
-| Pins, from the left | GND, SNOOZE, GND | STANDBY, GND |
-| Place | in the window of the stop, centred at X 21.2, its mouth at Y 1.5 | at the front edge, centred at X 22.5 |
-| Cable | forward, then down through a slot of the board, X 17.7 to 24.7, Y -6 to 0 | forward, then down in front of the board |
+| Plug, bridge side | 3 pins, JST SHR-03V-S: GND, SNOOZE, GND | 2 pins, JST SHR-02V-S: STANDBY, GND. Neither enters the socket of the other |
+| Wires | **2**: pin 2, and pin 1 or 3. The switches are in parallel; the third pin only tells the two plugs apart | 2 |
+| Pads, Ø2.4, hole 0.8 | in the window of the stop: SNOOZE 2 at (22.3, 1.75), GND 1/3 at (22.3, -1.75) | right of the switch: STANDBY 1 at (21.0, 7.1), GND 2 at (21.0, 3.6) |
+| Relief holes, Ø1.5 | 4 mm to the left of each pad | 4 mm to the right of each pad |
 
-The plug of snooze goes in **before** the stop is screwed on, which then covers it: afterwards, the cable comes out at
-its other end only.
+Each wire comes from below, up through its relief hole with its insulation, over the upper face, then down into its pad, where it
+is soldered below and cut to 2 mm: a pull stops at the hole, not at the joint. AWG 26 to 30, insulation of 1.3 mm at most
+([sizes and sources](../../hw/pcb/standby/README.md#the-holes-of-the-wires)). Switches first, then wires, then the
+ohmmeter at the plug.
 
 Places in mm, **seen from above**, the side of the switches,
 the front of the radio at the bottom; X to the right, Y to the rear. Sizes and screw holes come from
@@ -138,7 +142,7 @@ drawings of the Omron datasheets ([D2F](https://omronfs.omron.com/en_US/ecb/prod
 | Pins | 3 per switch, 5.08 apart on Y 0, holes Ø1.2: X ±15.13, ±10.05, ±4.97 | 4, holes Ø1.2, at ±6.25 in X and ±2.5 in Y from the centre |
 | Pegs | none on the D2F-01F | 2 × Ø1.8 holes at ±4.5 in Y from the centre, for pegs of Ø1.6 |
 | To GND | the outer pin of each switch, COM | the two rear pins |
-| To the header | the middle pin of each, NO, both joined: Snooze | the two front pins: Standby |
+| To the signal wire | the middle pin of each, NO, both joined: Snooze | the two front pins: Standby |
 | Left free | the inner pin of each, NC | |
 
 - **D2F**: its COM pin is on the side of the plunger, and C, NO and NC are moulded on its case: read them before
@@ -169,7 +173,7 @@ Order of the stack, from the top down. The screws come from below, into the inse
 
 - The frame of the stop, 6.4 mm high, lies on the snooze circuit. On the upper face, joints and wires stay in its
   window: X ±26, Y ±9. Everything else goes below, clear of the four heads. The pins stand out by 2.5 mm at
-  most there: 3.5 +0.4 in the Omron drawings, through a board of 1.44, the thinnest of 1.6 ±10 %.
+  most there, the wires by 2: 3.5 +0.4 in the Omron drawings, through a board of 1.44, the thinnest of 1.6 ±10 %.
 - The upper face of the standby circuit stays bare around its two screw holes, over the Ø8.6 of the bosses.
 - Screw left in the insert hole: 5.4 mm for snooze and 4.4 mm for standby, less if the boards are thicker than 1.6; the
   holes are 6.7 deep.
@@ -201,9 +205,9 @@ off ([Buttons and encoder](../../src/bridge/README.md#buttons-and-encoder)).
 - **No 3V3 nor 5V on the header**: plugged the wrong way round, the controls do not work and nothing is
   damaged. Mark GND on the plug and on the board.
 - One GND wire comes up to the encoder: to the middle lug of its three (common) and to one lug of the
-  click. Two bridges of 10 cm go on to standby and to snooze. The ordered boards need no bridge: their
-  cables bring GND from the bridge board, once that one has the same JST SH plugs. With header J2, cut one end of each
-  cable and wire it there: STANDBY to pin 5, SNOOZE to pin 4, GND to pin 6; one of the two GND of snooze is enough.
+  click. Two bridges of 10 cm go on to standby and to snooze. The ordered boards need no bridge: each has its own
+  two wires, signal and GND, to the JST SH plugs of the ordered bridge board. With header J2, the same two wires go there instead:
+  STANDBY to pin 5, SNOOZE to pin 4, GND to pin 6.
 - Clockwise, A changes before B (Bourns datasheet). An encoder that turns the volume the wrong way is set by
   `reversed` in [`[inputs.knob]`](../software/config.md#inputscontrol-absent-control-missing): no wire is swapped.
 - Without the bridge there is no button; the touchscreen still does everything.

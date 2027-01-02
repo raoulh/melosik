@@ -286,7 +286,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <tr><th>Equalization</th><td class="best">built-in DSP</td><td class="best">built-in DSP, settings from the TI PPC3 tool</td><td>software only</td><td>software only</td><td>software only</td></tr>
         <tr><th>Linux driver</th><td class="best">the HiFiBerry DAC+ one (pcm512x)</td><td class="best">tas5805m, in the kernel since 2022</td><td>ma120x0p, Raspberry Pi kernel only: to port</td><td>to check for the DAC module</td><td class="best">max98357a, in the kernel</td></tr>
         <tr><th>Price</th><td>€84.90 at Audiophonics</td><td class="best">about $20</td><td>$39 to 42</td><td>€16.90 for the amp, plus the DAC</td><td class="best">€5 to 10</td></tr>
-        <tr><th>Status</th><td class="best">proposed</td><td>cheaper alternative</td><td>alternative, from 9 V</td><td>ruled out</td><td>fallback if PoE takes priority</td></tr>
+        <tr><th>Status</th><td class="best">for the radio without a battery</td><td>cheaper alternative</td><td>amp of the first radio, from 9 V</td><td>ruled out</td><td>fallback if PoE takes priority</td></tr>
       </tbody>
     </table>
   </div>
@@ -297,7 +297,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
     <p><b>What is ruled out at Audiophonics.</b> The ES9038Q2M DAC and Wondom TPA3110 amp pair needs two boards, an analog link and software equalization. The Wondom JAB boards (ADAU1701 DSP and Bluetooth) take an analog input and 12 to 26 V: they are too big and duplicate functions.</p>
     <p><b>Speaker.</b> Dayton Audio RS100-4 at Audiophonics: Ø 10 cm, 4 Ω, 87 dB, 80 Hz to 20 kHz, €47.90. The ND91-4 first planned is no longer in stock. The RS100-4 reaches 20 kHz, which matters for a single full-range driver. The cheaper TCP115-4 stops at 5 kHz and would only suit a 2-way.</p>
     <p><b>Passive radiator.</b> Dayton DMA105-PR at Audiophonics, €12.90, last units. Its 54 cm² area and its travel give 49 cm³ of displaced volume, more than three times that of the RS100-4, and its mass is adjustable. In the roughly 1.1 L chamber of enclosure A, tuning lands near 70 Hz by a simple calculation, to be confirmed in simulation. Sealed, without a radiator, the cutoff would rise to about 130 Hz.</p>
-    <p class="note">Prices noted in December 2026. The Amp4 costs €84.90 at Audiophonics, against $64.90 at HiFiBerry. The AMP Pro price is the Innomaker site's, excluding shipping. None of these boards has been tried on a Luckfox.</p>
+    <p class="note">Prices noted in December 2026. The Amp4 costs €84.90 at Audiophonics, against $64.90 at HiFiBerry. The AMP Pro price is the Innomaker site's, excluding shipping. The AMP Pro plays in the first radio; the Amp4 is the second amp of the project, not tried yet.</p>
   </div>
 </section>
 
@@ -682,7 +682,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
           <tbody>
             <tr><td>Luckfox LF40-720720-ARK screen</td><td>glass 84 × 84, active area 72 × 72, ribbon at the bottom over 15, adapter 35 × 21, 3.34 thick</td><td>Luckfox drawing; thickness measured on the part</td></tr>
             <tr><td>Luckfox Pico Ultra W</td><td>50 × 50 × 18.2, RJ45 and USB-A on one edge, USB-C opposite, Ø2.7 holes at 45.1 spacing</td><td>Luckfox 3D model</td></tr>
-            <tr><td>HiFiBerry Amp4</td><td>65 × 56, 13.9 above the board, 7 connector below, 12 spacers supplied</td><td>HiFiBerry 3D model</td></tr>
+            <tr><td>HiFiBerry Amp4</td><td>65 × 56, 13.9 above the board, 7 connector below, 12 spacers in the model</td><td>HiFiBerry 3D model</td></tr>
             <tr><td>UPS 3S module</td><td>60 × 107.5 × 24 with the cell holder and the parts below, Ø2.9 holes at 52 × 99.1</td><td>measured on the part, 2026-12-27</td></tr>
             <tr><td>Dayton RS100-4</td><td>flange Ø98, cutout 77.2, 50 behind the front, magnet Ø70, 6 screws on Ø90</td><td>Dayton datasheet and 3D model</td></tr>
             <tr><td>Dayton DMA105-PR</td><td>square flange 104, cutout 98, 52 deep with the nut, travel about 9</td><td>Dayton datasheet</td></tr>
@@ -706,6 +706,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
           <li>The encoder, its click, snooze and standby plug onto the USB to I2S bridge board with one 6-pin connector: five inputs of its RP2040 and a common ground, with the pull-ups inside the chip and no resistor to solder. The bridge sends them to the Luckfox over the USB cable that already carries the sound. This connector is plugged with the drawer fully out, on wires of 250 mm.</li>
           <li>These pull-ups let 41 to 66 µA through a contact, less than the 1 mA that Omron gives as a minimum for the D2F: the snooze pad is to be tried on the bench before closing.</li>
           <li>The 12.6 V jack and the switch supplied with the UPS module are on 15 cm cables: they mount on the drawer plate, the jack in the niche of the rear cap, the switch behind the cap, which comes off to reach it.</li>
+          <li>A radio without a battery takes another drawer, in the same enclosure: a 12 V jack at the same place, the Amp4, the bridge board on it, the Luckfox above. The amp feeds the rest with the 5 V of its header, and no fuse is needed: the adapter limits its own current at 4.5 A, and the jack carries 5 A. A power cut stops that radio, alarm included.</li>
           <li>The Wi-Fi antenna is external, on an IPEX socket: glue it against the right wall.</li>
           <li>The passive radiator is mounted on the chamber back first; the back is then held by six screws and sealed with sealant. The speaker comes last, from the front, and its 77 mm cutout lets the wadding through.</li>
         </ul>
@@ -973,7 +974,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <tr><th>Controls</th><td>Clickable encoder knob, standby button, snooze pad</td></tr>
         <tr><th>Sensors</th><td>Ambient light to switch to a night clock on a black background (amber, dimmed white or red, selectable), backed-up RTC</td></tr>
         <tr><th>Battery</th><td>3×18650 in series on a UPS Module 3S (Waveshare, or the same board sold by LAFVIN), about 32 Wh. Regulated 5 V output for the board and the screen, 9 to 12.6 V output for the amp (2 A according to Waveshare), seamless switchover, I2C gauge (INA219). Cells without a protection circuit, 67 mm at most</td></tr>
-        <tr><th>Power</th><td>12.6 V 2 A mains adapter. PoE only in a version without battery, to be decided</td></tr>
+        <tr><th>Power</th><td>12.6 V 2 A mains adapter. Without a battery: a 12 V 3 A adapter and the Amp4, which feeds the rest in 5 V; PoE inside only if a small module fits</td></tr>
         <tr><th>Enclosure</th><td>3D-printed, 3 mm walls: matt PLA for the first prototype, PETG or ASA to be chosen for the final one. Body in one piece with the partition, separate black face, chamber back screwed and sealed, electronics drawer removable from the back behind a magnetic rear cap, plinth on four stick-on feet, M3 inserts</td></tr>
       </tbody>
     </table>
@@ -1014,6 +1015,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         </tbody>
         <tfoot><tr><td>Total</td><td class="num">375 €</td></tr></tfoot>
       </table>
+      <p class="note">Without a battery: about €342, with a 12 V 3 A adapter (€16.90) and its 5 A jack (€3.46) in place of the module, its cells, its charger and its fuse. Shipping and the two 12 V wires are not counted.</p>
       <p class="note">Noted prices: the RS100-4 and the DMA105-PR at Audiophonics (€47.90 and €12.90), the LAFVIN UPS module on Amazon (€28, without cells), the encoder and the volume knob at Audiophonics (€3 and €5.90), the Omron switches at DigiKey or TME (about €4 for the three), the inserts at 3DJake, the magnets at supermagnete, the feet at Reichelt and most of the screws and standoffs at Audiophonics (about €28; the M2.5 screws have no price yet), the fuse, its holder and the sleeve at Reichelt, the wires at UUGear. The filament is estimated from a matt PLA at €29.99 a spool at 3DJake. The other prices are estimates, to be confirmed before ordering. The bridge is counted as the board built by hand; the one to order, not ordered yet, is not in the total. The prototype starts with an Innomaker AMP Pro already in hand; the budget counts the Amp4. With the Louder Raspberry HAT instead of the Amp4, the total drops by about €65, and by about €45 with the Innomaker AMP Pro.</p>
     </div>
     <div class="stack">
@@ -1022,7 +1024,7 @@ ul.plain { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: colum
         <li><b>The enclosure.</b> A to validate the electronics and the acoustics, then B if the strip screen appeals. Only A has a dimensioned layout plan; B and C remain to be redone with the same boards.</li>
         <li><b>The Lyra screen.</b> The Lyra Ultra W only has a DSI connector, and the Luckfox LF40-720720-ARK screen is RGB. Moving to the RK3506 will need a 720×720 DSI screen, still to be found. Both boards share the same format, so the enclosure does not change.</li>
         <li><b>Smoothness without a GPU.</b> A Slint bench on the Pico Ultra: page swipe and a list with covers at 720×720. Below about 40 fps, move to the RK3566.</li>
-        <li><b>PoE or battery.</b> The Luckfox PoE module only supplies 5 V and 12.5 W, too little for a 12 V amp. With a battery, the device uses a mains adapter. Without a battery, PoE remains possible through a 12 V PoE splitter, or at 5 V with a MAX98357A (3 W, no DSP) or the Infineon board with a boost converter (7 W, uncertain stock).</li>
+        <li><b>PoE without a battery.</b> The radio without a battery runs on a 12 V adapter. The Luckfox PoE module only supplies 5 V and 12.5 W, too little for a 12 V amp. PoE remains possible through a 12 V PoE splitter, or at 5 V with a MAX98357A (3 W, no DSP) or the Infineon board with a boost converter (7 W, uncertain stock).</li>
         <li><b>The Amp4 under 12 V.</b> The battery goes down to 9 V, and HiFiBerry advises 12 to 20 V. Check that the board holds over the whole discharge, otherwise take the Innomaker AMP Pro, rated from 9 V, or the Louder Raspberry HAT.</li>
         <li><b>The RV1106 audio output.</b> The I2S0 bus comes out on pins 64 to 71 of the Pico Ultra W, where a user has already wired a MAX98357. Check that it stays free once the RGB screen is wired.</li>
         <li><b>2.4 GHz Wi-Fi only.</b> Enough for FLAC, to be validated in a busy radio environment.</li>

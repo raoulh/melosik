@@ -9,9 +9,10 @@ from pathlib import Path
 from build123d import Compound, export_step
 
 import check
+import mains_envelopes
 from envelopes import ENVELOPES
 from params import *
-from parts import BODIES, PARTS, PRINTED, kept
+from parts import BODIES, MAINS_PARTS, PARTS, PRINTED, kept
 from render import mesh, render
 from shapes import FAR, Pos, box
 
@@ -102,6 +103,38 @@ VIEWS = {
     "top-section": ((*PARTS, *SCREEN, *SPEAKER, *BOARDS), 0, 89, cut_top),
 }
 
+MAINS_BOARDS = ("amp4", "amp4-screws", "bridge", "luckfox", "luckfox-plug", "power-plug", "usb-joints", "jack",
+                "jack-nut", *(f"luckfox-screw-{name}" for name in LF_HOLES))
+MAINS_WIRING = ("supply-wires", "power-wires", "usb-wires", "button-wires")
+MAINS_OWN = ("drawer-mains", "amp-post")
+MAINS_APART = {
+    "jack": (0, -60, 0), "jack-nut": (0, 40, 0), "amp-post": (0, 0, 20),
+    "amp4": (0, -90, 0), "amp4-screws": (0, -90, 40), "bridge": (0, -90, 50),
+    **{name: (0, 0, 60) for name in ("luckfox", "luckfox-plug", "power-plug", "usb-joints")},
+    **{f"luckfox-screw-{name}": (0, 0, 90) for name in LF_HOLES},
+}
+
+
+def explode_mains(name, shape):
+    return Pos(*MAINS_APART.get(name, (0, 0, 0))) * shape
+
+
+# The drawer of the radio without a battery.
+MAINS_VIEWS = {
+    "mains-drawer": ((*MAINS_OWN, *MAINS_BOARDS, *MAINS_WIRING), 30, 30, None),
+    "mains-right": ((*MAINS_OWN, *MAINS_BOARDS, *MAINS_WIRING), 300, 25, None),
+    "mains-left": ((*MAINS_OWN, *MAINS_BOARDS, *MAINS_WIRING), 75, 15, None),
+    "mains-computer": ((*MAINS_OWN, *MAINS_BOARDS, *MAINS_WIRING, "computer-plug"), 305, 35, None),
+    "mains-back": ((*MAINS_OWN, *MAINS_BOARDS), 150, 20, None),
+    "mains-under": ((*MAINS_OWN, *MAINS_BOARDS), 30, -35, None),
+    "mains-bare": (MAINS_OWN, 30, 30, None),
+    "mains-exploded": ((*MAINS_OWN, *MAINS_BOARDS), 35, 25, explode_mains),
+    "mains-jack-section": (("drawer-mains", "jack", "jack-nut", "supply-plug", "rear-cap", "amp4"), 270, 0,
+                           cut_at(d.JACK_MAINS["x"])),
+    "mains-open": ((*(name for name in OPENED if name not in ("drawer", "amp-spacer", "jack-key")), *MAINS_OWN,
+                    *MAINS_BOARDS), 150, 22, None),
+}
+
 
 # Of each other body, without the parts it leaves out.
 BODY_VIEWS = ("top", "body-inside", "controls-section", "snooze-section")
@@ -115,14 +148,18 @@ def views(parts, folder):
         for view in BODY_VIEWS:
             names, *how = VIEWS[view]
             draw(mine, (kept(name, dict.fromkeys(names)), *how), folder / f"a-{name}-{view.removeprefix('body-')}.png")
+    bought = {**mains_envelopes.ENVELOPES, "computer-plug": mains_envelopes.computer_plug}
+    parts = parts | {name: part.shape() for name, part in MAINS_PARTS.items()}
+    for view in MAINS_VIEWS:
+        draw(parts, MAINS_VIEWS[view], folder / f"a-{view}.png", bought)
 
 
-def draw(parts, view, path):
+def draw(parts, view, path, bought=ENVELOPES):
     names, azimuth, elevation, change = view
-    colours = {name: COLOURS[i % len(COLOURS)] for i, name in enumerate(PARTS)}
+    colours = {name: COLOURS[i % len(COLOURS)] for i, name in enumerate([*PARTS, *MAINS_PARTS])}
     shown = []
     for name in names:
-        shape = parts[name] if name in parts else ENVELOPES[name]()
+        shape = parts[name] if name in parts else bought[name]()
         shape = change(name, shape) if change else shape
         if shape.solids():
             shown.append((*mesh(shape), colours.get(name, BOUGHT)))
@@ -135,7 +172,7 @@ def main():
     folder = Path(sys.argv[1])
     folder.mkdir(parents=True, exist_ok=True)
     parts = {name: part.shape() for name, part in PARTS.items()}
-    for name, part in PRINTED.items():
+    for name, part in {**PRINTED, **MAINS_PARTS}.items():
         check.write_stl(folder, name, part.flat())
         export_step(part.flat(), str(folder / f"a-{name}.step"))
     export_step(Compound(label="enclosure-a", children=list(parts.values())),

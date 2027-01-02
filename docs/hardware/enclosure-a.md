@@ -28,7 +28,7 @@ Positions of bought parts are in [dims.py](../../hw/enclosure-a/dims.py), those 
 | Chamber | left, X up to the partition at 109 to 112 | 1.31 L gross, 1.11 L net once the envelope of the speaker is taken out (0.20 L, an upper bound read on its STEP file) |
 | Passive radiator | on the chamber back, centre X 56, Z 60 | faces the rear cap |
 | Screen | front right, centre X 159.5, Z 62 | 84 mm glass in the face, 74 mm window |
-| Electronics | right of the partition, on the drawer | from the bottom: UPS module, tray 1 with the amp, bridge board on the header of the amp, tray 2 with the Luckfox |
+| Electronics | right of the partition, on the drawer | from the bottom: UPS module, tray 1 with the amp, bridge board on the header of the amp, tray 2 with the Luckfox. Without a battery: [another drawer](#the-radio-without-a-battery) |
 | Top | in the body | snooze pad (148, 52), volume knob (148, 102) in its dish, standby (179, 102) with its flush printed cap, light hole (117, 102), as (X, Y) |
 | Rear | cap from Y 125 | grille of 283 holes, 16 cm², in front of the radiator; niche X 126 to 201 around the jack and the ports; the switch is behind the cap, X 216.5, Z 58 |
 
@@ -444,6 +444,8 @@ read 2026-12-24, which also gives the two temperatures). A real print is lighter
 | `a-drawer` | 113.7 × 133.8 × 106.4 | 162 | rear plate | none |
 | `a-amp-spacer` | 8.0 × 8.0 × 12.0 | 0.5 | end | none |
 | `a-jack-key` | 14.0 × 16.0 × 3.4 | 0.6 | face turned to the front of the drawer | none |
+| `a-drawer-mains`, [without a battery](#the-radio-without-a-battery), instead of `a-drawer` and `a-amp-spacer` | 113.7 × 133.8 × 81.0 | 115 | rear plate | none |
+| `a-amp-post`, with that drawer | 6.0 × 5.6 × 11.0 | 0.3 | end | none |
 | `a-chamber-back` | 123.1 × 138.6 × 9.5 | 34 | rear face | none |
 | `a-plinth` | 136.0 × 110.0 × 5.0 | 69 | underside | none |
 | `a-speaker-ring` | 104.0 × 104.0 × 6.0 | 23 | back | none, 6.2 mm bridges over the screw heads |
@@ -498,7 +500,8 @@ head goes up to the cone by itself.
 
 The Snooze button and the light sensor are options, each on its own (D-67). The top of a radio without one is closed there,
 as thick as the rest: nothing is drilled nor blanked. Four bodies, **one to print**; every other part is the same for all, and
-the standby button and the encoder are in all of them.
+the standby button and the encoder are in all of them. Each takes either drawer, with a battery or
+[without](#the-radio-without-a-battery).
 
 | File | Snooze | Light sensor | Mass, solid (g) |
 |---|---|---|---|
@@ -974,6 +977,7 @@ Parameters are in `hw/cad/params.py`.
 | Peg and magnet | `a-rear-cap`, one peg, and `a-drawer`, one of its sockets | goes in without forcing, magnet flush, the pull is enough | `CAP_PEG`, `MAGNET_SEAT` |
 | Luckfox standoff Ø5.2 | `a-drawer`, one standoff with its tray and its piece of plate | wall complete, the M2.5 screw passes, no break when tightened | `LF_STANDOFF`, `M25` |
 | **Slide of the jack, before the whole drawer**: validated by the human on 2026-12-30, no figure noted | `a-drawer`, a block 30 × 27 mm around the jack, rear face on the bed, 11 mm high, with a whole `a-jack-key`: 16 min and 5 g in all | the flange goes to the bottom of its pocket, its metal ring through the lip; the key slides in by hand and goes to its end, held there with a finger: in the drawer the UPS module does it; the jack does not turn; the plug of the charger goes home; **a pull of 4 kg on the plug, then twenty plugs and unplugs**: nothing moves, no white line, no crack | `JACK_SEAT`, `JACK_KEY` |
+| **12 V jack, before the whole `a-drawer-mains`: not printed yet** | `a-drawer-mains`, a block 31 × 29 mm around the jack, rear face on the bed, 20 mm high: 7.5 g printed solid | the flange goes to the bottom of its pocket; the washer and the nut go on by hand, then with a socket, the body of the jack held from inside; the plug of the 12 V adapter goes in to its end and its grip does not touch the nut; **a pull of 4 kg on the plug, then twenty plugs and unplugs**: the jack neither moves nor turns; the iron reaches the two tags | `JACK_SEAT_MAINS`, `HOLE_ALLOWANCE` |
 | UPS rails and both slits | `a-drawer`, the slits with 20 mm of rear plate and of rails | the rear edge of the board enters its slit and lies flat, that of the plate of the cells enters the one above | `UPS_RAILS`, `UPS_SLOT`, `CELL_PLATE` |
 | Wall of 1.4 mm at the screw heads of the ring, front over the magnets | `a-speaker-ring`, one pocket of a screw head with 15 mm of ring on each side, printed solid | the wall is closed, no notch on the inner edge; the head goes in without pushing on it; with the magnet in place on its white dot, nothing shows on the front | `RING`, `RING_HEAD`; a grey mark: another coat of white, or the paper instead of the paint |
 | Standby cap | `a-standby-cap`, whole, and `a-body`, 30 × 30 mm of the top around its hole | it slides without rubbing and comes back by itself; it is flush; the finger makes the switch click | `STANDBY_CAP` |
@@ -1302,6 +1306,175 @@ dry fit:
 - the joints and the spread wires: the model keeps for them 4.5 mm in width and 8.2 mm under the
   board, between Y 100 and Y 111 (coordinates of the boards);
 - the tie: 2.5 × 1.3 mm at most.
+
+## The radio without a battery
+
+A second drawer, `a-drawer-mains`, for the HiFiBerry Amp4 on a 12 V adapter: no battery module, no switch, no
+fuse. It goes into any of the [four bodies](#bodies-without-an-option), behind the same rear cap, with the same four screws; its jack, another model, and
+its network socket are at the same places. The body, the face, the cap, the plinth and the drawer of the battery version do
+not change. Supply, budget and measurements: [power.md](power.md#radio-without-a-battery); parts to buy:
+[bom.md](bom.md#radio-without-a-battery).
+
+Printed for it: `a-drawer-mains` and one `a-amp-post`, instead of `a-drawer`, `a-amp-spacer` and `a-jack-key`. The next radio
+(D-68) has no Snooze button and keeps the light sensor: its body is `a-body-no-snooze`, without `a-snooze-pad` nor
+`a-snooze-stop`. Do not print that body yet: the height of its [slot for the light sensor](#places-for-the-light-sensor)
+is still drawn at 2.60 mm, for a board of 2.62 mm, and waits for the measurement of a test piece. The other parts are
+those of the [list](#printed-parts).
+
+| From the bottom | Place |
+|---|---|
+| Lower tray | 3 mm thick, 11 mm above the floor of the boards, two ribs under it, three slots for cable ties |
+| Amp4 | 11 mm above that tray, its terminals to the partition, its header to the right wall |
+| Bridge board | on the upper header of the amp, its plugs to the front |
+| Free room | 60 × 25 × 16 mm under the upper tray, at the rear right of the bridge board |
+| Luckfox | on the upper tray, at the height it has in the other drawer |
+
+The right wall has a window of 39 × 27 mm in front of the right edge of the bridge board. With the drawer
+out and the amp in place, a USB-C plug enters the board through its front half, and a stick or a finger
+reaches BOOT and RUN through its rear half. In the closed radio, nothing of that is within reach, and the
+USB plug of the Luckfox comes off before a computer is plugged in: one USB at a time.
+
+**The AMP Pro does not go in this drawer.** Its holes are 4.9 mm further to the left than those of the Amp4, its
+terminals and its jack are elsewhere. The same tray would need eight holes, two sets of posts, and posts in the
+way of its parts. The AMP Pro without a battery would be a third drawer.
+
+### Screws of that drawer
+
+Every head is on top, every nut is in a hexagonal pocket under its tray, kept by a drop of glue: one hand is
+enough.
+
+| Screw | Where | Tool, and clear space around it on the exported mesh |
+|---|---|---|
+| ISO 4762 M3 × 16, four, with four M3 nuts | amp, through the board, its post and the lower tray | 2.5 mm key. Three heads with the Luckfox in place: 4.0 mm at least around a shaft Ø6. Rear right head with the Luckfox taken off, through the Ø8 hole of the upper tray: 1.0 mm around a shaft Ø6; or the short arm of an L key, which turns by 110° with the Luckfox in place |
+| M2.5 × 10, three, with three M2.5 nuts | Luckfox, its front right hole left empty | straight from above, head Ø4.5: 2.2 mm at least |
+| Screws of the six ways of the terminals | amp | blade Ø4, straight from above, drawer out: 5.0 mm at least |
+| ISO 10642 M3 × 8, four, those of the other drawer | rear plate, behind the cap | straight from behind |
+
+Three posts of the amp belong to the drawer. The front right one is a loose part, `a-amp-post`, glued in its
+rim: fixed, it would close the way of the jack, which comes in from the front.
+
+### Jack of that drawer
+
+Same Sky PJ-005A, sizes of its [datasheet](https://www.sameskydevices.com/product/resource/pj-005a.pdf) (rev. 1.09,
+read 2027-01-01). It publishes no panel cut-out: the seat is drawn from the sizes of the part.
+
+| | Jack | Seat |
+|---|---|---|
+| Thread | 5/16″-32, Ø7.94, 5.7 ± 0.2 mm in front of the flange | hole Ø8.2 through a lip of 2.4 mm |
+| Flange | round, Ø10.8 ± 0.3 × 2.5 ± 0.2 mm, no flat | pocket Ø11.3 behind the lip |
+| Washer, then nut | Ø10.9 × 0.5; 10.8 across corners × 2.0 | outer face of the plate, in the niche of the cap |
+| Body and tags | end 15.5 ± 0.5 mm behind the front of the flange | 16.0 mm kept free |
+
+- The lip takes the pull of the plug, the nut takes its push. With the shortest thread, 0.6 mm of it still
+  stands out of the nut.
+- **Nothing stops the jack turning in its seat**: hold its body with pliers from inside while the nut is
+  tightened. The nut is reached with the cap off: the end of a socket of Ø16 (assumed) stops 0.6 mm from the plate,
+  nothing closer on its sides.
+- PLA creeps under a tight nut, which can then work loose. Once the test of the block is good, a small drop of glue
+  across the nut and the end of the thread; no threadlocker before a try on a scrap. After a few weeks, check
+  that the nut is still tight.
+- The plug goes in to its end, [figures](power.md#adapter). Its grip then stops in front of the nut.
+- Print [its block](#test-pieces) first, with the real jack and the real plug.
+
+### Wires of that drawer
+
+Lengths read on the model from one contact to the other, then the length to cut. Colours are a proposal, except
+red for plus and black for minus.
+
+| Wire | From | To | On the model | To cut | Wire and colour |
+|---|---|---|---|---|---|
+| 12 V | tags of the panel jack, soldered and sleeved | supply ways of the amp, bare end or ferrule | 126 mm | 150 mm | AWG 22: red on terminal 1 of the jack, its pin; black on terminal 2, its barrel. Terminal 3 stays free |
+| 5 V | 6-pin JST SH plug of the bridge board | female housing 1×3 on pins 2, 4 (5 V) and 6 (GND) of the Luckfox | 95 mm | 120 mm | AWG 28, three red in two contacts, three black in one |
+| USB | 4-pin JST SH plug of the bridge board | joints under the USB-A of the Luckfox, [as in the other drawer](#route-of-the-usb-cable-of-the-bridge) | 106 mm | 130 mm | AWG 28: D− white, D+ green, GND black. **5 V is not connected there**: the 6-pin plug brings it |
+| Encoder | 5-pin JST SH plug | encoder, under the top | 190 mm | 250 mm | AWG 28: A, GND, B, GND, CLICK |
+| Standby | 2-pin JST SH plug | standby circuit | 190 mm | 250 mm | AWG 28: STANDBY, GND |
+| Light sensor | female housing 1×5 on the Luckfox | sensor | | | [as in the other drawer](#wires-of-the-light-sensor) |
+| Speaker | ways L+ and L− of the amp | flat terminals of the speaker | | 200 mm free beyond the partition | 2 × 0.75 mm² |
+
+- The two 12 V wires lie on the lower tray and are tied through its slots. They leave the terminal to the
+  left.
+- **The order of the ways of the amp is read on the photo of HiFiBerry**, from the front of the drawer: R+,
+  R−, L−, L+, minus, plus. Read it on the board before wiring.
+- **The plugs of 4 and 6 pins carry 5 V. Check them with a meter before the Luckfox is connected**:
+  cables sold with both plugs on exist with the pins in both orders.
+- The housing on pins 2, 4, 6 stands beside that of the sensor: a shift by one pin puts 5 V on GND. Mark pin
+  1.
+- The Snooze plug of 3 pins stays empty on a radio without that button.
+
+### Assembly of that drawer
+
+1. Nuts in their pockets, a drop of glue on each, the screw in place while it sets.
+2. Solder the two 12 V wires on the jack, sleeves on: red on terminal 1, black on terminal 2. The jack from
+   inside, its plug hole first, [into its seat](#jack-of-that-drawer); washer and nut from outside, its body held
+   with pliers.
+3. The loose post in its rim, front right, glued.
+4. The amp on its four posts, from above, then its four screws.
+5. **The free ends of the 12 V wires first, away from the amp**: adapter plugged in, read 12 V and which one is
+   plus with a meter, mark it, unplug the adapter. Only then the wires in their terminal, plus at the rear, tied
+   on the tray. **First power-up here**, on the table, without bridge board nor Luckfox: the 5 V of the header
+   ([measurements](power.md#what-to-measure-on-the-first-amp4)).
+6. The bridge board straight down on the header, its 40 pins engaged; its firmware by the USB-C, amp
+   unpowered.
+7. The USB wires soldered under the Luckfox, board upside down beside the drawer. The Luckfox on its tray,
+   three screws.
+8. The USB plug. Then the 5 V plug on the bridge board: [no short](power.md#no-fuse) between its wires, adapter
+   plugged in, 5 V read with a meter at the Luckfox end, **adapter unplugged again**, and only then the housing
+   on the header.
+9. At the body: screen ribbon, encoder, standby, light sensor, speaker wires in their ways, drawer pulled
+   out. Then the drawer home and its four screws.
+
+Each board comes out without the others, screws aside: the Luckfox upwards, the bridge board 8 mm up then
+forwards under the upper tray, the amp 9 mm up then forwards once the bridge board is off. Only the rear right
+screw of the amp asks for the Luckfox to be taken off, or for the short arm of an L key.
+
+### Clearances of that drawer
+
+Measured on the exported mesh of the drawer, `bin/test <worktree> hw_cad` fails under 1 mm.
+
+| Between | mm |
+|---|---|
+| Bridge board / right wall | 3.0 |
+| Luckfox header housings / drawer | 4.3 |
+| Room of the bridge board and its plugs, up to 17 mm over the amp / right wall | 3.0 |
+| USB wires / drawer | 1.6 |
+| 5 V wires / drawer | 6.5 |
+| Button wires / drawer | 3.0 |
+| Screen ribbon / drawer | 6.7 |
+| USB-C plug, 12.8 × 7 mm, 3 mm of play either way along the depth / window | 1.6 |
+| Stick Ø5 to BOOT or RUN, from the right / window | 2.5 |
+| The same, from the front / drawer | 4.7 |
+| End of the socket Ø16 on the nut of the jack / plate, nothing closer on its sides, at least 0.5 asked | 0.6 |
+| Free room of 60 × 25 × 16 mm / right wall | 2.0 |
+| Loaded drawer / body, all along its way out | 2.7 |
+
+The least distance between any two parts of the loaded drawer is 1.00 mm. The manufacturer's model
+of the Amp4 does not cut the drawer, the posts, the bridge board nor the wires.
+
+### To be measured on the first Amp4
+
+Before the drawer is printed, in this order:
+
+1. **Ground**, a check. Amp unpowered, **the screw of the minus way tightened first**: loose, it makes no contact
+   and nothing beeps. A meter on that screw, then on each of the 40 pins of the header: 6, 9, 14, 20, 25, 30, 34
+   and 39 must beep, and no other. Eight other pins that beep mean that pin 1 was taken at the wrong place. If none
+   beeps with that screw tight, stop: neither the bridge board nor the Luckfox goes on it.
+2. What is soldered under the board beside the tails and the socket: the model of the maker shows nothing there.
+   The posts touch it within 3 mm of the holes, and 11 mm are free under it: any part near a hole, and the
+   height of the tallest.
+3. Terminals: order of the ways on the silkscreen, height where the wire enters (5 mm taken).
+4. Height of the two output coils behind the terminals: on the photo, not in the model of the maker.
+5. The jack, once bought: flange, nut across its flats (not published), tags with their wires and sleeves, which
+   keep 16 mm behind the front of the flange, then leave straight.
+6. Grip of the plug of the adapter, not published: taken as that of the 12.6 V charger, diameter and length.
+
+Then, before the drawer is called final:
+
+- 5 V: voltage and current ([power.md](power.md#what-to-measure-on-the-first-amp4)). It decides whether the free
+  room takes a converter.
+- Insulation of the AWG 28 wires: Ø1.0 mm taken.
+- Head of the M2.5 × 10 screws: Ø4.5 at most.
+- Luckfox, front left hole: a part stands 0.4 mm from a head Ø4.5. Try the screw by hand before tightening;
+  a smaller head, or that hole left empty, is the way out.
 
 ## Enclosures B and C
 

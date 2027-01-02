@@ -206,7 +206,7 @@ date they were read; "not read" means no vendor page was read, and the line is n
 | ISO 4762 cap screw M3 × 6: standby circuit | 2 | Audiophonics 14737, bag of 10 | €0.51 | 2026-12-24 |
 | ISO 4762 cap screw M3 × 8: screen clamp | 4 | Audiophonics 8109, bag of 10, last items | €0.60 | 2026-12-22 |
 | ISO 4762 cap screw M3 × 10: radiator | 4 | Audiophonics 6212, stainless, bag of 10 | €0.70 | 2026-12-24 |
-| **[Snooze]** ISO 4762 cap screw M3 × 16: pad, stop and circuit | 4 | Audiophonics 12328, black steel 8.8, bag of 10 | €1.80 | 2026-12-24 |
+| **[Snooze]** ISO 4762 cap screw M3 × 16: pad, stop and circuit; also the amp of the [radio without a battery](#radio-without-a-battery) | 4 | Audiophonics 12328, black steel 8.8, bag of 10 | €1.80 | 2026-12-24 |
 | ISO 7380-1 button head screw M3 × 10, **steel**: speaker | 6 | Audiophonics 6210, black steel 10.9, bag of 10 | €1.20 | 2026-12-24 |
 | M2.5 nut, 2 mm high: Luckfox (3), amp (2) | 5 | Audiophonics 10274, stainless DIN 934, bag of 10 | €0.70 | 2026-12-24 |
 | Female/female M3 × 12 mm standoff, for the Amp4 | 4 | Audiophonics 14754, brass, bag of 10 | €1.30 | 2026-12-24 |
@@ -241,8 +241,9 @@ date they were read; "not read" means no vendor page was read, and the line is n
   2026-12-27. The nearest one read is a button head M2.5 × 20, black steel, for the amp: Audiophonics
   [13506](https://www.audiophonics.fr/en/button-head-screw/tbhc-buttonhead-screw-iso-7380-steel-109-black-m25x20mm-x10-p-13506.html),
   bag of 10 at €1.60; the page does not give the size of its head.
-- The M3 × 12 standoffs are for the Amp4 on the bench: the printed drawer is made for the AMP Pro.
-- Not needed any more: the M3 nuts (Audiophonics 4483) of the UPS module, its countersunk screws, M3 or
+- The M3 × 12 standoffs are for the Amp4 on the bench: the drawer of the AMP Pro does not take it, and the
+  [one of the Amp4](#radio-without-a-battery) has printed posts.
+- Not needed in the radio with a battery: the M3 nuts (Audiophonics 4483) of the UPS module, its countersunk screws, M3 or
   M2.5 × 12, with those of the clamp of the jack, the M3 × 12 of the radiator, the two Ø2 × 14 steel pins of the snooze bar,
   the screws and the removable sealant of the separate top, the M3 × 8 of the screen frame.
 - The model takes its insert hole diameter from the RS PRO 204-0616 vendor page. The price of
@@ -267,6 +268,30 @@ date they were read; "not read" means no vendor page was read, and the line is n
 Innomaker HiFi AMP Pro, if it replaces the Amp4: $39 to 42 on the Innomaker site, excl.
 shipping.
 
+## Radio without a battery
+
+What changes for the [drawer of the Amp4](enclosure-a.md#the-radio-without-a-battery) on a 12 V adapter, reasons in
+[power.md](power.md#radio-without-a-battery). Nothing here is bought. Read on 2027-01-01.
+
+| Item | Needed | Reference | Price |
+|---|---|---|---|
+| 12 V 3 A adapter, 5.5 × 2.1 plug, centre positive, European mains plug | 1 | Mean Well GST36E12-P1J. [BerryBase](https://www.berrybase.de/meanwell-schaltnetzteil-12v-dc-3-0a-mit-hohlstecker-5-5x2-1mm), 37 in stock. Also [DigiKey](https://www.digikey.fr/en/products/detail/mean-well-usa-inc/GST36E12-P1J/7703693), €17.26 incl. VAT, none in stock, 60 expected on 2027-01-18 | €16.90 incl. VAT |
+| Panel jack 5.5 × 2.1, 24 V 5 A, with its nut and its washer | 1 | Same Sky PJ-005A, [DigiKey](https://www.digikey.fr/en/products/detail/same-sky-formerly-cui-devices/PJ-005A/165838), 13,585 in stock | €3.46 incl. VAT |
+| M3 nut: amp | 4 | Audiophonics 4483, bag of 10, last items | €0.80 |
+| ISO 4762 cap screw M3 × 16: amp | 4 | Audiophonics 12328, the bag of 10 of the snooze pad: it covers both, and is bought without Snooze too | in the list above |
+| M2.5 nut: Luckfox | 3 | Audiophonics 10274, in the list above | in the list above |
+| M2.5 × 10 screw, head Ø4.5 at most: Luckfox | 3 | [Audiophonics 13504](https://audiophonics.fr/en/button-head-screw/tbhc-buttonhead-screw-iso-7380-steel-109-black-m25x10mm-x10-p-13504.html), button head, bag of 10, last items. Its head is not on the page: **to be measured**. Otherwise a cap screw DIN 912, head Ø4.5: [Accu SSCF-M2.5-10-A2](https://accu-components.com/fr/vis-a-tete-cylindrique-a-douille-metrique/3806-SSCF-M2-5-10-A2), price not read | €1.40 incl. VAT the bag |
+| Supple AWG 22 wire, red and black, 150 mm each, two heat-shrink sleeves | 1 | the kind of [Battery to amp](#battery-to-amp) | not read |
+| Ready-made JST SH 1.0 mm leads, AWG 28, 305 mm, a contact at each end: 6 for the 5 V, 3 for the USB, 5 for the encoder, 2 for Standby. Cut in two for the short ones | 12 | JST [ASSHSSH28K305](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/ASSHSSH28K305/6009453), DigiKey, 20,990 in stock; €0.61 for one | €6.34 incl. VAT |
+| JST SH housings of 2, 4, 5 and 6 pins for these leads | 2 of 2 pins, one at each end of the Standby cable; 1 of the others | DigiKey, in stock: [SHR-02V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-02V-S-B/759866) 67,723, [SHR-05V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-05V-S-B/759869) 9,067, [SHR-06V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-06V-S-B/759870) 459. **[SHR-04V-S-B](https://www.digikey.fr/en/products/detail/jst-sales-america-inc/SHR-04V-S-B/759868), for the USB: none**, 2,000 expected on 2027-01-18 | €0.60 |
+| Female housing 1×3, 2.54 mm, with three contacts: 5 V on the Luckfox | 1 | [Bridge board](#bridge-board) gives the kind | in the wiring line |
+
+Not bought for that radio: the UPS module and its cells, the 12.6 V adapter, the fuse, its holder and its
+wires, the M2.5 × 20 screws of the AMP Pro, the M3 × 12 standoffs.
+
+The jack carries more than the adapter gives before it limits itself: [no fuse](power.md#no-fuse). The leads are put
+in their housings by hand, in the order of the board: no doubt then on the order of the pins of a ready-made cable.
+
 ## Options
 
 The [budget](#budget) below is that of the full radio. Each option is taken off on its own; what it removes from the
@@ -284,6 +309,9 @@ D2F-01F: no price read for them.
 Nothing is taken off for the rest: the bag of 100 inserts, the strip board and the two spools are bought anyway, and the
 wires, the housings, the tape and the glue have no price read. The pad and the stop are 37 g of filament, solid. The
 Luckfox end of the lead of the light sensor, its 1×5 housing, stays for the fuel gauge.
+
+On a [radio without a battery](#radio-without-a-battery) the bag of M3 × 16 stays, for the four screws of the amp:
+without Snooze, only the two switches come off, **€3.06 to 3.68**; without the light sensor either, €5.46 to 6.08.
 
 ## Budget
 
@@ -306,6 +334,10 @@ Luckfox end of the lead of the light sensor, its 1×5 housing, stays for the fue
 With the Louder Raspberry HAT instead of the Amp4: about €65 less. With the Innomaker
 AMP Pro: about €45 less. The budget still counts the Amp4, but the prototype starts with the
 AMP Pro, already in hand, and tries the Amp4 when it arrives (D-28).
+
+[Radio without a battery](#radio-without-a-battery), Amp4: €375, less €46 of module and cells, €10 of adapter and
+€7 of fuse and wires, plus €29.50 for the parts above: **about €342**, without shipping nor the AWG 22 wire, whose
+price is not read. The parts of the Snooze button are still counted in it: see [Options](#options).
 
 ## Links
 

@@ -25,7 +25,7 @@ from envelopes import ENVELOPES
 from fixings import DRAWER_Y, FLOOR, light_relief, light_roof, light_seat
 from front import SPK_AT, hull, shell
 from measure import HW, OVERLAP, Report, overlap, spread
-from parts import BODIES, PARTS, PRINTED, kept
+from parts import BODIES, MAINS_PARTS, PARTS, PRINTED, kept
 from rear import PLATE, SPLIT, grille_holes, radiator_screws
 from shapes import *  # noqa: F403
 from snooze import bosses as snooze_bosses
@@ -171,10 +171,10 @@ def check_chamber(report, parts):
                f"(limit {VOLUME_TOL:.0%})")
 
 
-def check_pair(report, names, a, b):
+def check_pair(report, names, a, b, contacts=CONTACTS):
     if set(names) == SAME:
         return
-    reason = CONTACTS.get(names) or CONTACTS.get(names[::-1])
+    reason = contacts.get(names) or contacts.get(names[::-1])
     label = " / ".join(names)
     if spread(a, b) >= GAP:
         return
@@ -273,7 +273,7 @@ def check_grille(report):
 
 def on_bed(name, shape):
     """The part as printed: turned, then laid on Z = 0."""
-    turned = Rot(*PRINTED[name].turn) * shape
+    turned = Rot(*{**PRINTED, **MAINS_PARTS}[name].turn) * shape
     low = turned.bounding_box().min
     return turned.translate((-low.X, -low.Y, -low.Z))
 
@@ -384,12 +384,16 @@ def check_closed(report, name, body, changed):
                    f"{name}: top {thick:.2f} mm thick, upright, in the middle of the place of the pad (at least {d.E:g})")
 
 
+def difference(full, body):
+    return Part() + [*(full - body).solids(), *(body - full).solids()]
+
+
 def check_body(report, name, parts, bought):
     """A body without an option. What it shares with the full one is checked there: only what differs is
     measured against the parts that stay. Away from it, they keep their seats and their ways."""
     full, body = parts["body"], PRINTED[name].shape()
     report.info(f"--- {name}")
-    changed = Part() + [*(full - body).solids(), *(body - full).solids()]
+    changed = difference(full, body)
     check_closed(report, name, body, changed)
     parts, bought = kept(name, parts | {"body": body}), kept(name, bought)
     around = {other: solid for other, solid in (parts | bought).items() if other != "body"}
@@ -434,6 +438,9 @@ def run(parts, folder):
         check_body(report, name, parts, bought)
     for name, part in PRINTED.items():
         check_mesh(report, name, part.flat(), folder / f"a-{name}.stl")
+    from check_mains import check_mains  # imports this module
+    print("drawer without a battery:")
+    check_mains(report, sanded, folder)
     check_form(report)
     plan = subprocess.run([sys.executable, HW / "enclosure-a" / "plan.py", "--check"],
                           capture_output=True, text=True)

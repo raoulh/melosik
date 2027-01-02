@@ -47,6 +47,10 @@ The dimensions taken from them are copied, with their source, into
 | ESKA 121710 fuse holder (read 2026-12-24) | https://cdn-reichelt.de/documents/datenblatt/C400/ESKA-SICHERUNGSHALTER.pdf |
 | HellermannTyton MB2APT-A adhesive base (read 2026-12-24) | https://cdn-reichelt.de/documents/datenblatt/C700/HT%20151-02243.pdf |
 | Belden 9921, AWG 22 reference wire (read 2026-12-24) | https://catalog.belden.com/techdata/EN/9921_techdata.pdf |
+| Mean Well GST36E, 12 V 3 A adapter (read 2027-01-01) | https://meanwellaustralia.com.au/sites/default/files/2024-11/MEAN%20WELL%20GST36E%20Data%20Sheet.pdf |
+| HCTL HC-DC022B-F-2WB-2.0 panel jack, not chosen (read 2027-01-01) | https://datasheet.lcsc.com/datasheet/pdf/80e407c7b14e468e084fab4b61e52a4d.pdf |
+| XKB DC-022B-2.0 panel jack, not chosen (read 2027-01-01) | https://datasheet.lcsc.com/datasheet/pdf/70bfb7767eacf8fb8e5aa128291e3c14.pdf |
+| Same Sky PJ-005A panel jack of the radio without a battery (read 2027-01-01) | https://www.sameskydevices.com/product/resource/pj-005a.pdf |
 | PX-55 heat-shrink sleeve, FREI SDH 3,2 SW (read 2026-12-24) | https://cdn-reichelt.de/documents/datenblatt/D800/DATENBLATTPX55.pdf |
 | Dayton RS100-4 | https://www.daytonaudio.com/images/resources/295-378-dayton-audio-rs100-4-spec-sheet-revised.pdf |
 | Dayton DMA105-PR | https://www.daytonaudio.com/images/resources/295-597--dayton-audio-dma105-pr-specification-sheet.pdf |

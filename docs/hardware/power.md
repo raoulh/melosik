@@ -341,7 +341,8 @@ For the app (`[battery]` of the board config):
 
 ## Mains adapter
 
-12.6 V, 2 A, 5.5 × 2.1 plug. Model not chosen, price estimated at €10.
+12.6 V, 2 A, 5.5 × 2.1 plug. Model not chosen, price estimated at €10. The radio without a battery takes
+[another one](#adapter), 12 V with the same plug: do not exchange them.
 
 ## The amp over the whole discharge
 
@@ -362,6 +363,102 @@ The parts are not measured one by one. Concept page estimates: under 1 W idle fo
 about 1 W for the Lyra. The screen, the idle amp and the module's efficiency remain to be measured
 before announcing a battery runtime.
 
+## Radio without a battery
+
+The radio of D-68: 12 V from a mains adapter to the amp, and the amp feeds everything else by the 5 V of its
+40-pin header. No battery module, no charger, no switch, no gauge. A power cut stops it: no alarm then.
+
+```
+mains ─▶ 12 V 3 A adapter ─▶ panel jack ─▶ Amp4 (terminal) ─▶ 5 V of its header ─▶ bridge board ─▶ Luckfox, screen
+```
+
+**The two adapters have the same plug and are not interchangeable.** The 12.6 V one charges cells; the 12 V
+one does not charge them, and its plug enters the battery radio just as well. Mark each adapter and each
+radio.
+
+### Adapter
+
+Mean Well GST36E12-P1J, decided (D-68): 12 V, 3 A, plug 5.5 × 2.1 × 11 mm, centre positive. It limits its
+overload at 110 to 150 % of its rating, by hiccup, and starts again by itself (datasheet, read 2027-01-01).
+Another 12 V adapter may replace it only if its datasheet states an overload limit of 5 A at most and the same
+plug.
+
+**Its jack is not that of the battery module**: Same Sky PJ-005A, 24 V, 5 A, decided too. The plug fits, by
+both datasheets:
+
+| | Plug of the adapter | Jack | Left |
+|---|---|---|---|
+| Outside | Ø5.5 | bore Ø5.70 ± 0.1 | 0.1 to 0.3 mm |
+| Inside | Ø2.1 | pin Ø2.0, +0/−0.1 | 0.1 to 0.2 mm |
+| Length | 11 ± 0.5 mm | takes 10.1 mm | the barrel goes to the end; its grip stops 0.4 to 1.4 mm before the jack |
+| Polarity | centre plus | terminal 1 is the pin | **1 is plus, 2 is minus, 3 stays free** |
+
+Its seat is in [enclosure-a.md](enclosure-a.md#jack-of-that-drawer), its price in
+[bom.md](bom.md#radio-without-a-battery).
+
+### No fuse
+
+The 3.15 A fuse of the other radio is there because a [3S pack gives tens of
+amperes](#why-the-module-does-not-protect-the-wire) into a short circuit. Here the source limits itself:
+
+- at most 3 × 1.5 = 4.5 A, then cuts and retries (Mean Well datasheet);
+- the AWG 22 wire takes 11 A in free air (Belden 9921): 4.5 A does not harm it;
+- a 3.15 A time-lag fuse would not even blow: 4.5 A is 1.43 times its rating, and the 215 series holds 1.5
+  times for an hour at least (Littelfuse 215);
+- the jack carries 5 A (Same Sky PJ-005A): 4.5 A does not harm it either, even if it lasts.
+
+So no fuse, **as long as the adapter is one that limits its current at 5 A or less**. A fault that stays shows
+as a radio that does not start.
+
+This covers the 12 V only. Behind the converter of the amp, a short on the 5 V wires (AWG 28, JST SH contacts) sees
+a current limit that HiFiBerry does not publish. **Before the first start with these wires, check with an ohmmeter
+that 5 V and GND are not shorted**, and never try a short on purpose.
+
+### Budget
+
+| Rail | Draw | Source |
+|---|---|---|
+| 12 V, amp at 14 W into 4 Ω, one channel | 1.3 to 1.4 A | 14 W (HiFiBerry) at 85 to 90 % (estimated) |
+| 12 V, for the 5 V loads | 0.2 A | whole battery radio: 0.20 A at about 11 V on average, [measured](#power-draw); it includes an amp |
+| **12 V, total on a full sine** | **about 1.6 A** | half of the 3 A of the adapter |
+| 5 V, Luckfox, screen and bridge together | 0.45 A on average at most, peaks **to be measured** | the same 2.2 W, all counted on the 5 V |
+
+| Amp | 12 V input | 5 V it gives | Source, read 2027-01-01 |
+|---|---|---|---|
+| HiFiBerry Amp4 | 12 to 24 V, 12 to 20 V advised | "powerful enough for any Pi up to the Pi4B"; displays and disks "might require an external power supply"; **no current published** | [datasheet](https://www.hifiberry.com/docs/data-sheets/datasheet-amp4/) |
+| Innomaker AMP Pro | 9 to 24 V | feeds the Raspberry Pi; **no current published** | [readme](https://github.com/INNO-MAKER/AMP-Pro) |
+| HiFiBerry Amp4 Pro, for comparison | - | up to 5 A | [datasheet](https://www.hifiberry.com/docs/data-sheets/datasheet-amp4-pro/) |
+
+HiFiBerry also writes that a board "might become unstable if too much additional current is drawn" from the
+5 V of the header ([page](https://hifiberry.com/?p=199816)). Nothing published forbids this use, nothing
+proves it: the measurement decides.
+
+### What to measure on the first Amp4
+
+On the table, drawer out, with the 12 V adapter and a multimeter. Stop at the first value outside its limit.
+
+1. **Terminal, amp not connected**: 12 V, and which wire is plus.
+2. **Amp alone**: between pins 2 and 6 of its header, 4.75 to 5.25 V. The same after 10 minutes.
+3. **Ends of the 5 V wires**, bridge board on, Luckfox not connected: 5 V on pins 2 and 4, GND on 6.
+4. **Luckfox, screen at full brightness, Wi-Fi on**, the ammeter in series in the 5 V wires: average, and
+   maximum. Then the voltage on pins 2 and 6 of the Luckfox: 4.75 V at least.
+5. **The same while it plays loud**, one hour: voltage again, no restart of the Luckfox, no cut of the
+   sound. Temperature of the 5 V converter of the amp, by a probe: write it down, no limit is published.
+
+4.75 V is the lower limit of a USB host port; the Luckfox and the screen publish none.
+
+### If the 5 V is too weak
+
+A small 12 V to 5 V converter takes over, fed from the same terminal: its place, 60 × 25 × 16 mm, is kept
+free under the upper tray. The 5 V of the amp then stays on its header and **must not meet that of the
+converter**: the 5 V wires leave the bridge board, and only GND stays common. No converter is chosen.
+
+### PoE in that place
+
+A module of about 60 × 25 × 16 mm fits there, 2 mm from the drawer on every side. What it would need on the
+network socket, its heat and its connectors are not studied. Filled, this place hides BOOT and RUN from a
+finger; the USB-C plug still enters.
+
 ## PoE
 
 The Luckfox PoE module supplies only 5 V and 12.5 W: too little for a 12 V amp. With the
@@ -374,7 +471,8 @@ A battery-less version can keep PoE:
   converter (7 W continuous, uncertain stock), throttling its limiter so that peaks do not make
   the 5 V shared with the board and the screen sag.
 
-PoE or battery choice: open.
+Radios without a battery are decided, on a 12 V adapter (D-68). PoE goes inside only if a small module fits:
+[the place kept for it](#poe-in-that-place).
 
 ## Sources
 
@@ -398,4 +496,10 @@ PoE or battery choice: open.
   https://mouser.com/datasheet/2/240/227-1317328.pdf (read through a search result, 2026-12-27)
 - Holder: ESKA 121710,
   https://cdn-reichelt.de/documents/datenblatt/C400/ESKA-SICHERUNGSHALTER.pdf (read 2026-12-24)
+- Mean Well GST36E12: [datasheet of the GST36E series](https://meanwellaustralia.com.au/sites/default/files/2024-11/MEAN%20WELL%20GST36E%20Data%20Sheet.pdf)
+  (read 2027-01-01)
+- Panel jack Same Sky PJ-005A: [datasheet](https://www.sameskydevices.com/product/resource/pj-005a.pdf), rev. 1.09
+  (read 2027-01-01)
+- Amp4 and the 5 V it gives: [datasheet](https://www.hifiberry.com/docs/data-sheets/datasheet-amp4/),
+  [warning on the 5 V of the header](https://hifiberry.com/?p=199816) (read 2027-01-01)
 - Glass fuses that break 35 A: ESKA 522.022, Schurter 0001.2509, Reichelt pages (read 2026-12-24)

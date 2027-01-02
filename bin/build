@@ -195,7 +195,10 @@ build_pcb() {
     done
 }
 
-sq_check_free_space || exit 2
+# The floor was measured on a full verification: a CAD or board export alone is not held by it.
+if [ ${#triples[@]} -gt 0 ] || [ $bridge -eq 1 ] || [ -n "${image:-}" ]; then
+    sq_check_free_space || exit 2
+fi
 
 logs=()
 if [ ${#triples[@]} -gt 0 ]; then

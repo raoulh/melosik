@@ -21,9 +21,12 @@ verification, measured on 2027-01-02, takes 19948 MiB of build cache and 765 MiB
 its SHA; the rest is a margin for what was not measured (temporary files, container layers). A
 SHA already verified is still served, and CI (`GITHUB_ACTIONS`) is not held. Only the file
 system of `scratch/` is checked: docker's data folder, if it is on another one, is not.
+`bin/build --target cad` or `pcb` alone is not held: the floor comes from a full verification.
 A red `bin/verify` is not kept for the SHA, so the next run redoes it, when less than 1 GiB is
-free at its end or when a failed step says "No space left on device", itself or in the log it
-names. Its exit code does not change, and `--report` tells GitHub nothing.
+free at its end or when a failed step says "No space left on device" (in any case), itself or in
+a log it names; `summary.md` then says so. Its exit code does not change, and `--report` tells
+GitHub nothing. The whole result is released, even if another step has a real defect: the price
+is one more run. Nothing is kept either when `summary.md` cannot be written.
 
 A power cut or a `kill -9` leaves the lock of the SHA, `scratch/verify/melosik-<sha>.lock`: the
 next `bin/verify` of that SHA says that its process is gone and takes it over. Its steps hold the

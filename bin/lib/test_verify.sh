@@ -87,6 +87,7 @@ EOF
 # fail-<test>, skip-<test>, part-<test>: this test fails, leaves no line, or leaves the line of
 # a part of it, while the exit code stays 0. enospc-<test> and enospc-log-<test>: a full disk is
 # named in its output, or in the log of its failure. fill-<test>: it leaves the disk full.
+# no-summary, no-rc: this file of the result cannot be written.
 cat >"$PV/bin/test" <<EOF
 #!/usr/bin/env bash
 . "$PV/bin/lib/tests.sh"
@@ -105,15 +106,25 @@ fi
 [ ! -e "$CTL/slow" ] || sleep 3
 [ ! -e "$CTL/hang" ] || { echo \$\$ >>"$CTL/pids"; sleep 90; }
 [ ! -e "$CTL/die" ] || [[ " \$* " != *" hw_cad "* ]] || kill -9 \$PPID
+for d in "$RESULTS"/melosik-*/; do
+    [[ \$d == *.lock/ ]] && continue
+    [ ! -e "$CTL/no-summary" ] || mkdir -p "\${d}summary.md"
+    [ ! -e "$CTL/no-rc" ] || mkdir -p "\${d}rc"
+done
 [ \$# -gt 0 ] || set -- \$SQ_TESTS
 rc=0
 for t; do
     [ ! -e "$CTL/fill-\$t" ] || echo 10 >"$CTL/free-mib"
     [ ! -e "$CTL/enospc-\$t" ] || echo "error: No space left on device"
+    [ ! -e "$CTL/enospc-lower-\$t" ] || echo "write /var/lib/docker/x: no space left on device"
     log=none
     if [ -e "$CTL/enospc-log-\$t" ]; then
         log="$CTL/full.log"
         echo "cp: error writing 'x': No space left on device" >"\$log"
+    elif [ -e "$CTL/enospc-logs-\$t" ]; then
+        echo "cp: error writing 'x': No space left on device" >"$CTL/full.log"
+        echo "error: 1 test failed" >"$CTL/other.log"
+        log="$CTL/full.log; bridge: FAILED (rc=1), log: $CTL/other.log"
     fi
     if [ -e "$CTL/fail-\$t" ]; then echo "FAILED \$t (rc=1), log: \$log"; rc=1
     elif [ -e "$CTL/part-\$t" ]; then echo "ok     part of \$t"
@@ -145,8 +156,15 @@ for tool in taskset renice; do
 done
 cat >"$PV/fakebin/df" <<EOF
 #!/usr/bin/env bash
-echo "Filesystem 1048576-blocks Used Available Capacity Mounted on"
-echo "fake 1000000 0 \$(cat "$CTL/free-mib" 2>/dev/null || echo 900000) 0% /"
+[ ! -e "$CTL/df-fails" ] || exit 1
+[ ! -e "$CTL/df-garbled" ] || { printf 'Avail\n-\n'; exit 0; }
+free=\$(cat "$CTL/free-mib" 2>/dev/null || echo 900000)
+case "\$*" in
+    *--output=avail*) printf 'Avail\n%s\n' "\$free" ;;
+    # A device name may hold a space, which shifts every column of the full table.
+    *) echo "Filesystem 1048576-blocks Used Available Capacity Mounted on"
+        echo "fake share 1000000 0 \$free 0% /" ;;
+esac
 EOF
 cat >"$PV/fakebin/lscpu" <<EOF
 #!/usr/bin/env bash
@@ -564,13 +582,16 @@ free 25599
 cache_of target SQ-1-melosik
 cache_of target SQ-3-melosik-bridge
 cache_of tmp bin-contract-SQ-4-melosik
+cache_of target mutants-SQ-5-melosik
+cache_of target bin-contract-mut-SQ-6-melosik
 cache_of target SQ-2-melosik
 cache_of pcb tree
 mkdir -p "$PV/.wt/SQ-2-melosik"
 out=$(pv 2>&1); rc=$?
 check "floor: refused under it" [ "$rc" -eq 2 ]
 check "floor: the free space and the floor are told" grep -q '25599 MiB free.*25600 MiB' <<<"$out"
-for c in target/SQ-1-melosik target/SQ-3-melosik-bridge tmp/bin-contract-SQ-4-melosik; do
+for c in target/SQ-1-melosik target/SQ-3-melosik-bridge tmp/bin-contract-SQ-4-melosik \
+    target/mutants-SQ-5-melosik target/bin-contract-mut-SQ-6-melosik; do
     check "floor: $c has no worktree and is named" grep -qF "cache/$c" <<<"$out"
 done
 check "floor: a live cache and a shared one are not named" \
@@ -579,6 +600,17 @@ for c in target/SQ-1-melosik target/SQ-3-melosik-bridge tmp/bin-contract-SQ-4-me
     check "floor: $c is not deleted" [ -f "$PV/scratch/cache/$c/file" ]
 done
 check "floor: no step ran" [ ! -e "$CTL/calls.log" ]
+
+setup 64
+free 100
+out=$(pv 2>&1); rc=$?
+check "floor: refused with no cache to name" [ "$rc" -eq 2 ]
+check "floor: no list is announced" eval '! grep -q "Largest caches" <<<"$out"'
+for c in df-fails df-garbled; do
+    setup 64 "$c"
+    free 100
+    expect 0 '^GREEN: ' "floor: the run starts when $c" pv
+done
 
 setup 64
 free 25600
@@ -596,9 +628,13 @@ full_disk_red() {  # full_disk_red <exit code> <label> <control file…>
     setup 64 "$@"
     expect "$want" 'disk was full' "full disk: $label" pv
     check "full disk: $label, not kept for the SHA" eval '! kept'
+    check "full disk: $label, said in the summary" \
+        grep -q 'disk was full.*not kept' "$RESULTS"/*/summary.md
 }
 full_disk_red 1 "named by a step" fail-rust_lint enospc-rust_lint
 full_disk_red 1 "named by the log of a failure" fail-rust_lint enospc-log-rust_lint
+full_disk_red 1 "named in lower case" fail-rust_lint enospc-lower-rust_lint
+full_disk_red 1 "named by one of two logs of a line" fail-rust_lint enospc-logs-rust_lint
 full_disk_red 2 "named by the build" fail-build enospc-build
 full_disk_red 1 "no room left at the end" fail-rust_lint fill-rust_lint
 setup 64 fail-rust_lint enospc-rust_lint pushed
@@ -618,6 +654,14 @@ other_red 1 "a passing step names a full disk" fail-rust_lint enospc-hw_cad
 setup 64 fill-rust_lint
 expect 0 '^GREEN: ' "full disk: a green run on a disk left full" pv
 check "full disk: that green result is kept" kept
+for c in no-summary no-rc; do
+    setup 64 "$c"
+    expect 0 'GREEN: ' "result: $c, still reported" pv
+    check "result: $c, no SHA is recorded" absent "$RESULTS/*/sha"
+done
+setup 64 no-summary
+expect 0 'not kept for the SHA' "result: no summary, told" pv
+check "result: no summary, no exit code is recorded" eval '! kept'
 
 rm -rf "$PV"
 [ $failed -eq 0 ] || exit 1

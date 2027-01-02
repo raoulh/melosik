@@ -9,7 +9,7 @@ of the amp lines.
 30.5 × 62 × 1.6 mm, two copper layers. The parts, the plugs, the buttons and the names are on the
 upper face, in sight once the board is on the amp. Under it, only the socket.
 
-**Not ordered nor tried yet**: everything below comes from data sheets and from KiCad.
+**Ten ordered on 2027-01-02, not received nor tried**: everything below comes from data sheets and from KiCad.
 
 ## What is on it
 
@@ -145,6 +145,12 @@ Five boards is the smallest quantity, two the smallest to assemble. Ten go throu
 7. Order the sockets apart, for instance at [LCSC](https://www.lcsc.com/product-detail/C22373925.html): C22373925 (the part number ends in PZ, through
    the board; PS is surface mounted), one a board. Another one fits if it
    has 2 × 20 contacts at 2.54 mm, straight legs for a board and a body **8.5 mm** high.
+
+Taxes of an order to France: the 150 EUR limit is on the
+[goods alone](https://vat-one-stop-shop.ec.europa.eu/document/download/774b31ca-03c6-4fb1-8209-9e447aeeb1e9_en?filename=Explanatory+Notes_revised_1Jan2027_0.pdf),
+without shipping nor taxes. Below it, a [customs duty of 3 EUR per tariff line](https://commission.europa.eu/news-and-media/news/ensuring-fairness-and-safety-eur3-customs-duty-low-value-parcels-2026-06-29_en)
+(since 1 July 2026) and a [handling fee of 2 EUR per item](https://eur-lex.europa.eu/eli/reg_del/2026/2152/oj)
+(since 1 November 2026) apply; JLCPCB [says how it collects them](https://jlcpcb.com/help/article/eu-customs-reform-faq).
 
 Why the socket is apart: it sits on the other face than the parts, and JLCPCB solders two faces only with its
 "Standard" assembly ([limits](https://jlcpcb.com/capabilities/pcb-assembly-capabilities), read 2027-01-01), about twice the price, for a

@@ -540,32 +540,35 @@ def switch_places():
     return (left, left + dx), (right, right - dx)
 
 
-def side_plug(p, x0, y0, z):
-    """JST SH header on the upper face of a board, its housing in it, and the first bit of its wires, forwards then
-    down. p: pins and mouth, from (x0, y0)."""
-    s, x, mouth = SH, x0 + p["x"], y0 + p["y"]
-    half, wires, back = (p["pins"] + s["side"]) / 2, p["pins"] / 2, mouth - s["out"]
-    low, high = (z + (s["h"] + side * s["wire"]) / 2 for side in (-1, 1))
-    return (box(x - half, x + half, back, mouth + s["l"], z, z + s["h"])
-            + box(x - wires, x + wires, mouth + s["l"], mouth + s["l"] + s["lead"], z, z + s["wire"])
-            + box(x - wires, x + wires, back - s["run"], back, low, high)
-            + box(x - wires, x + wires, back - s["run"], back - s["run"] + s["wire"], z - s["drop"], high))
+def circuit_wires(wires, x0, y0, z):
+    """Wires soldered on a board whose upper face is at z, from (x0, y0): loop over it, joint and hanging end under it."""
+    w, half, under = CIRCUIT_WIRES, CIRCUIT_WIRES["d"] / 2, z - STRIP_T
+    s = Part()
+    for (rx, ry), (px, py) in wires:
+        s += box(x0 + min(rx, px) - half, x0 + max(rx, px) + half, y0 + min(ry, py) - half, y0 + max(ry, py) + half,
+                 z, z + w["loop"])
+        s += cyl_z(x0 + px, y0 + py, w["pad"], under - w["tail"], under)
+        s += cyl_z(x0 + rx, y0 + ry, w["d"], under - w["drop"], z)
+    return s
+
+
+def relief_holes(wires, x0, y0, z):
+    """Holes of the ordered boards that the wires go through, in a board whose upper face is at z."""
+    return Part() + [cyl_z(x0 + rx, y0 + ry, CIRCUIT_WIRES["relief"], z - STRIP_T - 1, z + 1) for (rx, ry), _ in wires]
 
 
 def snooze_circuit():
-    """With the pins of the switches below it, and the slot of the ordered board."""
+    """With the pins of the switches below it, and the holes of its wires."""
     z = snooze.levels(front.hull())["board"] - STRIP_T
-    x0, x1, y0, y1 = SNOOZE_PLUG["slot"]
     s, h = snooze.snooze_circuit(front.hull()), D2F["body"][1] / 2
     for _, x in switch_places():
         half = D2F["body"][0] / 2
         s += box(x - half, x + half, PAD["y"] - h, PAD["y"] + h, z - PIN_TAIL, z)
-    return s - snooze.rounded(PAD["x"] + x0, PAD["x"] + x1, PAD["y"] + y0, PAD["y"] + y1, SNOOZE_PLUG["corner"],
-                              z - 1, z + STRIP_T + 1)
+    return s - relief_holes(SNOOZE_WIRES, PAD["x"], PAD["y"], z + STRIP_T)
 
 
-def snooze_plug():
-    return side_plug(SNOOZE_PLUG, PAD["x"], PAD["y"], snooze.levels(front.hull())["board"])
+def snooze_wires():
+    return circuit_wires(SNOOZE_WIRES, PAD["x"], PAD["y"], snooze.levels(front.hull())["board"])
 
 
 def snooze_switches(top=D2F["op"] + D2F["op_tol"] + D2F["pt"]):
@@ -587,16 +590,17 @@ def snooze_screws():
 
 
 def standby_circuit():
-    """With the pins of the switch below it."""
+    """With the pins of the switch below it, and the holes of its wires."""
     z, half, pins = controls.standby_level(front.hull()) - STRIP_T, B3F["side"] / 2, B3F["pins"] / 2
-    x, y = STANDBY["x"], STANDBY["y"]
+    x, y, b = STANDBY["x"], STANDBY["y"], STANDBY_BOARD
     return (controls.standby_circuit(front.hull())
-            + box(x - pins, x + pins, y - half, y + half, z - PIN_TAIL, z))
+            + box(x - pins, x + pins, y - half, y + half, z - PIN_TAIL, z)
+            - relief_holes(STANDBY_WIRES, b["x0"], b["y0"], z + STRIP_T))
 
 
-def standby_plug():
+def standby_wires():
     b = STANDBY_BOARD
-    return side_plug(STANDBY_PLUG, b["x0"], b["y0"], controls.standby_level(front.hull()))
+    return circuit_wires(STANDBY_WIRES, b["x0"], b["y0"], controls.standby_level(front.hull()))
 
 
 def standby_switch():
@@ -655,11 +659,11 @@ ENVELOPES = {
     "encoder": encoder,
     "knob": knob,
     "snooze-circuit": snooze_circuit,
-    "snooze-plug": snooze_plug,
+    "snooze-wires": snooze_wires,
     "snooze-switches": snooze_switches,
     "snooze-screws": snooze_screws,
     "standby-circuit": standby_circuit,
-    "standby-plug": standby_plug,
+    "standby-wires": standby_wires,
     "standby-switch": standby_switch,
     "standby-screws": standby_screws,
     "feet": feet,

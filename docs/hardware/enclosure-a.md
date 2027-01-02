@@ -141,9 +141,8 @@ Standby cap, feet and way out of the amp, checked on the 3D model:
 |---|---|
 | Standby cap / body, all around, at rest and pressed 1 mm | 0.50, on purpose: the cap slides in its hole |
 | Standby circuit / body | 1.06 |
-| Plug and cable of the ordered standby board / body, the nearest part | 4.79 |
-| Plug of the ordered snooze board / its right switch, frame of the stop, pad pressed | 1.75 / 1.80 / 3.45 |
-| Cable of the ordered snooze board / rear edge, front edge of its slot | 1.19 / 1.50 |
+| Wires and joints of the ordered standby board / the other wires of the buttons, body, switch | 1.96 / 2.79 / 3.25 |
+| Wires and joints of the ordered snooze board / its right switch, frame of the stop, pad pressed | 1.20 / 2.97 / 3.40 |
 | Standby switch / body | 2.14 |
 | Feet / screw heads of the plinth, edges of the plinth | 1.30 / 1.04 |
 | Amp and bridge board, plugged together, on their way out of the drawer | 1.00, amp / drawer |
@@ -238,8 +237,8 @@ ribbon and the speaker are plugged, it is still inside, behind the Luckfox, out 
 | Wire | Soldered on | Straight line at most, drawer 112 mm out (mm) | Cut at (cm) |
 |---|---|---|---|
 | Encoder A, B, click, GND | encoder | 92 | 25 |
-| Snooze | snooze circuit; plugged on the ordered board | 154 | 25 |
-| Standby | standby circuit; plugged on the ordered board | 86 | 25 |
+| Snooze | snooze circuit | 154 | 25 |
+| Standby | standby circuit | 86 | 25 |
 | GND bridges, encoder to standby and to snooze | in the top | | 10 each |
 
 Six equal wires are the simplest: trim them at the top, once the plug has been tried with the drawer out.
@@ -248,9 +247,9 @@ Six equal wires are the simplest: trim them at the top, once the plug has been t
 snooze circuit**, X 184 to 200, and about 8 mm above the Luckfox. The model keeps this room free, up to Z 108.5
 and Y 108.
 - Tie the six wires together, and fix the bundle under the top so that it comes down at X 190, not
-  under the snooze circuit: its four screw heads hang there, and a wire could be pinched. The cable of the ordered
-  snooze board comes down through its slot, X 166 to 173, Y 46 to 52: take it straight to the right from there,
-  halfway between the two right heads.
+  under the snooze circuit: its four screw heads hang there, and a wire could be pinched. The two wires of the
+  ordered snooze board come down through their relief holes, X 166, Y 50 and 54: take them straight to the right from
+  there, halfway between the two right heads.
 - The spare length stays in that room, in a flat loop. Not in front of the plug, not on the ribbon, not on the
   top edge of the right wall of the drawer.
 - Keep them right of the USB cable of the bridge, away from the speaker wires.
@@ -517,9 +516,9 @@ What each option left out removes:
 | In the body | opening of the pad, its rim, four bosses | Ø3.5 hole, the two grooves and their stop |
 | Printed parts | `a-snooze-pad`, `a-snooze-stop`, and the [test piece](#test-pieces) of the leaves | none |
 | Screws and inserts | 4 M3 × 16, 4 of the 30 inserts | none |
-| Bought parts | the snooze circuit: the [ordered board](../../hw/pcb/snooze/README.md) and its cable, or 2 D2F-01F and the 70 × 46 mm strip board | GY-302, its wire from ADDR to GND, its tape, its dot of glue |
+| Bought parts | the snooze circuit: 2 D2F-01F, and the [ordered board](../../hw/pcb/snooze/README.md) or the 70 × 46 mm strip board | GY-302, its wire from ADDR to GND, its tape, its dot of glue |
 | Wires | the Snooze wire, 25 cm, pin 4 of J2 left empty; the GND bridge of 10 cm from the encoder to snooze | the lead with its 1×4 plug; on the tail, VCC and the GND of the sensor. The 1×5 housing on the Luckfox stays, for [the gauge](#wires-of-the-light-sensor) |
-| [Assembly](#assembly-order) | step 1: only the two standby [inserts under the top](#inserts-of-the-top); before step 7: no snooze circuit to solder or to plug; step 7: stop after the standby circuit | step 6, and its plug in step 10 |
+| [Assembly](#assembly-order) | step 1: only the two standby [inserts under the top](#inserts-of-the-top); before step 7: no snooze circuit to solder; step 7: stop after the standby circuit | step 6, and its plug in step 10 |
 
 - The notch of `a-chamber-back` for the slot of the sensor stays in every version: it is the same part.
 - The supports under the opening of the pad go with it. Those of the dish of the knob stay.
@@ -824,7 +823,7 @@ For the full radio. What to skip without Snooze or without the light sensor:
    into its two grooves, chip up, pins to the front, up to its stop; a dot of glue at its rear edge, its lead taped under the top.
 
    Before steps 7 and 8, on the bench: solder [their wires](#wires-of-the-buttons-and-of-the-encoder) on the
-   standby and snooze circuits and on the encoder (an ordered board takes a plug, snooze before its stop goes on), and try them on the bridge board.
+   standby and snooze circuits, after the switches, and on the encoder, and try them on the bridge board.
 7. **Standby** cap from below, its flange inside, then its circuit, 2 screws from below; then snooze pad,
    stop and circuit, 4 screws from below: [the circuits and their order](controls.md#the-two-button-circuits).
 8. **Encoder** from below, its nut on the floor of the dish, then the knob.
@@ -1133,11 +1132,10 @@ edges of the plinth (1.04 mm each), the UPS module beside the fuse holder (1.05 
 - **Controls**: height of the D2F and B3F once soldered, total travel of the B3F (not published, 1.0 mm
   taken), depth of the recess of the knob over the encoder nut and of its bore.
 - **Button circuits**: thickness of the boards, ordered or strip board (1.6 mm taken), length of the 2.5 mm key.
-- **Cable of the ordered button boards**, JST SH, not published: bend behind the plug (4 mm straight out of the
-  housing, then 8 mm down taken) and insulation of the wires (Ø0.8 mm taken). Two clearances depend on it: 1.19 and
-  1.50 mm to the edges of the snooze slot, 4.79 mm from the standby plug and cable to the body. Measure it on a real
-  cable before ordering the snooze board, whose slot is cut for it: wires that turn down more than 4.5 mm in front
-  of the housing come within 1 mm of the front edge.
+- **Wires of the ordered button boards**: insulation, 1.3 mm at most, which is what their relief holes take and what the
+  model draws; AWG 28 is 0.85 to 1.17 mm in the [data sheets](../../hw/pcb/standby/README.md#the-holes-of-the-wires).
+  Loop over the board, 3 mm taken, and room kept under it, 8 mm taken. The bend of the JST SH cable no longer
+  counts there, and no measurement holds the order of these boards.
 - **Feet**: height, 5 mm taken. The [vendor page](bom.md#screws-inserts-and-small-hardware) gives 5 and 6 mm;
   4.6 mm at least. Diameter, 20.6 mm taken, 1.04 mm to the edges of the plinth.
 - **Light sensor**: height of the printed slot, thickness of the bare board (1.6 mm taken), which part is the
@@ -1387,7 +1385,7 @@ red for plus and black for minus.
 | 5 V | 6-pin JST SH plug of the bridge board | female housing 1×3 on pins 2, 4 (5 V) and 6 (GND) of the Luckfox | 95 mm | 120 mm | AWG 28, three red in two contacts, three black in one |
 | USB | 4-pin JST SH plug of the bridge board | joints under the USB-A of the Luckfox, [as in the other drawer](#route-of-the-usb-cable-of-the-bridge) | 106 mm | 130 mm | AWG 28: D− white, D+ green, GND black. **5 V is not connected there**: the 6-pin plug brings it |
 | Encoder | 5-pin JST SH plug | encoder, under the top | 190 mm | 250 mm | AWG 28: A, GND, B, GND, CLICK |
-| Standby | 2-pin JST SH plug | standby circuit | 190 mm | 250 mm | AWG 28: STANDBY, GND |
+| Standby | 2-pin JST SH plug | standby circuit, soldered | 190 mm | 250 mm | AWG 28: STANDBY, GND |
 | Light sensor | female housing 1×5 on the Luckfox | sensor | | | [as in the other drawer](#wires-of-the-light-sensor) |
 | Speaker | ways L+ and L− of the amp | flat terminals of the speaker | | 200 mm free beyond the partition | 2 × 0.75 mm² |
 

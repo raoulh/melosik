@@ -127,7 +127,8 @@ Five boards is the smallest quantity, two the smallest to assemble.
    keep their values. If JLCPCB says that the 40 holes of J1 have no part, that is expected.
 5. In the preview, check how the parts are turned: next section. **Do not pay before.**
 6. Look at the price, then order.
-7. Order the sockets apart, for instance at [LCSC](https://www.lcsc.com/product-detail/C22373925.html): C22373925, one a board. Another one fits if it
+7. Order the sockets apart, for instance at [LCSC](https://www.lcsc.com/product-detail/C22373925.html): C22373925 (the part number ends in PZ, through
+   the board; PS is surface mounted), one a board. Another one fits if it
    has 2 × 20 contacts at 2.54 mm, straight legs for a board and a body **8.5 mm** high.
 
 Why the socket is apart: it sits on the other face than the parts, and JLCPCB solders two faces only with its

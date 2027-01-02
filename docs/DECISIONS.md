@@ -15,7 +15,7 @@ Five boards of `hw/pcb/bridge/` are ordered with every part soldered by JLCPCB b
 which is bought apart and soldered by hand. Reason: the socket is on the other face than the parts,
 and two faces cost about $154 for five, in a panel still to be drawn, against $80 this way, $16 a
 board. Forty joints at 2.54 mm are easy by hand. Two boards assembled out of five would still cost
-$66. The order waited for the measurements of the Amp4: made on 2027-01-02, none of them holds it
+$66. The order waited for the measurements of the Amp4: made on 2027-01-01 and 2027-01-02, none of them holds it
 ([list](../hw/pcb/bridge/README.md#before-ordering)).
 
 No board is made for the light sensor nor for the encoder. Five sensor boards would cost about $24,

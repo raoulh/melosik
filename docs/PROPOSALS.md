@@ -3,6 +3,18 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-33 — `hw_cad` stays green when it skips the checks of a maker's model    state: proposed
+- Repository: melosik (`bin/`, `hw/cad/`, `docs/rules/`)
+- Revealed by: SQ-248, 2027-01-02
+- Gap: the comparisons with the makers' models (Luckfox, Amp4) end in an information line when the
+  file is not in `hw/vendor/`, and the run stays green. These files are ignored by git: a new
+  worktree does not have them, and neither does the CI, whose checkout fetches the repository only
+  and whose cache is `scratch/cache`. So the CI skips these checks too (read in `verify.yml` and
+  `.gitignore`, not on the log of a run).
+- Proposal: the summary of `bin/test` names the skipped checks with their count, and the worktree
+  rule says to copy `hw/vendor/`.
+- Impact: until then, only a run on a worktree that holds the files proves these clearances.
+
 ## P-29 — The values of `status` in a task file    state: proposed
 - Repository: melosik (`docs/rules/tasks.md`)
 - Revealed by: SQ-232, which used `in-review`, 2027-01-01

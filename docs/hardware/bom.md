@@ -142,12 +142,13 @@ contacts moved into the 1×6 housing. Not priced. The bill of the project keeps 
 
 Replaces the board above and its RP2040-Zero, and also takes the Amp4. **Not ordered yet**:
 [files and steps](../../hw/pcb/bridge/README.md). JLCPCB solders everything but the 40-pin
-socket, bought apart; the full list of what it solders is in `hw/pcb/bridge/fab/bridge-bom.csv`. All parts in stock there on 2027-01-01.
+socket, bought apart; the full list of what it solders is in `hw/pcb/bridge/fab/bridge-bom.csv`. All parts in stock there on 2027-01-01, the status light
+on 2027-01-02.
 
 Price of five boards assembled: about **$80.2**, $16.0 each, of which $78.32 at JLCPCB and $1.89 for the
 five sockets. Without shipping, VAT nor customs fees. Computed from the
-[rates of JLCPCB](https://jlcpcb.com/help/article/pcb-assembly-price) and its parts library, read on 2027-01-01: only its
-quote is final.
+[rates of JLCPCB](https://jlcpcb.com/help/article/pcb-assembly-price) and its parts library, read on 2027-01-01, with
+another status light, under the same fee: only its quote is final.
 
 | Reference | Item | Per board |
 |---|---|---|
@@ -157,7 +158,7 @@ quote is final.
 | Abracon ABM8-272-T3, LCSC C20625731 | 12 MHz crystal | 1 |
 | Diodes AP2112K-3.3, LCSC C51118 | 3.3 V regulator | 1 |
 | B5819W, LCSC C8598 | diode, one for each source of 5 V | 3 |
-| XL-2020RGBC-WS2812B, LCSC C5349955 | status light | 1 |
+| SK6805-EC20, LCSC C2890036 | status light | 1 |
 | HC-PM254-8.5H-2x20PZ, LCSC C22373925, $0.38 by 5 (2027-01-01) | socket for the 40 pins of the amp, under the board, to solder by hand from above | 1 |
 | TYPE-C 16PIN 2MD(073), LCSC C2765186 | USB-C, for a computer | 1 |
 | JST SM02B to SM06B-SRSS-TB(LF)(SN), LCSC C160402, C160403, C160404, C136657, C160405 | SH headers, 2 to 6 pins, side entry | 1 of each |

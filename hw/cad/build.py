@@ -9,9 +9,10 @@ from pathlib import Path
 from build123d import Compound, export_step
 
 import check
+import mains_envelopes
 from envelopes import ENVELOPES
 from params import *
-from parts import PARTS
+from parts import BODIES, MAINS_PARTS, PARTS, PRINTED, kept
 from render import mesh, render
 from shapes import FAR, Pos, box
 
@@ -40,8 +41,8 @@ SCREEN = ("screen", "screen-tail", "screen-adapter", "clamp-foam", "clamp-heads"
 SPEAKER = ("speaker", "speaker-heads", "magnets", "radiator")
 BOARDS = ("ups", "ups-posts", "cell-plate", "plate-screws", "amp", "amp-fuse", "amp-wires", "bridge", "button-plug", "button-wires",
           "rp2040", "usb-plug", "usb-joints", "usb-cable", "luckfox", "luckfox-plug")
-CONTROLS = ("encoder", "knob", "snooze-circuit", "snooze-switches", "snooze-screws",
-            "standby-circuit", "standby-switch", "standby-screws", "light-board", "light-wires")
+CONTROLS = ("encoder", "knob", "snooze-circuit", "snooze-plug", "snooze-switches", "snooze-screws",
+            "standby-circuit", "standby-plug", "standby-switch", "standby-screws", "light-board", "light-wires")
 CLOSED = (*PARTS, *CONTROLS, "screen", "speaker", "feet")
 OPENED = tuple(name for name in PARTS if name != "rear-cap")
 # How far each part stands from its place in the exploded view.
@@ -53,8 +54,9 @@ APART = {
     **{name: (0, 190, 0) for name in BOARDS}, "rear-cap": (0, 330, 0), "plinth": (0, 0, -80),
     "feet": (0, 0, -110),
     "knob": (0, 0, 130), "encoder": (0, 0, 105), "snooze-pad": (0, 0, 130),
-    "snooze-switches": (0, 0, 95), "snooze-circuit": (0, 0, 95), "snooze-stop": (0, 0, 70),
+    "snooze-switches": (0, 0, 95), "snooze-circuit": (0, 0, 95), "snooze-plug": (0, 0, 95), "snooze-stop": (0, 0, 70),
     "standby-cap": (0, 0, 130), "standby-switch": (0, 0, 105), "standby-circuit": (0, 0, 105),
+    "standby-plug": (0, 0, 105),
 }
 
 
@@ -101,17 +103,67 @@ VIEWS = {
     "top-section": ((*PARTS, *SCREEN, *SPEAKER, *BOARDS), 0, 89, cut_top),
 }
 
+MAINS_BOARDS = ("amp4", "amp4-screws", "bridge", "luckfox", "luckfox-plug", "power-plug", "usb-joints", "jack",
+                "jack-nut", *(f"luckfox-screw-{name}" for name in LF_HOLES))
+MAINS_WIRING = ("supply-wires", "power-wires", "usb-wires", "button-wires")
+MAINS_OWN = ("drawer-mains", "amp-post")
+MAINS_APART = {
+    "jack": (0, -60, 0), "jack-nut": (0, 40, 0), "amp-post": (0, 0, 20),
+    "amp4": (0, -90, 0), "amp4-screws": (0, -90, 40), "bridge": (0, -90, 50),
+    **{name: (0, 0, 60) for name in ("luckfox", "luckfox-plug", "power-plug", "usb-joints")},
+    **{f"luckfox-screw-{name}": (0, 0, 90) for name in LF_HOLES},
+}
+
+
+def explode_mains(name, shape):
+    return Pos(*MAINS_APART.get(name, (0, 0, 0))) * shape
+
+
+# The drawer of the radio without a battery.
+MAINS_VIEWS = {
+    "mains-drawer": ((*MAINS_OWN, *MAINS_BOARDS, *MAINS_WIRING), 30, 30, None),
+    "mains-right": ((*MAINS_OWN, *MAINS_BOARDS, *MAINS_WIRING), 300, 25, None),
+    "mains-left": ((*MAINS_OWN, *MAINS_BOARDS, *MAINS_WIRING), 75, 15, None),
+    "mains-computer": ((*MAINS_OWN, *MAINS_BOARDS, *MAINS_WIRING, "computer-plug"), 305, 35, None),
+    "mains-back": ((*MAINS_OWN, *MAINS_BOARDS), 150, 20, None),
+    "mains-under": ((*MAINS_OWN, *MAINS_BOARDS), 30, -35, None),
+    "mains-bare": (MAINS_OWN, 30, 30, None),
+    "mains-exploded": ((*MAINS_OWN, *MAINS_BOARDS), 35, 25, explode_mains),
+    "mains-jack-section": (("drawer-mains", "jack", "jack-nut", "supply-plug", "rear-cap", "amp4"), 270, 0,
+                           cut_at(d.JACK_MAINS["x"])),
+    "mains-open": ((*(name for name in OPENED if name not in ("drawer", "amp-spacer", "jack-key")), *MAINS_OWN,
+                    *MAINS_BOARDS), 150, 22, None),
+}
+
+
+# Of each other body, without the parts it leaves out.
+BODY_VIEWS = ("top", "body-inside", "controls-section", "snooze-section")
+
 
 def views(parts, folder):
-    colours = {name: COLOURS[i % len(COLOURS)] for i, name in enumerate(PARTS)}
-    for view, (names, azimuth, elevation, change) in VIEWS.items():
-        shown = []
-        for name in names:
-            shape = parts[name] if name in parts else ENVELOPES[name]()
-            shape = change(name, shape) if change else shape
-            if shape.solids():
-                shown.append((*mesh(shape), colours.get(name, BOUGHT)))
-        render(shown, folder / f"a-{view}.png", azimuth, elevation, 700)
+    for view in VIEWS:
+        draw(parts, VIEWS[view], folder / f"a-{view}.png")
+    for name in BODIES:
+        mine = kept(name, parts | {"body": PRINTED[name].shape()})
+        for view in BODY_VIEWS:
+            names, *how = VIEWS[view]
+            draw(mine, (kept(name, dict.fromkeys(names)), *how), folder / f"a-{name}-{view.removeprefix('body-')}.png")
+    bought = {**mains_envelopes.ENVELOPES, "computer-plug": mains_envelopes.computer_plug}
+    parts = parts | {name: part.shape() for name, part in MAINS_PARTS.items()}
+    for view in MAINS_VIEWS:
+        draw(parts, MAINS_VIEWS[view], folder / f"a-{view}.png", bought)
+
+
+def draw(parts, view, path, bought=ENVELOPES):
+    names, azimuth, elevation, change = view
+    colours = {name: COLOURS[i % len(COLOURS)] for i, name in enumerate([*PARTS, *MAINS_PARTS])}
+    shown = []
+    for name in names:
+        shape = parts[name] if name in parts else bought[name]()
+        shape = change(name, shape) if change else shape
+        if shape.solids():
+            shown.append((*mesh(shape), colours.get(name, BOUGHT)))
+    render(shown, path, azimuth, elevation, 700)
 
 
 def main():
@@ -119,8 +171,8 @@ def main():
         sys.exit(__doc__)
     folder = Path(sys.argv[1])
     folder.mkdir(parents=True, exist_ok=True)
-    parts = {name: part.build() for name, part in PARTS.items()}
-    for name, part in PARTS.items():
+    parts = {name: part.shape() for name, part in PARTS.items()}
+    for name, part in {**PRINTED, **MAINS_PARTS}.items():
         check.write_stl(folder, name, part.flat())
         export_step(part.flat(), str(folder / f"a-{name}.step"))
     export_step(Compound(label="enclosure-a", children=list(parts.values())),

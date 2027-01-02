@@ -47,6 +47,10 @@ The dimensions taken from them are copied, with their source, into
 | ESKA 121710 fuse holder (read 2026-12-24) | https://cdn-reichelt.de/documents/datenblatt/C400/ESKA-SICHERUNGSHALTER.pdf |
 | HellermannTyton MB2APT-A adhesive base (read 2026-12-24) | https://cdn-reichelt.de/documents/datenblatt/C700/HT%20151-02243.pdf |
 | Belden 9921, AWG 22 reference wire (read 2026-12-24) | https://catalog.belden.com/techdata/EN/9921_techdata.pdf |
+| Mean Well GST36E, 12 V 3 A adapter (read 2027-01-01) | https://meanwellaustralia.com.au/sites/default/files/2024-11/MEAN%20WELL%20GST36E%20Data%20Sheet.pdf |
+| HCTL HC-DC022B-F-2WB-2.0 panel jack, not chosen (read 2027-01-01) | https://datasheet.lcsc.com/datasheet/pdf/80e407c7b14e468e084fab4b61e52a4d.pdf |
+| XKB DC-022B-2.0 panel jack, not chosen (read 2027-01-01) | https://datasheet.lcsc.com/datasheet/pdf/70bfb7767eacf8fb8e5aa128291e3c14.pdf |
+| Same Sky PJ-005A panel jack of the radio without a battery (read 2027-01-01) | https://www.sameskydevices.com/product/resource/pj-005a.pdf |
 | PX-55 heat-shrink sleeve, FREI SDH 3,2 SW (read 2026-12-24) | https://cdn-reichelt.de/documents/datenblatt/D800/DATENBLATTPX55.pdf |
 | Dayton RS100-4 | https://www.daytonaudio.com/images/resources/295-378-dayton-audio-rs100-4-spec-sheet-revised.pdf |
 | Dayton DMA105-PR | https://www.daytonaudio.com/images/resources/295-597--dayton-audio-dma105-pr-specification-sheet.pdf |
@@ -57,6 +61,7 @@ The dimensions taken from them are copied, with their source, into
 | Omron D2F | https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf |
 | ROHM BH1750FVI light sensor, 2010.04 Rev.C (copy at a vendor, read 2026-12-28) | https://www.elechouse.com/elechouse/images/product/Digital%20light%20Sensor/bh1750fvi-e.pdf |
 | Omron B3F | https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf |
+| JST SH connector, header and housing (read 2027-01-01) | http://www.jst-mfg.com/product/pdf/eng/eSH.pdf |
 | FREI GF 62-6 stick-on foot, Ø20.6 (vendor page, read 2026-12-24; gives both 5 and 6 mm high) | https://www.reichelt.com/de/en/shop/product/adhesive_feet_20_6_mm_5_mm_black_6-pack-53677 |
 | ruthex RX-M3x5.7 heat-set insert (candidate, vendor page, read 2026-12-22) | https://www.3djake.com/ruthex/threaded-insert-m3-100-pieces |
 | RS PRO 204-0616 heat-set insert (hole diameter, vendor page, read 2026-12-22) | https://uk.rs-online.com/web/p/threaded-inserts/2040616 |
@@ -79,6 +84,18 @@ The dimensions taken from them are copied, with their source, into
 | Harwin M20-9990646, 1×6 male header (seen in a search result of 2026-12-27, page not opened) | https://www.digikey.co.uk/en/products/detail/harwin-inc/M20-9990646/3728234 |
 | TE 926475-6, 1×6 female housing (read 2026-12-27) | https://www.te.com/en/product-926475-6.html |
 | USB Type-C specification R2.5, plug dimensions (read 2026-12-23) | https://www.usb.org/sites/default/files/USB%20Type-C%202.5%20Release%20202603.zip |
+| Hardware design with RP2040 (read 2027-01-01) | https://datasheets.raspberrypi.com/rp2040/hardware-design-with-rp2040.pdf |
+| Winbond W25Q128JV flash (read 2027-01-01) | https://www.lcsc.com/datasheet/lcsc_datasheet_1811142111_Winbond-Elec-W25Q128JVSIQ_C97521.pdf |
+| Abracon ABM8-272-T3 crystal (read 2027-01-01) | https://www.lcsc.com/datasheet/lcsc_datasheet_2410121909_Abracon-LLC-ABM8-272-T3_C20625731.pdf |
+| Diodes AP2112K-3.3 regulator (read 2027-01-01) | https://www.lcsc.com/datasheet/lcsc_datasheet_2304140030_Diodes-Incorporated-AP2112K-3-3TRG1_C51118.pdf |
+| B5819W diode (read 2027-01-01) | https://www.lcsc.com/datasheet/lcsc_datasheet_2304140030_Jiangsu-Changjing-Electronics-Technology-Co---Ltd--B5819W-SL_C8598.pdf |
+| MMBT3904 transistor (read 2027-01-01) | https://www.lcsc.com/datasheet/lcsc_datasheet_2207041900_Jiangsu-Changjing-Electronics-Technology-Co---Ltd--MMBT3904-RANGE-100-300_C20526.pdf |
+| XL-2020RGBC-WS2812B light (read 2027-01-01) | https://wmsc.lcsc.com/wmsc/upload/file/pdf/v2/lcsc/2301111010_XINGLIGHT-XL-2020RGBC-WS2812B_C5349955.pdf |
+| HC-PM254-8.5H-2x20PZ socket (read 2027-01-01) | https://datasheet.lcsc.com/datasheet/pdf/32de9893f6bfcd91c60a6fffe2b6d608.pdf?productCode=C22373925 |
+| TYPE-C 16PIN 2MD(073) USB-C socket (read 2027-01-01) | https://datasheet.lcsc.com/datasheet/pdf/2d53d8d8199c9dd6666d9bc9ac7c3a1e.pdf?productCode=C2765186 |
+| TS-1187A-B-A-B button (read 2027-01-01) | https://www.lcsc.com/datasheet/lcsc_datasheet_2304140030_XKB-Connection-TS-1187A-B-A-B_C318884.pdf |
+| JST SH connector (read 2027-01-01) | http://www.jst-mfg.com/product/pdf/eng/eSH.pdf |
+| TI TAS5756M, amp chip of the Amp4 (read 2027-01-01) | https://www.ti.com/lit/ds/symlink/tas5756m.pdf |
 | PLA Matte data sheet, density, heat deflection (read 2026-12-24) and strength (read 2026-12-29) | https://www.additive-x.com/shop/mpattachments/file/viewonline/id/513/product_id/2261 |
 
 A dead URL is replaced here, with the date of the new reading; a dimension that changes is

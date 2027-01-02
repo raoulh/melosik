@@ -28,8 +28,8 @@ def leaned(x, y, z):
 
 FRONT = leaned(0, -1, 0)  # out of the front panel
 SCREEN = ("screen", "screen-adapter", "screen-tail", "screen-tail-deep")
-SNOOZE = ("snooze-pad", "snooze-stop", "snooze-circuit", "snooze-switches", "snooze-screws")
-STANDBY_GROUP = ("standby-circuit", "standby-switch", "standby-screws", "standby-cap")
+SNOOZE = ("snooze-pad", "snooze-stop", "snooze-circuit", "snooze-plug", "snooze-switches", "snooze-screws")
+STANDBY_GROUP = ("standby-circuit", "standby-plug", "standby-switch", "standby-screws", "standby-cap")
 CLAMP_GROUP = ("screen-clamp", "clamp-foam", "clamp-heads")
 BRIDGE = ("bridge", "button-plug", "rp2040")
 USB_LINK = ("usb-joints", "usb-cable", "usb-plug")
@@ -265,6 +265,17 @@ def check_jack(report, every):
     loss = JACK_SEAT["lip"] + JACK_SEAT["axial"] + JACK_KEY["play"] - d.JACK["ring"]
     report.add(loss <= JACK_SEAT["loss"], f"ring of the jack, pushed onto its key: {loss:.2f} mm below the rear "
                f"face, lost by the plug (at most {JACK_SEAT['loss']:g})")
+
+
+def check_ways_past(report, solids, changed):
+    """The same ways and drivers again, past what another body has of its own."""
+    blades = drivers(front.hull())
+    for label, names, path in WAYS:
+        moving = {name: solids[name] for name in names if name in solids}
+        if moving:
+            for what, group in blades.get(label, ()):
+                tool(report, what, group, changed)
+            way_out(report, label, moving, changed, path)
 
 
 def check_assembly(report, parts, bought):

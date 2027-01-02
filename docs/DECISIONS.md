@@ -4,6 +4,68 @@ One entry per decision, the most recent on top. "Proposed": direction chosen, no
 confirmed by a test or by the human. Interface choices are in
 [design/ui/DECISIONS.md](design/ui/DECISIONS.md).
 
+## D-71 — Button boards ordered with their switches, logo and repository on every board (2027-01-01): decided
+JLCPCB solders the switches of the Standby and Snooze boards, so that they go into the printed bodies
+with nothing to solder by hand. The plug of the Snooze board is on its upper face, with the other
+parts: one face to assemble. The silkscreen of every board carries the Melosik logo and
+`github.com/raoulh/melosik`.
+
+## D-69 — Bridge board assembled by JLCPCB, its socket soldered by hand (2027-01-01): decided
+Five boards of `hw/pcb/bridge/` are ordered with every part soldered by JLCPCB but the 40-pin socket,
+which is bought apart and soldered by hand. Reason: the socket is on the other face than the parts,
+and two faces cost about $154 for five, in a panel still to be drawn, against $80 this way, $16 a
+board. Forty joints at 2.54 mm are easy by hand. Two boards assembled out of five would still cost
+$66. The order waits for the measurements of the Amp4
+([list](../hw/pcb/bridge/README.md#before-ordering)).
+
+No board is made for the light sensor nor for the encoder. Five sensor boards would cost about $24,
+$4.8 each, while the GY-302 module costs €2.40, is in hand and works. Five encoder boards would cost
+about $16 with a plug alone, $34 to 37 with the encoder soldered; the encoder is in hand, €3.00, and
+its cable is soldered on its five pins. The Standby and Snooze buttons have
+boards of their own, $21 to 24 and $25 to 28 for five of each with the switches soldered: ordered
+together, all the boards share the shipping.
+
+Prices computed from the rates of JLCPCB read on 2027-01-01, without shipping nor VAT: only its
+quote is final.
+
+## D-68 — Radios without a battery, second amp, ordered circuits (2027-01-01): decided
+- **Supply without a battery**: 12 V goes to the amp, and the amp feeds the Luckfox, the screen
+  and the bridge by the 5 V of its 40-pin header. One conversion, the amp's own. The makers of
+  both amps write that they feed a Raspberry Pi this way; neither publishes the current, which is
+  measured on the first unit. What is lost: no alarm during a power cut, and the time comes back
+  with the network.
+- **12 V jack Same Sky PJ-005A, adapter Mean Well GST36E12-P1J, no fuse.** The jack carries 5 A. The adapter
+  gives 3 A and limits itself at 110 to 150 % of that, 4.5 A at most: a short circuit never asks the jack
+  for more than it carries (both datasheets, [power.md](hardware/power.md#no-fuse)). Another adapter
+  only if its datasheet states a limit of 5 A at most.
+- **PoE** goes inside the enclosure only if a small module fits cleanly; the drawer then opens on
+  the network socket. Otherwise that version waits.
+- **The HiFiBerry Amp4 is a second amp of the project**, with its drawer, beside the AMP Pro.
+- **Circuits are ordered, not wired by hand**: the bridge and the circuits of the buttons become
+  boards ordered at JLCPCB with their parts soldered, from files kept in the repository. Wires end
+  in JST SH plugs, 1.0 mm pitch, each with its own number of pins. Boards for the light sensor and the
+  encoder wait for their price. Reason: the board built by hand took long, takes room, and nobody
+  else could make it again.
+- **One bridge board for both amps.** It plugs on the pins that both have on top, with the numbering
+  of a Raspberry Pi, and takes the place of the board built by hand. The RP2040 itself is on it, no
+  module. Its USB goes to the Luckfox by a JST SH plug of 4 pins or by soldered wires; a USB-C socket
+  on the same lines serves to flash it from a computer, one of the two at a time.
+- **Next radio built**: Amp4, mains, light sensor, Standby button; no Snooze button, no battery, no
+  PoE.
+
+Still open: a board on which the Luckfox and the amp both plug, so that hardly any wire is left.
+
+## D-67 — The radio comes in versions, all its files in the repository (2027-01-01): decided
+One chooses a supply (battery module, mains adapter alone, or PoE) and two options, each on its
+own: the Snooze button and the light sensor. PoE depends on a small module that fits cleanly inside
+the enclosure; without one, that version waits. For each version the repository holds what it takes
+to build it: choice guide, bill of materials, wiring, assembly plan, and the STL and 3MF files,
+which were not tracked until now. Reason: not everyone needs a radio that plays without mains, and
+the battery module is the heaviest and the least simple part to wire.
+
+How the versions without a battery are powered, the condition on PoE, and the second amp one can
+choose, are in D-68.
+
 ## D-66 — HE-AAC is decoded by our own copy of ruaac (2026-12-31): decided
 symphonia keeps AAC-LC. HE-AAC v1 and v2 go to a copy of the crate `ruaac` 0.2.0 (MIT) kept in
 `src/app/vendor/`, whose six `unsafe` blocks are replaced by checked accesses. Reasons: compared

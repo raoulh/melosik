@@ -32,7 +32,7 @@ impl Gate {
 /// Standard I2S on 32-bit slots, 64 BCLK per frame. DATA changes on the falling BCLK edge
 /// and LRCLK one bit before the MSB. Side-set bit 0 is BCLK, bit 1 is LRCLK. The pads are
 /// set to `drive()`, a closure because `Drive` is neither `Copy` nor `Clone`; embassy leaves
-/// them at 4 mA with a slow slew. The pads stay low until the gate returned is opened.
+/// them at 2 mA with a slow slew. The pads stay low until the gate returned is opened.
 #[allow(
     clippy::too_many_arguments,
     reason = "the pins and clocks are passed one by one; a struct would only wrap them"
@@ -88,8 +88,8 @@ pub fn start<'d, T: Instance>(
     gate
 }
 
-/// Puts the three pads back to the 4 mA default; `make_pio_pin` resets the pad and a dropped
-/// pin keeps the previous drive.
+/// Puts the three pads back to the 2 mA that `make_pio_pin` leaves; a dropped pin keeps the
+/// previous drive. It does not set the 4 mA of the clocks, which `start` does.
 #[allow(dead_code, reason = "used by the i2c-scan image only")]
 pub fn reset_pad_drive<'d, T: Instance>(
     common: &mut Common<'d, T>,

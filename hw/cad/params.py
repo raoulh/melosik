@@ -308,13 +308,62 @@ LIGHT_PLUG = dict(x=166.0, y=85.0, z=99.5, w=10.16, t=2.54)
 # be measured. bend: room of its wires, assumed, to be measured; they leave to the left up to x0.
 LF_I2C = dict(x=193.5, y=77.0, pins=5, pitch=2.54, base=2.54, h=14.2, bend=3.6, x0=183.0)
 
+# --- drawer without a battery -------------------------------------------------------------------
+# Coordinates of the boards. Four screws from above hold the amp, each in a nut sunk under the lower tray.
+# M3: the heads would fall into its holes Ø3.5 with less.
+AMP4_HOLES = {f"{row}-{side}": (x, y)
+              for row, y in (("front", d.AMP4["y0"] + d.AMP4["inset"]), ("rear", d.AMP4["y1"] - d.AMP4["inset"]))
+              for side, x in (("left", d.AMP4["x0"] + d.AMP4["inset"]), ("right", d.AMP4["x1"] - d.AMP4["inset"]))}
+# ISO 4762 M3 x 16, ISO 4032 nut. seat: depth of the pocket under the tray; play: across its flats. A drop of
+# glue keeps the nut there. access: hole of the upper tray over the rear right head.
+AMP4_SCREW = dict(d=3.0, length=16.0, head_d=5.5, head_k=3.0, nut=5.5, nut_h=2.4, seat=2.2, play=0.2, access=8.0)
+# What the board rests on. half: along X; out, inner: from the axis of the hole to the edge of the board and to the
+# parts behind it. The front right one is loose: printed with the drawer, it would hang over nothing. rim: what
+# keeps it in place on the tray.
+AMP4_POST = dict(half=3.0, out=3.0, inner=2.55, rim=dict(t=1.2, h=1.0, play=0.2))
+# Slots of the lower tray, for the cable ties of the supply wires.
+MAINS_SLOTS = dict(x0=138.0, pitch=9.0, count=3, w=6.0, y0=62.0, y1=108.0)
+# Ribs under the lower tray, from the plate forwards. x: their left faces.
+MAINS_KEELS = dict(x=(134.5, 165.0), t=3.0, z0=3.0, y0=62.0)
+# Right wall: y and z of its outline, in front of the plate, and its window: a USB-C plug goes into the bridge
+# board through its front part, a finger to BOOT and RUN above its rear part. flat: z of its front side, a
+# short bridge in the print.
+MAINS_WALL = ((44.0, 11.0), (44.0, 50.0), (66.0, 72.0), (66.0, 106.0))
+MAINS_WINDOW = dict(y0=61.0, y1=100.0, z0=35.0, z1=62.0, flat=(36.5, 45.5))
+# Screws of the Luckfox from above, nuts sunk under the upper tray: the amp may stay in place.
+LF_SCREW_MAINS = dict(LF_SCREW, length=10.0, seat=2.1, play=0.2)
+# Seat of JACK_MAINS, in the plate. lip: what its nut holds, thinner than the plate for the shortest thread to
+# take the whole nut; hole: for the thread; pocket: for the widest flange, 0.3 over the nominal one.
+JACK_SEAT_MAINS = dict(lip=2.4, hole=8.2, pocket=11.3)
+# Housing of three contacts on the other column of the Luckfox header: 5 V, 5 V, GND. Same base, height and
+# room of its wires as LF_I2C; they leave to the left above those of the sensor.
+LF_POWER = dict(LF_I2C, x=d.LF["x0"] + 45.96, pins=3)
+# Room kept free for a 5 V converter, or for a PoE module, under the upper tray.
+SPARE_ROOM = dict(x0=141.0, x1=201.0, y0=80.0, y1=105.0, z0=49.0, z1=65.0)
+# Wires of the boards, coordinates of the boards. thin: bundles of 2, 4 and 5 to 7 wires AWG 28, insulation of 1 mm
+# assumed, to be measured. They leave the plugs of the bridge board forwards, go to the right and up at y, each at
+# its x; those of the 5 V come forwards as a ribbon of 6 over the plugs of the front row, and go up at rise.
+# over: height at which they go back over the Luckfox; usb: height of those of the USB under the upper tray, and y
+# at which they turn.
+# supply: y of the two 12 V wires on the lower tray, x and height of their way over its rib.
+MAINS_WIRES = dict(thin={2: 2.0, 4: 2.4, 5: 2.7, 6: 3.0, 7: 3.0}, bend=2.0, y=48.5, buttons=188.95, power=192.1,
+                   ribbon=dict(w=6.0, t=1.2), rise=58.0, above=45.2, over=96.45, usb=dict(x=195.75, z=67.2, y=74.0),
+                   supply=dict(y=(84.04, 89.12), x=119.5, z=22.2, bend=3.0))
+
 # --- under the top -------------------------------------------------------------------------------
 ENC_BODY = (12.5, d.ENC["body_w"])  # Bourns PEC11R datasheet
 ENC_FIT = 0.5
 ENC_HOLE = 7.5
 ENC_FRAME = dict(h=1.0, wall=2.0)  # on three sides of its body: it cannot turn with the knob
-STRIP_T = 1.6  # strip board of both circuits
-PIN_TAIL = 2.0  # wires and pins under them are cut to this length
+STRIP_T = 1.6  # board of both circuits, ordered or cut from strip board
+# Under them: terminals of both switches, 3.5 +0.4 in the Omron datasheets, through a board at the thin end
+# of its tolerance, 1.6 -10 %. Wires and pins soldered by hand are cut to 2.
+PIN_TAIL = 2.5
+# JST SH header, side entry, with its housing in it, http://www.jst-mfg.com/product/pdf/eng/eSH.pdf.
+# l, h: header from its mouth, and height once mated; lead: its solder tails behind; out: housing past the
+# mouth; side: width past the number of pins, housing with protrusions. wire, run, drop: insulation, then
+# room kept for the wires, straight out of the housing and down; these three taken, to be measured.
+SH = dict(l=4.25, h=2.95, lead=0.7, out=2.0, side=3.0, wire=0.8, run=4.0, drop=8.0)
 
 # Omron D2F-01F, https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf. op: height of the
 # plunger above the board when the contact switches, 5.5 above the mounting holes, themselves
@@ -335,12 +384,15 @@ TOUCH = dict(
     plungers=(-12.0, 12.0),  # from the centre of the pad, along X
 )
 TOUCH_FRAME = dict(x0=113.0, x1=183.0, y0=29.0, y1=75.0, corner=3.0, window=(26.0, 9.0))  # the board too
+# Its plug, from the centre of the board, as placed in hw/pcb/snooze: in the window of the stop, which covers
+# the rest of the upper face. y: mouth, to the front. slot: x0, x1, y0, y1, for the cable to go down.
+SNOOZE_PLUG = dict(pins=3, x=21.2, y=1.5, slot=(17.7, 24.7, -6.0, 0.0), corner=1.0)
 TOUCH_SCREW = 16.0  # M3 ISO 4762, from under the board to the inserts of the roof
 
 # Standby button. Omron B3F-4055, https://omronfs.omron.com/en_US/ecb/products/pdf/en-b3f.pdf.
 # Above the board: case_h, the case with its shoulder, and top, the plunger at rest. plunger: side of
-# its square head. pretravel: the largest one.
-B3F = dict(side=12.0, case_h=4.3, plunger=3.8, top=7.3, pretravel=0.5)
+# its square head; pins: over the terminals. pretravel: the largest one.
+B3F = dict(side=12.0, pins=13.8, case_h=4.3, plunger=3.8, top=7.3, pretravel=0.5)
 # Printed cap, flush with the lowest edge of its hole and kept in by a flange under the roof.
 STANDBY_CAP = dict(
     play=0.5,  # around it, wherever it stands in its hole
@@ -350,5 +402,7 @@ STANDBY_CAP = dict(
     travel=1.0,  # total travel of the switch, not published: taken past the pretravel, to be measured
 )
 STANDBY_BOARD = dict(x0=165.0, x1=199.0, y0=85.0, y1=109.0, screws=((170.4, 89.9), (192.4, 104.0)))
+# Its plug, from the front left corner of the board, as placed in hw/pcb/standby. y: mouth, to the front.
+STANDBY_PLUG = dict(pins=2, x=22.5, y=0.725)
 STANDBY_SCREW = 6.0
 M3_CAP = dict(d=5.5, h=3.0)  # head of ISO 4762 M3

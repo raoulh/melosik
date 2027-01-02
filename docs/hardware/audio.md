@@ -23,34 +23,36 @@ Voltage sets the power. At 5 V, no amp without a boost converter exceeds about 3
 | Linux driver | pcm512x (the HiFiBerry DAC+ one) | tas5805m, in the kernel since 2022 | none: configured by the bridge over I2C (D-30) | ma120x0p | max98357a, in the kernel |
 | Max sample rate | to be checked | to be checked | 44.1 and 48 kHz through the bridge; board 44.1 to 192 kHz (manual p.2) | 48 kHz, 24 bits | to be checked |
 | Price | €84.90 (Audiophonics, 13 Dec 2026) | about $20 | $39 to 42 (Innomaker site, excl. shipping) | about $33, out of stock | €5 to 10 |
-| Status | proposed | cheaper alternative | alternative from 9 V | lead for a PoE version | fallback if PoE takes priority |
+| Status | second amp of the project (D-68), for the radio without a battery | cheaper alternative | amp of the first radio, from 9 V | lead for a PoE version | fallback if PoE takes priority |
 
-None of these boards has been tried on a Luckfox. The choice between Amp4 and AMP Pro is up to
-the human.
+The AMP Pro plays in the first radio. The Amp4 is the second amp of the project (D-68), not tried yet: one
+bridge board serves both, each has its own drawer.
 
 ### HiFiBerry Amp4
 
 - 65 × 56 mm; 13.85 mm above the circuit, 7 mm connector underneath; 12 mm standoffs in the
-  HiFiBerry 3D model. The enclosure uses four female/female M3 × 12 ([bom.md](bom.md)); whether
-  the board comes with standoffs is to be checked on receipt.
-- **The printed drawer does not take it as it is**: its supports are made for the AMP Pro (rear left post, rear
-  right seat, loose front spacer), whose holes are not those of the Amp4. Trying the Amp4 in the enclosure takes
-  another drawer; on the bench nothing changes.
+  HiFiBerry 3D model. Whether the board comes with standoffs is to be checked on receipt.
+- **It has its own drawer**, on a 12 V adapter, without a battery: [the radio without a
+  battery](enclosure-a.md#the-radio-without-a-battery). Its holes are not those of the AMP Pro, so neither
+  board goes in the drawer of the other. That drawer has printed posts: the M3 × 12 standoffs are for the bench.
 - Powered through the screw terminal, not the jack: a plug would stick out about 30 mm into the
   drawer.
+- **It feeds the Luckfox, the screen and the bridge** by the 5 V of its header (D-68). HiFiBerry publishes no current
+  for it: [to be measured first](power.md#what-to-measure-on-the-first-amp4).
 - HiFiBerry DAC+ driver (pcm512x), proven. EQ possible in the chip's DSP.
 - Price: €84.90 at Audiophonics (ref 19117), $64.90 at HiFiBerry.
 - **To be checked**: the battery drops to 9 V and HiFiBerry states 12 V minimum. If the board
   does not hold over the whole discharge, take the AMP Pro or the Louder HAT.
-- **Before it plays**: the limiter threshold of the board config is for the AMP Pro and lets too
-  much through on this amp; [set it lower first](#high-pass-filter).
+- **Before a speaker is connected**: measure its gain, by
+  [its first power-up](../../src/bridge/README.md#first-power-up-of-an-amp4). The bridge lowers this amp
+  by 1.5 dB so that [one config fits both](#voltage-at-full-scale), on a gain not published.
 
 ### Innomaker HiFi AMP Pro
 
 - Wired like the Amp4 for about $40. 9 to 24 V jack input (19 to 20 V advised): covers the 3S
   battery down to 3 V per cell.
 - It powers the Raspberry Pi back through its connector: from the bridge, connect only I2S,
-  I2C, ground and the 3.3 V to header pin 11 (booster); never the 5 V. Header pin 1 (3V3) is
+  I2C, ground and the 3.3 V to header pin 11 (booster); never feed its 5 V. Header pin 1 (3V3) is
   not needed.
 - No Linux driver: the bridge sets the MA12070P up over I2C (D-30). The `ma120x0p` driver
   (overlay `merus-amp`) of the Raspberry Pi kernel is not used.
@@ -202,13 +204,15 @@ filters = [
 limiter.threshold_db = -9.5
 ```
 
-The threshold keeps a sine under 12 W while the tuning is not measured. −9.5 dBFS is for the
-AMP Pro, the amp of this board config: 6.6 V RMS and 11 W into 4 Ω, from the voltage measured at
-its terminals (below). That is the threshold of the highest reading, less 0.3 dB for the
-multimeter, whose error is not known. **It does not hold for the Amp4**, not measured, which could
-then give 14 W: before an Amp4 plays, set −10.5 dBFS or lower, then measure. At −10.2 dBFS, the
-first row below, it could already give 12.0 W, with no margin on a gain spread of ±1 dB that is
-only typical; −10.5 dBFS gives 11.2 W.
+The threshold keeps a sine under 12 W while the tuning is not measured. −9.5 dBFS comes from the
+voltage measured at the terminals of the AMP Pro (below): 6.6 V RMS and 11 W into 4 Ω. That is the
+threshold of the highest reading, less 0.3 dB for the multimeter, whose error is not known.
+
+It holds for the Amp4 too, because the bridge lowers that amp by a fixed 1.5 dB
+(`TAS5756M_TRIM_HALF_DB` in `src/bridge/core/src/amp.rs`, computed from `TAS5756M_FULL_SCALE_V` next
+to it). The Amp4 is not measured: 1.5 dB brings the highest reading of its datasheet, 26 dBV + 1, to
+18.9 V RMS at full scale, 0.4 dB under the AMP Pro, and to 10.0 W at the threshold, 0.8 dB under
+12 W. That ±1 dB is only typical, so the gain is measured before a speaker is connected.
 
 #### Voltage at full scale
 
@@ -231,12 +235,13 @@ down to stay under it:
 
 | Amp, reading | At 0 dBFS | At −30 dBFS | At −9.5 dBFS | Threshold for 12 W |
 |---|---|---|---|---|
-| Amp4, 26 dBV + 1 | 22.4 V RMS | 0.71 V | 7.5 V, 14.1 W | −10.2 dBFS |
-| Amp4, 26 dBV | 20.0 V RMS | 0.63 V | 6.7 V, 11.2 W | −9.2 dBFS |
+| Amp4, 26 dBV + 1, without the trim | 22.4 V RMS | 0.71 V | 7.5 V, 14.1 W | −10.2 dBFS |
 | **AMP Pro, measured at 200 Hz** | 19.8 V RMS | **0.627 V** | 6.6 V, 11.0 W | −9.2 dBFS |
 | **AMP Pro, measured at 1 kHz** | 19.5 V RMS | **0.618 V** | 6.5 V, 10.7 W | −9.1 dBFS |
 | AMP Pro, 25.6 dB over 1 V RMS | 19.1 V RMS | 0.60 V | 6.4 V, 10.2 W | −8.8 dBFS |
-| Amp4, 20 dBV | 10.0 V RMS | 0.32 V | 3.3 V, 2.8 W | −3.2 dBFS |
+| Amp4, 26 dBV + 1, lowered by 1.5 dB | 18.9 V RMS | 0.60 V | 6.3 V, 10.0 W | −8.7 dBFS |
+| Amp4, 26 dBV, lowered by 1.5 dB | 16.8 V RMS | 0.53 V | 5.6 V, 7.9 W | −7.7 dBFS |
+| Amp4, 20 dBV, lowered by 1.5 dB | 8.4 V RMS | 0.27 V | 2.8 V, 2.0 W | −1.7 dBFS |
 
 Measured on 2026-12-24: AMP Pro, speaker connected, 12 V supply, `PCM` at 0 dB, sines at −30 dBFS
 played by `aplay`, multimeter in AC volts between L+ and L−. In these two rows the −30 dBFS column
@@ -249,7 +254,9 @@ is the reading; the others are computed from it
   to 22 W with the AMP Pro, which is the limit with a tuning as computed and above it with a
   lighter radiator. For 12 W with a square wave too, the threshold is 3 dB lower.
 
-**Measure it first**, before any listening, on an amp not measured yet, the Amp4 included:
+**Measure it first**, before any listening, on an amp not measured yet. For the Amp4, follow
+[its first power-up](../../src/bridge/README.md#first-power-up-of-an-amp4) instead: what changes
+then is the trim of the bridge, never the threshold, which both amps share. For another amp:
 
 1. Set the mixer at 0 dB: `amixer sset PCM 0dB`, then read it back with `amixer sget PCM`.
 2. Play a 1 kHz sine at −30 dBFS. Through Melosik, with LMS at full volume and no replay gain, it
@@ -450,7 +457,8 @@ A board carries the RP2040-Zero, soldered under it, and plugs onto the 40-pin he
 Pro. Schematic,
 values with their computation, parts and checks before ordering:
 [hw/bridge-board/README.md](../../hw/bridge-board/README.md). Built by hand on a
-prototyping board, no PCB yet. The I2S and I2C pins are those of the table above; the board also
+prototyping board; its successor is a real PCB, not ordered yet, which also takes the Amp4:
+[below](#bridge-board-to-order). The I2S and I2C pins are those of the table above; the board also
 wires the amp control pins:
 
 | Signal | RP2040 | RP2040-Zero pin | AMP Pro header pin | Between the two | RP2040 in reset, in BOOTSEL or without USB |
@@ -474,8 +482,51 @@ wires the amp control pins:
   and the radio is not used closed.
   The I2C pull-ups still feed 1.2 mA each into an amp that is off:
   [state of the lines](../../hw/bridge-board/README.md#state-of-the-lines).
-- Header pins 1, 2, 4 and 17 and the Zero 5V pin stay unconnected: the bridge is powered by
-  USB only, the amp by its own supply.
+- Header pins 1, 2, 4 and 17 and the Zero 5V pin stay unconnected: this hand-built bridge is
+  powered by USB only, the amp by its own supply. A bridge board that takes the 5 V of pins 2 and 4
+  needs a diode there, and runs as soon as the amp is supplied.
+
+The Amp4 is muted by header pin 7, GPIO4 of the Pi, low (HiFiBerry datasheet, "GPIO usage"): the
+bridge drives it from GP12, set to 12 mA, together with /MUTE, through 150 Ω; driven high, the pin
+is at about 2.8 V (computed), over the 2.31 V of a high level (70 % of DVDD, TAS5756M datasheet,
+7.5). 150 Ω keeps the sum of the RP2040 pins under its 50 mA if the amp loses its supply while it
+plays. On the amp side, 1 kΩ to GND keeps the pin low while nothing drives it. The Amp4 pulls this
+line up by about 10 kΩ (measured 2027-01-01): 0.298 V with 1 kΩ, under the 0.33 V recommended for a
+low (10 % of DVDD, 7.3), where 2.2 kΩ leaves 0.60 V. Read that day on the Amp4 alone, 12 V, no
+speaker: pin 2 at 5 V, pin 1 at 0 V, pin 7 at 3.3 V with nothing on it. An Amp4 needs this wire in a
+radio: without it, it is at full level until its registers are written. **The hand-built board above
+does not bring it out: no Amp4 on it.** The AMP Pro leaves pin 7 free. Before 12 V, the Amp4 is
+checked for continuity from "−" of its screw terminal to header pin 9
+([first power-up](../../src/bridge/README.md#first-power-up-of-an-amp4)).
+
+### Bridge board to order
+
+The same bridge with a bare RP2040, ordered assembled at JLCPCB, for the AMP Pro **and** the Amp4:
+[hw/pcb/bridge/README.md](../../hw/pcb/bridge/README.md). Not ordered yet. Same GPIO, same resistors
+and same rule: the amp stays muted until the firmware runs. What differs from the board built by hand:
+
+- **Pin 7** goes to GP12 through 150 Ω, with 1 kΩ to GND: low, it mutes the power stage of the
+  Amp4 (HiFiBerry, "GPIO usage"). The Amp4 pulls it up to 3.3 V by about 10 kΩ, so left free it does not
+  mute: 0.298 V with 1 kΩ, 0.60 V with 2.2 kΩ (measured 2027-01-01), for a recommended low of 0.33 V at most.
+  150 Ω keeps the average sum of the RP2040 pins under its 50 mA if the amp loses its supply while it plays. The data
+  sheet gives no averaging time: read literally, the peaks of about 71 mA exceed it, for 1.3 s at most, in this fault
+  only. Accepted by judgement. The firmware sets GP12 to 12 mA
+  ([levels](../../hw/pcb/bridge/README.md#r13-and-r14-the-level-of-pin-7)).
+  The AMP Pro does not use this pin.
+- **Pins 2 and 4**, the 5 V of the amp, are connected, in one direction only: the RP2040 takes its
+  supply there through a diode, and nothing on the board feeds these pins. It is the load they are made
+  for, a few tens of mA instead of a Raspberry Pi. The RP2040 then runs as soon as the amp is
+  supplied, USB or not.
+- The 5 V of the amp, of the Luckfox and of a computer each have their own diode: none feeds another.
+- The 5 V of the amp is also on a 6-pin plug, for a radio without a battery. With a battery this plug
+  **stays empty**.
+- **Pins 1 and 17** stay open, and so does the solder jumper that could give them 3.3 V: on the Amp4 alone, pin 1
+  reads 0 V while the amp pulls pin 7 up to 3.3 V, so it makes its own (measured 2027-01-01, pin 17
+  not read; [detail](../../hw/pcb/bridge/README.md#solder-jumpers)).
+- Two USB sockets on the same lines, **one at a time**: the Luckfox, or a computer.
+- Every part, plug and button is on the face that looks up; only the 40-pin socket is under the board. With
+  the drawer out of the radio and the amp in it, the USB-C and the BOOT and RUN buttons are within
+  reach in the drawer without a battery. In the one with a battery, the amp comes out first.
 
 Wiring rules and open points:
 - No MCLK: the AMP Pro header has none. The MA12070P needs a CLK input locked to the audio
@@ -506,8 +557,8 @@ Wiring rules and open points:
   ([bench log](bench-log.md#error-registers-idle-and-playing), 2026-12-24) and the `0x04` left by
   the change of rate, which did not come back. The refusal, and the restart after a DC protection
   shutdown, are not yet checked on the board.
-- Do not connect the 5 V: the AMP Pro drives header pins 2 and 4 to power a Pi, and the
-  RP2040-Zero 5V pin is tied to USB VBUS. The bridge takes its power from USB only; the amp
+- On the board built by hand, **and with jumper wires**, do not connect the 5 V: the amp drives header pins 2 and 4 to
+  power a Pi, and the 5V pin of the RP2040-Zero (VBUS of a Pico) is tied to the USB. These bridges take their power from USB only; the amp
   has its own 9 to 12.6 V supply. The AMP Pro minimum is 9 V in its readme and 12 V in its
   manual: **to be measured** at 9.0 V.
 - Bench wiring: one GND wire, short, next to the I2S wires; the bridge board uses the eight

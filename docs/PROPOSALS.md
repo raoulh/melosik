@@ -3,6 +3,96 @@
 Rules: [rules/archi.md](rules/archi.md). One entry per proposal, the most recent on top.
 Proposals applied or refused for more than a month move to `archive/proposals.md`.
 
+## P-29 — The values of `status` in a task file    state: proposed
+- Repository: melosik (`docs/rules/tasks.md`)
+- Revealed by: SQ-232, which used `in-review`, 2027-01-01
+- Gap: the rules do not list the allowed values of `status`.
+- Proposal: list them.
+- Impact: one line.
+
+## P-28 — Merging removes the worktree before its ignored files are looked at    state: proposed
+- Repository: melosik (`docs/rules/merge.md`, `.claude/orchestrator_guard.json`)
+- Revealed by: the merges of #192, #193 and #194, 2027-01-01
+- Gap: `gh pr merge --delete-branch` also removes the worktree of the branch (gh 2.108.0); ignored
+  files do not stop it. Three worktrees were lost before anyone looked at them.
+- Proposal: rules and guard take `gh pr merge <n> --merge` alone; remote branch and worktree are
+  removed later, after a look at the ignored files. Settle `git worktree prune` with it.
+- Impact: one rule, one guard line.
+
+## P-27 — The control run of the LMS bench fails on a loaded runner    state: proposed
+- Repository: melosik (LMS bench, `docs/software/tests.md`)
+- Revealed by: the CI of `main` after #192, 2027-01-01
+- Gap: `two_grouped_references_read_in_sync_on_their_stamps` turned `main` red with no defect: the
+  runner was too loaded on the first try and on both retries.
+- Proposal: study as a task: `CONTROL_BLIND` = 8 gives up before the number of passes the test
+  document says to raise; or a control too loaded ends "not measured" instead of red.
+- Impact: done badly, a weaker proof of group sync; reviewer on it. Not urgent.
+
+## P-26 — The cleanup scripts named by the orchestrator do not exist    state: proposed
+- Repository: melosik (`bin/`, `docs/rules/merge.md`)
+- Revealed by: the merges of SQ-232 and SQ-235, 2027-01-01
+- Gap: `bin/cleanup-task` and `bin/cleanup-stale` are not in this repository; the rules give the
+  steps by hand.
+- Proposal: write both (the first refuses while another task points to the scratch folder or while
+  an ignored file exists only in the worktree), or say that the cleanup is by hand.
+- Impact: two scripts and their tests, two guard lines.
+
+## P-25 — A stopped build leaves its container running    state: proposed
+- Repository: melosik (`bin/build`, `bin/test`)
+- Revealed by: SQ-233, 2027-01-01
+- Gap: stopping a `bin/build --target cad` run leaves its container alive (P-15 covers `bin/test`).
+- Proposal: both scripts stop their container when they are interrupted.
+- Impact: two scripts, a test.
+
+## P-24 — A pull request that changes `bin/` cannot be verified by its own copy    state: proposed
+- Repository: melosik (`.claude/orchestrator_guard.json` or `docs/rules/merge.md`)
+- Revealed by: SQ-232, orchestrator, 2027-01-01
+- Gap: the merge rules ask for `<worktree>/bin/verify`, which the guard refuses to the orchestrator,
+  even when only `bin/README.md` changed.
+- Proposal: the guard allows `.wt/<ID>-melosik/bin/verify [--report] .wt/<ID>-melosik`, same ID
+  twice; or the rule leaves `bin/README.md` out.
+- Impact: one guard line, read by security-auditor since it runs a script of a branch.
+
+## P-23 — The older holes of the command guard    state: approved 2027-01-01
+- Repository: claude-config (sub-agent hooks)
+- Revealed by: the security audit of SQ-239, 2027-01-01
+- Gap: holes older than SQ-239 let a sub-agent get past a protection of the hooks.
+- Proposal: one task, SQ-243, after SQ-239 is merged there.
+- Impact: more refusals for the sub-agents, none for the reads; tests and security-auditor.
+- Decision of the human: accepted on 2027-01-01 as a separate task.
+
+## P-22 — Waiting for a test that a stopped agent left running    state: proposed
+- Repository: melosik (`bin/`, `.claude/orchestrator_guard.json`)
+- Revealed by: SQ-232, SQ-233 and SQ-236, 2027-01-01
+- Gap: an agent ends its turn while `bin/test` still runs; neither the orchestrator nor the next
+  agent may wait for it, so nothing surely wakes the session and a target can stay unrun.
+- Proposal: `bin/wait-test <worktree>`, which ends with the run and prints its verdict, allowed by
+  the guard.
+- Impact: one small script, one guard line.
+
+## P-21 — The guard of the orchestrator after the renaming of the folder    state: applied 2027-01-01 1176e9f8
+- Repository: melosik (`.claude/orchestrator_guard.json`)
+- Revealed by: the resume of SQ-232 to SQ-236, 2027-01-01
+- Gap: the guard names the memory folder of the old checkout, so the notes of the session cannot be
+  read nor written; and after a move of the folder every worktree link is broken, which
+  `git worktree repair` mends, a command that the guard refuses.
+- Proposal: the new memory folder; `git worktree repair .wt/<task>-melosik` allowed.
+- Impact: no task blocked. Done with P-20, in the same branch.
+- Decision of the human: approved with the plan of the session, 2027-01-01.
+
+## P-20 — Circuit boards checked and exported by bin/    state: applied 2027-01-01 b2723d5d
+- Repository: melosik (`bin/build`, `bin/test`, `bin/lib/kicad.sh`, `docs/rules/build.md`)
+- Revealed by: SQ-234 and SQ-235, 2027-01-01
+- Gap: boards are ordered from files of the repository (D-68), and nothing checks that they pass the
+  rules of KiCad, that the files to order follow the sources, or that they hold no private data.
+  KiCad is not on the host.
+- Proposal: the official KiCad images pinned by digest; `bin/build --target pcb` exports the files;
+  `bin/test hw_pcb` runs ERC and DRC and compares the committed files with the sources.
+- Impact: two images. `bin/test hw_pcb`, so the CI when the tree holds a board: 0.82 GB to download,
+  3.5 GB once unpacked. `bin/build --target pcb`, with the 3D models: 1.45 GB to download, 7.55 GB
+  once unpacked.
+- Decision of the human: approved with the plan of the session, 2027-01-01.
+
 ## P-19 — A HE-AAC file in the library of the LMS bench    state: proposed
 - Repository: melosik (`bin/lib/lms_bench.sh`, one line)
 - Revealed by: SQ-223, implementer, 2026-12-31
@@ -80,7 +170,7 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
   first two points.
 - Decision of the human: yes, 2026-12-29. Task SQ-195.
 
-## P-14 — Stale instructions after D-56 and D-58, hook false positives    state: proposed
+## P-14 — Stale instructions after D-56 and D-58, hook false positives    state: approved 2027-01-01
 - Repository: melosik (`CLAUDE.md`, `.claude/skills/luckfox-bsp/SKILL.md`, `bin/verify`),
   claude-config (hook `subagent_sandbox`)
 - Revealed by: SQ-157, SQ-158 and SQ-160, orchestrator, 2026-12-28
@@ -93,7 +183,21 @@ Proposals applied or refused for more than a month move to `archive/proposals.md
 - Proposal: bring the skill and the line of `CLAUDE.md` to the decisions; let the hook pass a
   command that only reads; `bin/verify` writes its process id in the lock and takes over a lock
   whose process is gone.
+- Further false refusals, 2027-01-01:
+  - the `grep` that names `bin/verify`, again (P-20);
+  - read-only commands that name `scratch/verify`: beside variable assignments (reviewer of P-20), an
+    `ls` of it beside `git grep` (reviewer of SQ-236), beside `git show` or through a pipe
+    (embedded-reviewer of SQ-236);
+  - a `grep` over `scratch/*/*.md` in the same command as `git merge`, refused as a write to that
+    folder because the glob reaches it (merger of P-20);
+  - an edit refused by `no_busy_wait` for a `sleep 3` inside a heredoc (SQ-236);
+  - a command that writes into a document a prose which quotes the name of that folder (closing of
+    P-20).
+- Not a hook: `SubagentHandback` delivers one report per agent. An agent that used it to say
+  "waiting" has to send its final report with `SendMessage` (SQ-236). Proposal: the agents keep it for
+  the final report and say "waiting" with `SendMessage`.
 - Impact: no task blocked. An agent on the board config could wire the buttons to the wrong board.
+- Decision of the human: accepted on 2027-01-01, guard change in claude-config included. Task SQ-239.
 
 ## P-13 — The PC of the human verifies, GitHub accepts its result    state: approved 2026-12-27
 - Repository: melosik (`bin/verify`, `.github/workflows/verify.yml`, `docs/rules/`), and the

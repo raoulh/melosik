@@ -1,0 +1,177 @@
+(footprint "SW_Omron_D2F-01F"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "Omron D2F-01F, pins as in https://omronfs.omron.com/en_US/ecb/products/pdf/en-d2f.pdf: 3 holes 1.2 mm, 5.08 apart; plunger on the side of COM, pad 2; pad 3 NO, pad 1 NC")
+	(tags "subminiature basic switch THT D2F-01F")
+	(property "Reference" "REF**"
+		(at 0 -4.6 0)
+		(layer "F.SilkS")
+		(uuid "b01ccb3d-c3a9-5a0d-af2e-84315d793dea")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "SW_Omron_D2F-01F"
+		(at 0 4.6 0)
+		(layer "F.Fab")
+		(uuid "76157b63-937c-5519-accc-bad33e5b1300")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(unlocked yes)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "26765ef2-4478-5d41-9022-f20537ec050a")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(unlocked yes)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "17eade77-4a62-550d-bf11-280af7c26d9b")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(attr through_hole)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start -6.51 -3.01)
+		(end 6.51 -3.01)
+		(stroke
+			(width 0.12)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "e05aca24-3451-5fc5-9fd2-7c373a31e648")
+	)
+	(fp_line
+		(start -6.51 3.01)
+		(end 6.51 3.01)
+		(stroke
+			(width 0.12)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "91201862-b027-5bbc-a748-154bbd3dfd85")
+	)
+	(fp_line
+		(start -6.51 -3.01)
+		(end -6.51 3.01)
+		(stroke
+			(width 0.12)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "cc0ce094-d5f5-5a2d-b9e5-ae791e9c12d9")
+	)
+	(fp_line
+		(start 6.51 -3.01)
+		(end 6.51 3.01)
+		(stroke
+			(width 0.12)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "50f8f349-c96d-59bb-b68a-d0a42b5cef52")
+	)
+	(fp_line
+		(start 6.7 -1.6)
+		(end 6.7 1.6)
+		(stroke
+			(width 0.3)
+			(type default)
+		)
+		(layer "F.SilkS")
+		(uuid "f43dd226-5276-5201-91d5-65dabdfc04e2")
+	)
+	(fp_rect
+		(start -6.9 -3.4)
+		(end 6.9 3.4)
+		(stroke
+			(width 0.05)
+			(type default)
+		)
+		(fill no)
+		(layer "F.CrtYd")
+		(uuid "85e50809-45a1-57ac-a229-08170ed4062a")
+	)
+	(fp_rect
+		(start -6.4 -2.9)
+		(end 6.4 2.9)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "84de106c-a427-5d80-953f-73128c9030db")
+	)
+	(fp_rect
+		(start 1.35 -1.45)
+		(end 2.55 1.45)
+		(stroke
+			(width 0.1)
+			(type default)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "a866ad81-97e4-5139-bb0a-829a5c94c465")
+	)
+	(pad "2" thru_hole circle
+		(at 5.08 0)
+		(size 2.2 2.2)
+		(drill 1.2)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "8f61b224-ed91-592b-8cc8-b7ff66f1cdf1")
+	)
+	(pad "3" thru_hole circle
+		(at 0 0)
+		(size 2.2 2.2)
+		(drill 1.2)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "65e77c4a-7940-5ea0-b21f-c5c555386f1a")
+	)
+	(pad "1" thru_hole circle
+		(at -5.08 0)
+		(size 2.2 2.2)
+		(drill 1.2)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "496470dd-210d-5e2b-8b51-b2672761b814")
+	)
+	(embedded_fonts no)
+	(model "${KIPRJMOD}/../buttons.3dshapes/D2F-01F.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)

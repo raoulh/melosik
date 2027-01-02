@@ -737,6 +737,9 @@ What the screen makes of it: [ui.md](ui.md#battery).
 | `Unknown` | the gauge gives no current | mean |
 | `NotResponding` | three failed readings, none accepted in between | none |
 
+A gauge whose device has never been found since the start has no state: the radio has no battery, and
+nothing is told but one `WARN` ([config.md](config.md#parts-left-out)).
+
 - A reading that gives another state than the current one is checked by a second reading 1 s
   later. When both agree the state changes, and the first of the two opens the new mean.
   Otherwise both are ignored, for the state and for the mean: one wrong current neither ends

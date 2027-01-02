@@ -15,8 +15,10 @@ Audio Class 1 and HID device: Linux drives it with snd-usb-audio and usbhid, no 
   [Bridge firmware](../../docs/software/system.md#bridge-firmware).
 
 Build: `bin/build <worktree> --target bridge` writes `melosik-bridge-grb.uf2` (standard WS2812B
-order: the AYWHP RP2040-Zero, measured 2026-12-19; the Pico has no WS2812, so both images
-behave the same there) and `melosik-bridge-rgb.uf2` (for a board whose LED is wired RGB).
+order: the AYWHP RP2040-Zero, measured 2026-12-19, and the
+[JLCPCB board](../../hw/pcb/bridge/README.md), the bridge board to order assembled, whose light LED1
+is an XL-2020RGBC-WS2812B, its colour order to be checked on the board; the Pico has no WS2812, so
+both images behave the same there) and `melosik-bridge-rgb.uf2` (for a board whose LED is wired RGB).
 The same build also writes `melosik-i2c-scan-grb.uf2` and `-rgb.uf2`, the I2C scan tool below.
 
 On a board that runs the image, copy a `melosik-bridge-*.uf2` to it and give it to
@@ -53,18 +55,21 @@ proportional only, so the ring settles off its target by the clock offset: about
 
 ## Front panel
 
-Three buttons and the encoder, on one header of the bridge board
-([controls.md](../../docs/hardware/controls.md)). Every contact closes to GND and uses the
-RP2040's internal pull-up: no resistor, no 3V3 nor 5V on the header.
+Three buttons and the encoder ([controls.md](../../docs/hardware/controls.md)). Every contact closes
+to GND and uses the RP2040's internal pull-up: no resistor, no 3V3 nor 5V on their plugs. They plug:
 
-| Header, in order | RP2040 | HID usage | Linux |
-|---|---|---|---|
-| ground | GND | | |
-| standby button | GP28 | Consumer Power | `KEY_POWER` |
-| snooze pad | GP27 | Consumer Sleep | `KEY_SLEEP` |
-| encoder push | GP26 | Consumer Play/Pause | `KEY_PLAYPAUSE` |
-| encoder B | GP15 | Generic Desktop Dial, relative | `REL_DIAL` |
-| encoder A | GP14 | same | same |
+- on the [hand-built board](../../hw/bridge-board/README.md#j2-buttons-and-encoder), onto one header, J2;
+- on the [JLCPCB board](../../hw/pcb/bridge/README.md#plugs), onto three plugs, J3, J4 and J5.
+  **J2 is there the USB of the Luckfox**, not the buttons.
+
+| Contact | Hand-built board | JLCPCB board | RP2040 | HID usage | Linux |
+|---|---|---|---|---|---|
+| ground | J2 pin 6 | J3 pins 2 and 4, J4 pins 1 and 3, J5 pin 2 | GND | | |
+| standby button | J2 pin 5 | J5 pin 1 | GP28 | Consumer Power | `KEY_POWER` |
+| snooze pad | J2 pin 4 | J4 pin 2 | GP27 | Consumer Sleep | `KEY_SLEEP` |
+| encoder push | J2 pin 3 | J3 pin 5 | GP26 | Consumer Play/Pause | `KEY_PLAYPAUSE` |
+| encoder B | J2 pin 2 | J3 pin 3 | GP15 | Generic Desktop Dial, relative | `REL_DIAL` |
+| encoder A | J2 pin 1 | J3 pin 1 | GP14 | same | same |
 
 - The contacts are read every 1 ms. A button changes state once 20 more readings contradict it than
   confirm it: 20 ms after a clean press, a little later when the contact opens now and then during
@@ -80,12 +85,12 @@ RP2040's internal pull-up: no resistor, no 3V3 nor 5V on the header.
 - The host polls every 8 ms. When it polls late, a press and its release that both came in between
   still reach it, as a press then a release.
 - **On a PC, standby and snooze are its power and sleep keys**: a press can switch it off. Before
-  plugging this firmware into a PC, leave the header empty, or follow
-  [Buttons and encoder](#buttons-and-encoder).
+  plugging this firmware into a PC, leave J2 of the hand-built board, or J3, J4 and J5 of the JLCPCB
+  board, empty, or follow [Buttons and encoder](#buttons-and-encoder).
 
 ## Status LED
 
-| State | RP2040-Zero (WS2812) | Pico (GP25) |
+| State | RP2040-Zero, LED1 of the JLCPCB board (WS2812) | Pico (GP25) |
 |---|---|---|
 | no amp found: no supply on it, or no answer on I2C | red, blinking at 1 Hz | blinking at 1 Hz |
 | amp fault, until a check passes or the USB host leaves: error register non-zero (bit 2 alone only once 15 s have passed since the power-up or rate change, 60 s at most), registers lost again right after a power-up, or /ERROR low outside the 15 s window | solid red | blinking at 5 Hz |
@@ -138,7 +143,7 @@ One line a second, for example:
 | `error-line` | the /ERROR input: `high`, `low` (an error, or an amp without supply) or `unused` (low while the amp answers on I2C with everything off: the line is not wired, and is ignored) |
 | `error-falls` | falls of /ERROR since power-up, those of a start or a stop included, and one each time the amp loses its supply |
 | `booster`, `enable` | what the bridge drives, `on` or `off`; the bridge cannot tell whether the lines are wired |
-| `mute-line` | `held` (/MUTE low) or `released`, as driven too |
+| `mute-line` | `held` (/MUTE low) or `released`, as driven too; `held-by-test` on an Amp4 while `m` holds its pin 7 low |
 | `clocks` | `running`, or `stopped`: BCLK, LRCLK and DATA held low |
 | `errors` | the error register read by the last check (MA12070P `0x7C`, live), its bits decoded; `unread` before the first check, `failed` if the read failed |
 | `accumulated` | MA12070P `0x6D`: every error bit set since the last clear, read once a second between checks; `unread` while the amp is not powered; `none` on the TAS5756M |
@@ -177,6 +182,12 @@ Commands, each followed by Enter:
   and while `0x6D` bit 7 (DC protection) is set, which lasts until the amp is reset: /ENABLE
   cycled (the bridge does it at each stop, when the line is wired) or supply cut.
 - `t`: test the I2S data, MA12070P only. See below.
+- `m`: hold the mute pin of the Amp4, header pin 7, low for 10 s while the sound plays (TAS5756M
+  only). The volume registers are left alone, which the normal mute writes too: silence then proves
+  that the pin mutes by itself. It can only mute. It ends by itself; earlier when the sound stops,
+  the amp faults, the USB goes away or the bridge restarts. A second `m` starts the 10 s again. It
+  answers `mute test: pin held low for 10 s, the registers are left alone`, then `mute test: over,
+  the normal mute applies again`.
 - `bootsel`: restart the bridge in the ROM's USB boot mode, to flash it without the BOOT
   button: `echo bootsel > /dev/ttyACM0`. The bridge answers `bootsel: restarting` (it waits
   100 ms at most for the host to take it), turns the amp off with the stop sequence, then
@@ -187,7 +198,7 @@ Commands, each followed by Enter:
   [bridge board](../../hw/bridge-board/README.md) keep the amp disabled and muted. With GP8 to
   GP11 unconnected, only the I2C registers mute: the amp stays enabled in BOOTSEL. Stop the
   playback first.
-  To leave without copying anything, unplug and plug the USB again.
+  To leave without copying anything: [Restart and BOOTSEL by hand](#restart-and-bootsel-by-hand).
 
 Answers of `c`:
 
@@ -243,8 +254,24 @@ A command answers before the next is read. Refusals:
 | `refused: DC protection has tripped ...` | `c` |
 | `refused: this amplifier has no error accumulator` | `c` on the TAS5756M |
 | `refused: this amplifier has no data test` | `t` on the TAS5756M |
+| `refused: this amplifier has no mute pin` | `m` on the MA12070P |
+| `refused: amplifier already muted ...` | `m`: nothing plays or the volume is too low, there is no sound to silence |
 | `refused: amplifier muted ...` | `t`: the bridge mutes the amp when nothing plays or the volume is too low, and the limiter then sees nothing |
 | `refused: unknown command; ...`, `refused: line too long` | |
+
+### Restart and BOOTSEL by hand
+
+The RP2040 restarts only when **every** supply of it is cut. A bridge board that takes the 5 V of
+the amp, on header pins 2 and 4, runs as soon as the amp is supplied: unplugging its USB alone
+restarts nothing, and plugging it with BOOT held does not enter BOOTSEL. Not yet tried on a board.
+
+| To | With a RUN button | Without |
+|---|---|---|
+| restart, or leave BOOTSEL | press RUN | cut every supply, the USB then the amp, and put them back, the amp then the USB |
+| enter BOOTSEL | hold BOOT, press and release RUN, release BOOT | the same, with BOOTSEL held while they come back |
+
+A board that only the USB supplies, as the one built by hand, needs only its USB unplugged: the amp
+can stay on.
 
 ## Wiring
 
@@ -258,8 +285,15 @@ I2S, I2C, power and the sources of the header pins:
 | error | GP10, input with pull-down | 16 (/ERROR, open drain, pulled up by the amp) | high = amp supplied, no error |
 | booster | GP11, output | 11 | high = power stage supply on |
 
-GP8, GP9 and GP11 are low from the first instructions on. Before that, in reset, in BOOTSEL and
-without USB power, the pull-downs of the bridge board must hold them low.
+The Amp4 has one control line, on header pin 7, which the AMP Pro leaves free:
+
+| Line | RP2040 | Amp4 header pin | Levels at the RP2040 |
+|---|---|---|---|
+| mute | GP12, output, moves with GP9 | 7 (GPIO4 of the Pi), 150 Ω in series, 1 kΩ to GND on the amp side | low = power stage muted, high = playing |
+
+GP8, GP9, GP11 and GP12 are low from the first instructions on. Before that, in reset, in BOOTSEL
+and without supply, pull-downs on the board or on the wires must hold them low. On a board
+without a wire on GP12, nothing changes.
 
 **Never wire GP8 to header pin 8**, directly or through a resistor: it is pulled up
 to 4.2 V on the AMP-PRO V3.2, above the RP2040 absolute maximum (IOVDD + 0.5 V, 3.8 V,
@@ -287,17 +321,18 @@ tree.
 | Wiring | Current images | Older images |
 |---|---|---|
 | bridge board: I2S on GP1 to GP3, the four lines driven, transistor on /ENABLE | yes | **no** |
-| jumper wiring or Amp4 (TAS5756M), GP8 to GP11 unconnected, I2S on GP1 to GP3 | yes | no: no bit clock |
+| jumper wiring or Amp4 (TAS5756M), GP8 to GP11 unconnected, I2S on GP1 to GP3 | yes | no: no bit clock; an Amp4 plays 1.5 dB louder or stays muted by pin 7 |
 | the same, I2S wires left on GP2 to GP4 | no: no bit clock | yes |
 
 The jumper wiring also ties pin 8 to GND and pin 11 to 3V3. With the last two rows, the lines
 are driven but reach nothing: only the I2C registers mute, and `booster`, `enable` and
-`mute-line` do not describe the amp.
+`mute-line` do not describe the amp. An Amp4 with GP12 on pin 7 is the exception: `mute-line`
+describes it.
 
 ### Is the amp supplied?
 
 A line driven high into an amp without supply pushes current into it, through its input protection
-diodes. So with the amp off, GP1 to GP3, GP8, GP9 and GP11 stay low. With a USB host, the bridge
+diodes. So with the amp off, GP1 to GP3, GP8, GP9, GP11 and GP12 stay low. With a USB host, the bridge
 starts the amp on the first of these signs:
 
 - **/ERROR reads high.** The amp pulls it up from its own supply. GP10 has the pull-down of the
@@ -350,8 +385,8 @@ Longest time from the loss of the amp's supply to the last clock edge, from the 
 The feeder refuses a rate change when it does not take the new divider within 20 ms: a fault of the
 bridge itself. The change is tried again between the other steps, which it delays.
 
-On these last two wirings the amp has no mute or enable line. When a supplied amp stops answering,
-its clocks stop without a mute first, which may be heard.
+On the jumper wiring, and on an Amp4 without a wire on pin 7, the amp has no mute or enable line.
+When a supplied amp stops answering, its clocks stop without a mute first, which may be heard.
 
 ## Build check
 
@@ -360,13 +395,13 @@ its clocks stop without a mute first, which may be heard.
 
 ## Bench protocol
 
-Run by hand on a desktop Linux PC, a Raspberry Pi Pico and the AMP Pro wired as in the table,
-then on the Amp4 and the RP2040-Zero (steps 17 and 20). Note each result with the date in the
-task folder.
+Run by hand on a desktop Linux PC, a Raspberry Pi Pico and the AMP Pro wired as in the table, then
+on the Amp4, which starts with [its own first power-up](#first-power-up-of-an-amp4) (step 17), and
+the RP2040-Zero (step 20). Note each result with the date in the task folder.
 
-**Header J2 stays empty, GP27 and GP28 stay free**, in every step but those of
-[Buttons and encoder](#buttons-and-encoder): the bridge is also a keyboard, whose standby and snooze
-buttons can switch the PC off.
+**No button plugged, GP27 and GP28 free**: J2 of the hand-built board stays empty, J3, J4 and J5 of
+the JLCPCB board too, in every step but those of [Buttons and encoder](#buttons-and-encoder). The
+bridge is also a keyboard, whose standby and snooze buttons can switch the PC off.
 
 Two wirings: the bridge board, which starts with
 [its first power-up](#first-power-up-of-the-bridge-board), or the jumper wiring that follows. The
@@ -409,7 +444,8 @@ Test files, from any long FLAC (`in.flac`, at least 30 min), with sox:
 
 ### First power-up of the bridge board
 
-Header J2 empty: its buttons can switch the PC off ([Buttons and encoder](#buttons-and-encoder)).
+J2 of the hand-built board empty, or J3, J4 and J5 of the JLCPCB board: the buttons can switch the PC
+off ([Buttons and encoder](#buttons-and-encoder)).
 With a multimeter only, no speaker connected before the last step. DC voltages against GND
 (header pin 14), on the AMP Pro header. On a hand-built board, the resistances from GP8 to GP11
 to the header are read and the amp plays (docs/hardware/bench-log.md, 2026-12-24). **The levels
@@ -435,16 +471,19 @@ error: note whether it is.
 
 1. Bridge board alone, unpowered: continuity from GP9 to header pin 10, GP10 to pin 16 and GP11
    to pin 11 (a series resistor shows its value); JP1 closed, about 100 Ohm from GP1 to pin 40,
-   GP2 to pin 12 and GP3 to pin 35; none from GP8 to pin 8, none from any of the seven pins to
-   3V3 or to GND (pull resistors show their value).
-2. Bridge board alone, a 10 kOhm resistor from header pin 8 to 3V3 in place of the amp's pull-up.
+   GP2 to pin 12 and GP3 to pin 35, about 150 Ohm from GP12 to pin 7 on a board that wires it; none
+   from GP8 to pin 8, none from any of these pins to 3V3 or to GND (pull resistors show their
+   value, 1 kOhm from pin 7 to GND).
+2. Bridge board alone, a 10 kOhm resistor from header pin 8 to 3V3 (on the JLCPCB board the pad
+   3V3, not header pin 1, which JP3 leaves open) in place of the amp's pull-up.
    Plug the USB with BOOTSEL held: pins 10 and 11 low, pin 8 high. Pin 8 low here means that the
    transistor conducts while the RP2040 is in reset: stop.
 3. Copy the scan tool (`melosik-i2c-scan-grb.uf2`), which holds its levels, unlike the bridge
    which keeps them low without an amp: pin 11 high, pin 10 low, pin 8 low. Pin 8 high means that
    the transistor does not conduct: stop.
 4. Copy `melosik-bridge-grb.uf2` and check that `/dev/ttyACM0` shows `booster=`. Unplug the USB,
-   remove the resistor.
+   remove the resistor. The same image fits a board with a 16 MiB flash: it declares 2 MiB and uses
+   no more.
 5. Amp alone, 12.0 V, current limit 0.5 A, no load, not connected to the bridge: pins 8, 10, 11
    and 16 as in the first row. Pin 8 or pin 16 different: note it before going on. Switch off.
 6. Connect the amp. Amp supply first, then the bridge from a USB charger, which is no host: the
@@ -463,10 +502,199 @@ error: note whether it is.
     to 4.2 V and pin 10 low, then a new start. Then hold it low: the amp is cut and stays off, LED
     blinking red, since a low line also means an amp without supply. Release it: it starts again
     within 8 s.
-11. Current limit back to 3 A, connect the load, then the steps below; step 0 is for the
-    jumper wiring.
+11. Stop the sound. USB out, then amp off: connect the load. Current limit back to 3 A, amp on,
+    then USB. The notification sounds of the PC off, its players closed. Before any sound:
+    `amixer -c bridge -- sset PCM -30dB`, then `amixer -c bridge sget PCM` reads `[-30.00dB]`.
+    **Anything else: stop, no sound.** Do both again each time the bridge comes back on the USB:
+    the PC may put its own level back. Then the steps below, from step 2: the firmware is already
+    in; step 0 is for the jumper wiring.
+
+### First power-up of an Amp4
+
+**No speaker until step 6**: the gain of the Amp4 is not published, and the limiter that protects
+the speaker counts on it. Needed: a lab supply, a battery-powered multimeter, a PC.
+
+J3, J4 and J5 of the JLCPCB board empty: the buttons can switch the PC off
+([Buttons and encoder](#buttons-and-encoder)).
+
+Connect, by one of the two:
+
+- **A bridge board that wires pin 7**, on the 40-pin header of the Amp4. Write a current firmware
+  first (`melosik-bridge-grb.uf2`, the image of this board), on a table, without an amp. Its solder
+  jumper JP3, to pins 1 and 17, stays open.
+- **Wires**, as short as possible, with GP8 to GP11 and header pins 1, 2, 4 and 17 unconnected:
+
+  | RP2040 | GP1 | GP2 | GP3 | GP6 | GP7 | GP12 | GND |
+  |---|---|---|---|---|---|---|---|
+  | Amp4 pin | 40 | 12 | 35 | 3 | 5 | 7 | 9 |
+  | Between | 100 Ω | 100 Ω | 100 Ω | direct | direct | 150 Ω, and 1 kΩ from pin 7 to GND | direct |
+
+  The 1 kΩ goes on the amp side: it keeps the amp muted when the wire comes off. The Amp4 pulls
+  pin 7 up by about 10 kΩ (measured 2027-01-01): left free, it does not mute, and 2.2 kΩ leaves
+  0.60 V.
+
+**On the JLCPCB board, the USB-C socket (J7) and the plug of the Luckfox (J2, or the holes J8) share
+the same lines: one of the two at a time, never both.**
+
+**In a radio, pin 7 must be wired**: without it the amp is not muted until its registers are
+written, at full level.
+
+Order, every time: the amp supply, then USB; to stop, USB, then the amp supply.
+
+1. **Nothing powered, no speaker.**
+   - First the amp alone: nothing on its header, nothing in its screw terminal.
+   - The Amp4 has a second header on top. On the one you will use, find the ground pins with the
+     ohmmeter: they beep together (6, 9, 14, 20, 25, 30, 34 and 39 of the Pi header). Their places
+     give pin 1.
+   - Clamp a bare wire in "−" of the screw terminal, screw tight: a loose screw makes no contact
+     and reads as an open ground. From this wire to pin 9: under 1 Ω. **Anything else: stop**, no
+     12 V and nothing on the header.
+   - Take the wire out. On the bridge board or the wires: pins 3, 5, 7, 12, 35 and 40, to GND and
+     between two of them. **Under 1 kΩ: stop**, it is a short, maybe behind a series resistor. One
+     exception: from pin 7 to GND, about 1 kΩ is the resistor above (R14 of the bridge board).
+     **Under 0.9 kΩ there: stop.**
+   - + and − of the supply leads on the same marks of the screw terminal, screws tight: pull on each
+     wire, it does not move. **Anything else: stop.**
+2. **Amp alone**, nothing on its header, 12.0 V, limit 0.5 A until step 6.
+   - Note the current. **Supply at its 0.5 A limit: stop**, switch off.
+   - Pin 9 against "−" of the screw terminal: near 0 V. Pin 2 against pin 9: near 5 V. **Anything
+     else: stop**, switch off, nothing on the header.
+   - Note the voltages on pins 1, 2, 3, 5 and 7 against pin 9.
+   - Pin 3, 5 or 7 **above 3.6 V: stop**, the RP2040 does not bear it.
+   - Pin 1 at 0 V is what this amp gives (measured 2027-01-01): go on, and connect nothing to
+     pins 1 and 17. On the bridge board JP3 stays open.
+   - Pins 3 and 5 at 0 V or floating: 2.2 kΩ from each to the bridge 3V3 (the bridge board has
+     them).
+   - Switch off.
+3. **Bridge connected.** Turn the notification sounds of the PC off and close its players, until the
+   end of step 6.
+   - Everything off: the bridge board on the header, pin 1 on pin 1, or the wires.
+   - Amp supply on, **USB still out**. A bridge board runs already, on the 5 V of the amp; with wires,
+     only the 1 kΩ holds pin 7. Pin 7: under 0.33 V; no AC voltage between the two terminals of
+     each speaker output. **Anything else: stop.**
+   - Then the USB from the PC, on J7 of the JLCPCB board.
+   - Within 2 s the [status line](#diagnostics) shows `amp=TAS5756M@` and `0x4C` to `0x4F`,
+     `state=ok`, `mute-line=held`. **Anything else: stop**; for `amp=none`, use the
+     [scan tool](#i2c-scan-tool), which keeps this amp muted.
+   - Pin 7: under 0.33 V (0.1 × 3.3 V, TAS5756M datasheet, 7.3). **0.33 V or more: stop**, the bridge
+     does not hold the line.
+   - `echo bootsel > /dev/ttyACM0`: only the 1 kΩ holds pin 7 now. Still under 0.33 V, about
+     0.30 V. **0.33 V or more: stop**, this resistor (R14 of the bridge board) has a wrong value or
+     a bad joint: no speaker and no radio until the reading is under 0.33 V.
+   - Leave BOOTSEL: **press RUN.** No RUN button: unplug the USB, switch the amp supply off, then put
+     back the amp supply, then the USB. Unplugging the USB alone is not enough: the amp also supplies
+     the RP2040 of the bridge board. Not yet tried on a board.
+   - Before going on, the proof: the `RPI-RP2` drive is gone, and the status line is back with a `t`
+     that started again from 0, `state=ok` and `mute-line=held`. **Anything else: stop**, the bridge
+     is still in BOOTSEL or does not find the amp.
+4. **Mute line.** In a second terminal, open the reader first, and leave it open:
+   `stty -F /dev/ttyACM0 raw -echo`, then `cat /dev/ttyACM0`. The answers show only there.
+
+   Before any sound, the meter on AC volts between the two terminals of one output: note this
+   reading, **idle**.
+
+   If the multimeter is not specified at 1 kHz on AC volts, write 400 instead of
+   1000:
+
+       sox -n -r 48000 -b 24 -c 2 sine-30.wav synth 120 sine 1000 gain -30
+       amixer -c bridge sset PCM 0dB
+       aplay -D hw:CARD=bridge,DEV=0 sine-30.wav
+
+   - During the sound: pin 7 at about 2.8 V, `mute-line=released`. **Under 2.64 V or `held`:
+     stop.** 2.64 V is 80 % of 3.3 V, our choice; the chip takes a high from 70 %, 2.31 V
+     (TAS5756M datasheet, 7.5).
+   - **Proof that pin 7 alone mutes.** Nothing else holds the amp silent when the bridge restarts.
+     Meter back on AC volts between the same two terminals: note the reading, **playing**. In a third
+     terminal, `echo m > /dev/ttyACM0`. For 10 s, `mute-line=held-by-test`: note the reading,
+     **during `m`**. Then the sound comes back by itself.
+   - During `m`, the output must read as idle, and at most one hundredth of the playing reading.
+     This limit is our choice, not a datasheet value. **Anything else: stop**, no speaker and no radio
+     before an answer. `refused: amplifier already muted ...`: the sound has ended, play it again.
+   - `m` once more, the meter on pin 7: under 0.33 V during these 10 s. **0.33 V or more: stop.**
+   - When the sound ends: pin 7 under 0.33 V, `mute-line=held`. **Anything else: stop.**
+5. **Gain.** A wrong mixer level gives a wrong gain, and a second measure does not show it. So
+   first, the sound playing:
+   - `amixer -c bridge sget PCM` reads `[0.00dB]`. **Anything else: stop.**
+   - `echo d > /dev/ttyACM0`: the reader of step 4 shows `0x3d=0x33 0x3e=0x33`, that is 0x30
+     less `TAS5756M_TRIM_HALF_DB`. **Anything else: stop** (0xff: the sound has ended, play it again).
+
+   Then, between the two terminals of one output, then of the other. Both terminals are live: never
+   a grounded probe.
+   - DC: 15 mV at most at 26 dBV, 10 mV at 20 dBV (datasheet). More: note it, no speaker before an
+     answer. **Above 50 mV: stop**, no speaker on this amp.
+   - AC, the higher of the two, V:
+
+     | V | Meaning | Then |
+     |---|---|---|
+     | **above 0.627 V** | louder than the AMP Pro: the limiter does not protect the speaker | **stop**: no speaker, no radio before the correction below |
+     | 0.47 to 0.627 V | amp set to 26 dBV | go on; a correction gains 1.5 dB at most |
+     | 0.24 to 0.30 V | amp set to 20 dBV: safe, about 7 dB quieter than the AMP Pro | go on, or correct |
+     | **anything else** | not explained | **stop** |
+
+   To correct, in `core/src/amp.rs`, both constants together:
+   - `TAS5756M_FULL_SCALE_V` = 37.6 × V, V read with the registers at 0x33: 31.6 from −30 dBFS to full
+     scale, and the 1.5 dB of the trim taken out.
+   - `TAS5756M_TRIM_HALF_DB` = 40 × log10(19.8 / `TAS5756M_FULL_SCALE_V`), rounded down, then 1 less
+     for the error of the meter. 0.53 V gives 19.9 and −2; 0.27 V gives 10.2 and 10.
+   - A trim above 0 is a gain inside the amp: what is louder than −trim/2 dBFS clips there, −5 dBFS
+     for 10. Without the correction the amp is quieter, but never clips. The build refuses more
+     than 12.
+   - Run the host tests, `bin/test <worktree> bridge_test`: they refuse a pair that makes the Amp4
+     louder than the AMP Pro. The build alone does not.
+   - Build, flash, do the whole of step 5 again. The registers now read 0x30 less the new trim
+     (0x32 for −2, 0x26 for 10), and V is 0.55 to 0.60 V. **Anything else: stop.**
+   - **Merge the correction, and install an image that has it, before the amp goes into a radio**:
+     at its start the radio writes the firmware of its image back into the bridge.
+6. **Speaker.** The limiter and the high-pass filter are in the radio, not in the PC: here only the
+   mixer protects the speaker.
+   - `amixer -c bridge -- sset PCM -30dB`
+   - The notification sounds of the PC are still off, its players closed: one of them could play
+     between the plug and the next line.
+   - Stop, connect the speaker, start, in the order above.
+   - **Set −30 dB again**, the PC may have put its own level back:
+     `amixer -c bridge -- sset PCM -30dB`
+   - `amixer -c bridge sget PCM` reads `[-30.00dB]`. **Anything else: stop, no sound.**
+   - Only now, raise the current limit to 3 A: an amp short of current may reset, and comes back at
+     full level.
+   - Play `sine-30.wav`: very faint, clean.
+   - Play music and go up slowly, **to −16 dB at most**.
+   - Note any noise at start, pause, end and when the USB is unplugged.
+
+Then [Supplies in any order](#supplies-in-any-order), step 9, before the amp goes into a radio, where
+both supplies start at once.
+
+In the radio, check the trim of its image with a silent stream:
+
+    /etc/init.d/S99melosik stop
+    amixer -c bridge sset PCM 0dB
+    aplay -D hw:CARD=bridge,DEV=0 -f S16_LE -r 48000 -c 2 -d 30 /dev/zero &
+    stty -F /dev/melosik-bridge raw -echo
+    head -n 5 /dev/melosik-bridge
+    amixer -c bridge -- sset PCM -30dB
+
+- The last line shows `volume=0.00dB`, and `0x3d` and `0x3e` at 0x30 less the trim. **Anything else:
+  do not start the app, power the radio off**: the image has another trim, and an alarm would ring by
+  itself, at the wrong level.
+- Only if all three are right: `/etc/init.d/S99melosik start`
 
 ### Steps
+
+**As long as the driver is connected**, set the level before any sound: there is no limiter here, and
+the PC may put back its own level, up to 0 dB, each time the bridge comes back on the USB, after a plug,
+a flash or a restart. With only resistors connected, none of this applies.
+
+- Connect it, swap it or remove it with everything off: sound stopped, USB out, then amp off.
+- Before the first plug, turn the notification sounds of the PC off and close its players, until the
+  end. Only the commands of the steps play. Stop the sound before any flash.
+- Each time the bridge comes back, before any sound: `amixer -c bridge -- sset PCM -30dB`, then
+  `amixer -c bridge sget PCM` reads `[-30.00dB]`. **Anything else: stop, no sound.**
+- Then, if a step needs it, go up slowly, **to −16 dB at most**.
+
+Where the level cannot be set and read before the sound, play only these two files: their peaks stay
+under −20 dBFS whatever the level.
+
+    sox long-48k.wav quiet-48k.wav gain -20
+    sox long-44k.wav quiet-44k.wav gain -20
 
 0. I2C pull-ups and amp enable, before wiring SDA and SCL. Power the AMP Pro alone and
    measure SDA and SCL against GND:
@@ -490,8 +718,8 @@ error: note whether it is.
    with the scan tool. Sources and figures: docs/hardware/audio.md.
 1. Flash: with a bridge firmware already running, send `echo bootsel > /dev/ttyACM0`. With
    the jumper wiring, stop the playback first: the amp stays enabled in BOOTSEL. On a blank or
-   broken board, hold BOOTSEL and plug the USB. Then copy `melosik-bridge-grb.uf2`
-   to the `RPI-RP2` drive.
+   broken board, [enter BOOTSEL by hand](#restart-and-bootsel-by-hand). Then copy
+   `melosik-bridge-grb.uf2` to the `RPI-RP2` drive.
    With the amp supplied, the LED shows "USB configured" (see the LED table); with the amp
    supply off, "no amp found". From a USB charger it stays dim grey, amp supplied or not. The
    panic blink (magenta, or the Pico LED inverted for 0.3 s
@@ -504,8 +732,8 @@ error: note whether it is.
    (wMaxPacketSize 196 in alt 1, 294 in alt 2) and the feedback endpoint `0x81`
    (`Usage Type Feedback`, 3 bytes).
 4. `speaker-test -D hw:... -c 2 -t wav -r 48000` then `-r 44100`: "Front Left" is heard
-   from the driver only when it is on the left output; swap driver and resistor and check
-   "Front Right" the same way.
+   from the driver only when it is on the left output; swap driver and resistor, everything
+   off, set the level again and check "Front Right" the same way.
 5. Unsupported rate: `speaker-test -D hw:... -r 96000` is refused by ALSA (not advertised).
 6. 30 min of `aplay -D hw:... long-44k.wav`, then 30 min of `long-48k.wav`, then one minute
    each of `short-44k-24.wav` and `short-48k-16.wav`, so both formats play at both rates.
@@ -523,9 +751,10 @@ error: note whether it is.
    - Flood during playback: `for i in $(seq 50); do amixer -c N set PCM 1dB-; done`, then
      `amixer -c N set PCM 70%`, then stop the stream at once. The amp ends at the last volume
      set and mutes; the next playback starts at that volume.
-9. Unplug and replug the USB during playback: no pop, the amp restarts muted.
+9. Unplug and replug the USB during playback: no pop, the amp restarts muted. Set the level
+   again before the next sound.
 10. Amp supply. Load: 4 Ohm resistors of at least 25 W, one per channel, or the driver in a
-    closed box with the volume limited to what it takes; wear hearing protection. Set 9.0 V
+    closed box, at −16 dB at most; wear hearing protection. Set 9.0 V
     on the screw terminal with the current limit at 3 A, power the amp, then plug the USB
     (power order above). Hum: at idle, no stream, default amp volume, USB on a laptop on
     battery then on mains, listen at 30 cm and note any hum with the setup (supply, USB host,
@@ -572,7 +801,8 @@ error: note whether it is.
       0.25 s, doubling up to 8 s. On the jumper wiring only the clocks stop: note whether it pops.
       Once the wire is back, the amp is found
       within 9 s, powered up muted, then plays at -30 dB, not louder; no panic blink.
-15. Suspend and resume: `systemctl suspend` with the bridge playing. While suspended the amp is
+15. Suspend and resume: `systemctl suspend` with the bridge playing `quiet-48k.wav`: the sound
+    comes back before the level can be read. While suspended the amp is
     muted (no hiss); with the bridge board it is also disabled and its power stage off (the
     supply current drops); on resume the playback restarts muted,
     then unmutes. No panic blink.
@@ -591,12 +821,11 @@ error: note whether it is.
     still set 15 s after the power-up or the switch (60 s in total since the last power-up or
     passing check); any other set bit shows it at once. Bit 4 is only a warning, so note
     whether the amp still plays while the LED shows it.
-17. Amp4 (TAS5756M), I2S, I2C and GND wired as above, without the AMP Pro jumper and booster
-    wire, GP8 to GP11 unconnected: steps 0, 1, 4, 7, 8 and 9. The decoded I2C shows `0x0D` (PLL reference) at `0x10`
+17. Amp4 (TAS5756M), once [its first power-up](#first-power-up-of-an-amp4) has passed: steps 1, 4,
+    7, 8 and 9. The decoded I2C shows `0x0D` (PLL reference) at `0x10`
     (BCK; SCK is not wired), `0x28` at `0x03`, `0x02` at `0x00`, and `0x3D`, `0x3E` following
-    the volume; the amp plays without SCK. Before Melosik plays on it, lower the limiter threshold
-    of the board config, which is for the AMP Pro
-    ([value and reason](../../docs/hardware/audio.md#high-pass-filter)). Then stop the
+    the volume, `0x6F` at −30 dB with a trim of −1.5 dB (0 dB was read in step 5 of that
+    power-up, without the speaker: do not set it here); the amp plays without SCK. Then stop the
     stream and note the idle supply current: the bridge does not put the TAS5756M in standby.
     The datasheet puts the standby request at `0x02` bit 5, the Linux driver at bit 4:
     - take the bridge off the bus: amp supply on, unplug the bridge's SDA and SCL wires and
@@ -610,12 +839,13 @@ error: note whether it is.
       `i2cget -y 1 <addr> 0x02` reads `0x10`; note the current. Then the same with `0x20`
       (reads `0x20`), note it again, and `0x02` = `0x00` to finish. The standby bit is the one
       that drops the current well below that reference; say which, or that neither does;
-    - bring the bridge back: unwire the Pi, reconnect the bridge's SDA and SCL, unplug and
-      replug its USB. The LED goes back to "USB configured"; play `short-48k-16.wav` and say
-      whether the amp plays.
-18. Windows and macOS: plug, play a 48 kHz then a 44.1 kHz file from the system player, with
-    the system output rate set to each. No wrong-speed start, no crackle in the first
-    seconds.
+    - bring the bridge back: unwire the Pi, reconnect the bridge's SDA and SCL, then
+      [restart the bridge](#restart-and-bootsel-by-hand). The LED goes back to "USB configured";
+      play `short-48k-16.wav` and say whether the amp plays.
+18. Windows and macOS: turn the notification sounds of the system off, plug, play
+    `quiet-48k.wav` then `quiet-44k.wav` from the system player, with the system output rate set
+    to each. No other file: there is no `amixer` here to set and read the level. No wrong-speed
+    start, no crackle in the first seconds.
 19. Long run: 2 h of `long-48k.wav` in a loop. No underrun or overrun flash, no panic blink,
     `Momentary freq` within 200 ppm all along.
 20. RP2040-Zero: repeat steps 1, 2, 4, 8 and 14 with the RP2040-Zero wired the same way; the
@@ -627,28 +857,38 @@ error: note whether it is.
 
 ### Supplies in any order
 
-On the bridge board, header J2 empty (its buttons can switch the PC off: [Buttons and
-encoder](#buttons-and-encoder)), with the amp and the speaker of the steps above. It checks that
-the bridge pushes nothing into an amp without supply; until it has passed, keep the power order.
-Its steps go from the safest to the least safe: **stop at the first one that fails**. A reading
-marked "note only" has no limit and stops nothing. DC meter against GND (header pin 14); a scope on
-pin 12 is better than the meter where it is named.
+On the bridge board, J2 of the hand-built one empty, or J3, J4 and J5 of the JLCPCB one (the buttons
+can switch the PC off: [Buttons and encoder](#buttons-and-encoder)), with the amp and the speaker of
+the steps above. It checks that the bridge pushes nothing into an amp without supply; until it has
+passed, keep the power order. Its steps go from the safest to the least safe: **stop at the first
+one that fails**. A reading marked "note only" has no limit and stops nothing. DC meter against GND
+(header pin 14); a scope on pin 12 is better than the meter where it is named.
 
 The amp is on the table, fed by the lab supply on its screw terminal, 12.0 V, current limit 3 A; the
-bridge is fed by the charger or the PC, never by the battery module. If the wires of that module are on
+bridge is fed by the charger or the PC, never by the battery module. On the JLCPCB board, unplug the
+4-pin plug of J2 before the charger or the PC goes on J7: they share the data lines. If the wires of that module are on
 the terminal, take them off first, and do its checks 7 to 10 again when they go back
 ([Battery to amp](../../docs/hardware/power.md#checks-before-the-first-power-up-on-battery)). "Amp off"
 is the output of the lab supply switched off, never a wire pulled from the terminal with the power on,
 and less than 0.1 V left between the two terminals before the USB is plugged.
 
+**No loud signal may reach the speaker**: there is no limiter here, and the PC may put back its own
+level, up to 0 dB, each time the bridge comes back. Before the first plug, turn the notification sounds
+of the PC off and close its players. Then play only this file, except in step 7: its peaks stay under
+−20 dBFS whatever the level. At −30 dB it is faint, listen close to the speaker.
+
+    sox long-48k.wav quiet-48k.wav gain -20
+
 0. **The right image.** Amp on first, then the bridge on the PC, and read the status line
    ([Diagnostics](#diagnostics)): it must carry the field `clocks=`. **No such field, or no status
    line: do not switch the amp off.** It is not this image; an older one runs its clocks into an amp
    without supply, and step 1 would pass with it all the same. Leave the amp on, flash
-   `melosik-bridge` (`echo bootsel > /dev/ttyACM0`, or the BOOT button), then do this step again. Do
-   it again too after any other flash or change of module.
+   `melosik-bridge` (`echo bootsel > /dev/ttyACM0`, or
+   [by hand](#restart-and-bootsel-by-hand)), then do this step again. Do it again too after any other
+   flash or change of module.
 1. **The sign of the supply.** Amp on, bridge on a USB charger, which is no host, `melosik-bridge`
-   running. Read pin 16, then the GP10 pin of the module: 2.0 V or more on GP10 (VIH of the RP2040),
+   running. Read pin 16, then the GP10 pin of the module (on the JLCPCB board, the end
+   of R12 that does not beep with pin 16): 2.0 V or more on GP10 (VIH of the RP2040),
    with 2.4 V a comfortable margin. Less: the bridge cannot tell that this amp is supplied. Note
    only: pin 16, then pin 16 again without the bridge board, about 3 V (USB unplugged, then amp off,
    to take the board off and to put it back). With the three values, the pull-up of the amp is 2.2 kOhm x (pin 16 without the bridge - pin 16 with
@@ -660,9 +900,11 @@ and less than 0.1 V left between the two terminals before the USB is plugged.
      1.2 mA computed;
    - the screw terminal: the voltage that these two currents lift on the supply of the amp. The lab
      supply, still connected, may hold it down.
-3. **Amp off, host playing.** Plug a PC instead of the charger and play `long-48k.wav` at once. LED
-   blinking red; the status line reads `error-line=low booster=off enable=off mute-line=held
-   clocks=stopped`, with no event line. Same levels as in step 2, for 5 min. `aplay` runs without an
+3. **Amp off, host playing.** Plug a PC instead of the charger. Before any sound, the amp still off:
+   `amixer -c bridge -- sset PCM -30dB`, then `amixer -c bridge sget PCM` reads `[-30.00dB]`.
+   **Anything else: stop, leave the amp off.** Play `quiet-48k.wav`. LED blinking red; the status
+   line reads `error-line=low booster=off enable=off mute-line=held clocks=stopped`, with no event
+   line. Same levels as in step 2, for 5 min. `aplay` runs without an
    error, `Momentary freq` stays within 200 ppm. The current of a line is the voltage across its series
    resistor divided by its value (100 Ohm for R1 to R3, 1 kOhm for R8 and R10): 0 V on each.
 4. **The amp comes after.** Still playing, at -30 dB, switch the amp on. It plays within about 1 s,
@@ -676,20 +918,42 @@ and less than 0.1 V left between the two terminals before the USB is plugged.
    after the switch, the time the capacitors of the amp keep it supplied. Same levels as in step 2
    afterwards.
 6. **Together.** The amp supply and a powered USB hub that carries the bridge on one switched power
-   strip, the PC playing in a loop at -30 dB (`aplay` started again if it stops). On for 20 s, off for
+   strip, the PC playing `quiet-48k.wav` in a loop (`aplay` started again if it stops), **no other
+   file**: the sound comes back before the level can be read. On for 20 s, off for
    10 s, ten times, listening close to the speaker: no click, no pop, no panic blink, the sound
    comes back each time. Then ten times without a stream.
-7. **Rate change.** Step 12 of the list above, then once more with the amp switched off during the
+7. **Rate change.** The files of this step are not quiet. So first, nothing playing, set −30 dB and
+   read it back as in step 3, **anything else: stop**; do it again after any unplug of the USB. Then
+   step 12 of the list above, then once more with the amp switched off during the
    change and on again 5 s later: the new file plays at the right speed.
-8. **One hour** of `long-48k.wav`, amp on: no dropout, `clocks=running` all along, `error-falls`,
+8. **One hour** of `quiet-48k.wav`, amp on: no dropout, `clocks=running` all along, `error-falls`,
    `underruns` and `overruns` unchanged.
-9. **Amp4**, if there is one, GP8 to GP11 unconnected: amp first, then USB. `amp=TAS5756M` and
-   `state=ok` within 2 s, `error-line=unused`. If it stays at `amp=none`, the TAS5756M does not
-   answer without clocks: note it, this wiring is not usable with this firmware. Then steps 3 to
-   5, with these differences:
+9. **Amp4**, if there is one, GP8 to GP11 unconnected. **No speaker at the start of this step**: USB
+   out and amp off, then unplug it. The PC may put its level back to 0 dB at the plug, and any sound
+   of the PC lifts the mute: its notification sounds stay off and its players closed until the end of
+   this step. Then amp first, then USB. `amp=TAS5756M` and `state=ok` within 2 s, `mute-line=held`,
+   `error-line=unused`, and `clocks=` is there; note `version=`. If it stays at `amp=none`, the
+   TAS5756M does not answer without clocks: note it, this wiring is not usable with this firmware.
+
+   **Without a host**, which steps 1 and 2 do not cover for this amp: USB out, then amp off, the
+   speaker still unplugged. Pin 7 under 0.33 V at each reading. **0.33 V or more: stop**, no radio
+   before an answer.
+   - Amp on, USB out.
+   - The Luckfox in place of the PC, on J2 of the JLCPCB board with nothing in its USB-C, supplied
+     **after** the amp: a bridge board already runs, and
+     feeds a little current into the USB lines of a board that is off. The Luckfox starts as usual,
+     and `/dev/melosik-bridge` is there. **It does not start, or the bridge is missing: stop.** Its
+     image must carry this firmware: at its start it writes its own into the bridge.
+   - `poweroff` on the Luckfox, then pin 7; cut its supply, the amp still on, then pin 7 again.
+
+   The Luckfox has written the firmware of its image into the bridge. So, the speaker still unplugged,
+   unplug J2, then amp on, then the PC on J7: `version=` is the one noted at the start of this step. **Another one: stop**,
+   no speaker, flash this firmware again. Then USB out and amp off, connect the speaker. Then steps 3
+   to 5 with the PC: the level is set and read back before any sound, as step 3 says. The differences:
    - these readings do not exist, since the lines are not wired: pins 8, 10, 11 and 16, GP10,
-     `error-falls`, and the voltage across the series resistors of the bridge board. `booster`,
-     `enable` and `mute-line` tell only what the bridge drives;
+     `error-falls`, and the voltage across the series resistors of the bridge board. `booster` and
+     `enable` tell only what the bridge drives. Pin 7 is read in place of pin 10: low whenever
+     `mute-line=held`;
    - `error-line` reads `low` as long as the amp has never answered, then `unused`, never `high`;
    - pins 12, 35 and 40 are read as in step 2;
    - in step 5, `clocks=stopped` comes 1.1 s at most after the amp stops answering, 1.3 s if the
@@ -701,6 +965,9 @@ and less than 0.1 V left between the two terminals before the USB is plugged.
 **For the PC, the bridge is a keyboard with a power key and a sleep key.** Standby (GP28) sends
 `KEY_POWER`, snooze (GP27) sends `KEY_SLEEP`: without the precautions below, a press switches the
 PC off or puts it to sleep.
+
+Below, "the button plugs" are J2 on the hand-built board, and J3, J4 and J5 on the JLCPCB board, whose
+J2 is the USB of the Luckfox.
 
 Before step 0, with the bridge unplugged:
 
@@ -726,9 +993,10 @@ After **each** plug of the bridge, in the **second terminal**:
 desktop may handle the key itself and switch the PC off all the same. So, up to the end:
 
 - never touch GP28 nor GP27, by a button or by a wire, unless `evtest --grab` is running;
-- plug the USB with header J2 empty or every contact open. The one exception is the encoder push
-  (GP26) in step 5: its key, play/pause, at worst starts or pauses a music player;
-- plug or unplug J2 with the USB unplugged;
+- plug the USB with the button plugs empty or every contact open. The one exception is the encoder
+  push (GP26) in step 5: its key, play/pause, at worst starts or pauses a music player;
+- plug or unplug the button plugs with the USB unplugged and the amp supply off: either may supply
+  the bridge;
 - after a plug, press the encoder push first (GP26 to GND). No `KEY_PLAYPAUSE` line in the second
   terminal: `evtest` is not on the bridge, do not touch the other two;
 - watch the second terminal while you press: each press prints its lines before the next one. No new
@@ -737,9 +1005,10 @@ desktop may handle the key itself and switch the PC off all the same. So, up to 
 
 Other commands (`lsusb`, `aplay`) go in a third terminal.
 
-0. **Nothing on the header.** J2 empty, plug the bridge and start `evtest --grab`: it lists
-   `KEY_POWER`, `KEY_SLEEP`, `KEY_PLAYPAUSE` and `REL_DIAL`, and no event comes in 10 minutes, music
-   playing. An event here comes without a hand: unplug the USB and stop the protocol.
+0. **Nothing plugged.** The button plugs empty, plug the bridge and start `evtest --grab`: it lists
+   `KEY_POWER`, `KEY_SLEEP`, `KEY_PLAYPAUSE` and `REL_DIAL`, and no event comes in 10 minutes,
+   `quiet-48k.wav` of [Steps](#steps) playing. An event here comes without a hand: unplug the USB
+   and stop the protocol.
    `aplay -l` and the serial port read as in steps 2 and 3 of the first list.
    `sudo lsusb -v -d 1209:0001` reads `wTotalLength` 0x0117 (279 bytes), `bNumInterfaces` 5, and an
    endpoint 0x84 IN, interrupt, `wMaxPacketSize` 2 bytes, `bInterval` 8.
@@ -749,10 +1018,10 @@ Other commands (`lsusb`, `aplay`) go in a third terminal.
 2. **Without the amp**, only once [Supplies in any order](#supplies-in-any-order) has passed. Unplug
    the USB, switch the amp supply off, plug the USB, start `evtest --grab` again. LED blinking red:
    step 1 gives the same events, with no visible delay.
-3. **Buttons.** Take the wire off, unplug the USB, switch the amp supply on, plug the buttons and
-   the encoder on J2, hands off. Plug the USB, start `evtest --grab` again. No event for 1 minute,
-   then twenty short presses on each button, the encoder push first: twenty presses and twenty
-   releases, never two for one.
+3. **Buttons.** Take the wire off, unplug the USB, the amp supply still off, plug the buttons and
+   the encoder on the button plugs, hands off. Switch the amp supply on, plug the USB, start
+   `evtest --grab` again. No event for 1 minute, then twenty short presses on each button, the encoder
+   push first: twenty presses and twenty releases, never two for one.
 4. **Encoder.** With the encoder fitted, one turn clockwise, detent by detent: 48 times
    `REL_DIAL` -1, two a detent. One turn back: 48 times 1. A turn as fast as the hand can: the
    sum of the values is about twice the number of detents (47 has been seen for 48). The sign
@@ -770,7 +1039,7 @@ Other commands (`lsusb`, `aplay`) go in a third terminal.
      comes, apart from a release that was still to be read. Press again: one press, one release.
 6. **During music, with the knob and the encoder push only.** A restart of the bridge would end
    `evtest` in the middle of the presses: standby and snooze stay untouched. `evtest --grab`
-   running, `long-48k.wav` for 10 minutes while the knob is turned and pushed without a stop: no
+   running, `quiet-48k.wav` for 10 minutes while the knob is turned and pushed without a stop: no
    dropout, no underrun or overrun flash, `Momentary freq` within 200 ppm. Then, only once
    [Supplies in any order](#supplies-in-any-order) has passed, switch the amp off as in its step 5,
    the knob turning: the clocks stop as fast.
@@ -785,7 +1054,7 @@ the booster and enable lines from its boot, without looking at the supply.
 A bench tool, not part of the product: `melosik-i2c-scan` looks at the amplifier I2C bus
 (GP6 SDA, GP7 SCL) and tells why the bridge's probe gets no answer. At boot it runs the start
 sequence of the bridge on GP8, GP9 and GP11, then keeps the amp supplied, enabled and muted by
-its mute line. It works on the bridge board and on the jumper wiring, where the pin 8 jumper to
+its mute line, GP12 low for an Amp4. It works on the bridge board and on the jumper wiring, where the pin 8 jumper to
 GND and the pin 11 wire to 3V3 must be in place, or the AMP Pro stays off and 0x20 does not
 answer. Unlike the bridge, it enables the amp before it runs the I2S clocks, and it reports
 the level of /ERROR but never cuts the amp on it. To read the error
@@ -793,14 +1062,14 @@ register of an amp the bridge already drives, the bridge's own serial port
 ([Diagnostics](#diagnostics)) suffices; the scan tool is for a bus that does not answer and
 for the 5 ms watch below.
 
-1. Flash: hold BOOTSEL, plug the USB, copy `melosik-i2c-scan-grb.uf2` (or `-rgb.uf2`, same
-   rule as the bridge) to the RPI-RP2 drive.
+1. Flash: [enter BOOTSEL by hand](#restart-and-bootsel-by-hand), copy `melosik-i2c-scan-grb.uf2`
+   (or `-rgb.uf2`, same rule as the bridge) to the RPI-RP2 drive.
 2. Read: a serial port `Melosik I2C scan` (1209:0002) appears. `cat /dev/ttyACM0`, after
    `stty -F /dev/ttyACM0 raw` if the terminal mangles the lines. A report comes every 2 s.
-3. Return to the bridge: unplug the USB and, on a PC, empty header J2, because the buttons become
-   the PC's power and sleep keys as soon as the bridge firmware runs
-   ([Buttons and encoder](#buttons-and-encoder)). Then BOOTSEL again and copy
-   `melosik-bridge-grb.uf2`.
+3. Return to the bridge: unplug the USB, switch the amp supply off and, on a PC, empty J2 of the
+   hand-built board, or J3, J4 and J5 of the JLCPCB board, because the buttons become the PC's power
+   and sleep keys as soon as the bridge firmware runs ([Buttons and encoder](#buttons-and-encoder)).
+   Then the amp supply, the USB, BOOTSEL again, and copy `melosik-bridge-grb.uf2`.
 
 LED: blue if at least one address answered in the last scan, red otherwise.
 
@@ -896,7 +1165,9 @@ After the I2S phases comes a watch phase: the error register `0x7C` is read ever
 through the bridge's own transfer path (fresh controller, 20 ms bound, recovery and one more
 try), across five windows: 1 s with the clocks off, 2 s at 48000 Hz, 2 s after a switch to
 44100 Hz (divider changed with the clocks running, as the bridge does), 1 s with the clocks
-off again, 2 s at 48000 Hz with the I2S pins at 2 mA instead of 4 mA (restored afterwards). It writes nothing. Without an amp: `watch: skipped, no MA12070P answered`.
+off again, 2 s at 48000 Hz with the I2S pins at 2 mA instead of 4 mA (set again at
+the next start of the clocks). It writes nothing. Without an amp:
+`watch: skipped, no MA12070P answered`.
 
     watch [0x7c] at 0x20 every 5 ms, through the bridge's transfer and recovery:
     clocks on at 48 kHz, 2000 ms: reads 380, failed 0; tries ok 380, no ack 0, timeout 2, other 0; recoveries 2

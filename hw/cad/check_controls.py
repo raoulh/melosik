@@ -26,7 +26,7 @@ LIGHT_WINDOW = 0.4  # mm, seen at least on each side of the centre of the BH1750
 LIGHT_STOP = 0.01  # mm, largest step between the light sensor board and its front stop
 # What the pad slides in or rests on, and what it only comes close to when it is pressed.
 PAD_FITS = ("body", "snooze-stop", "snooze-circuit", "snooze-screws")
-PAD_NEAR = ("encoder", "knob", "screen-clamp", "clamp-heads", "light-board")
+PAD_NEAR = ("snooze-plug", "encoder", "knob", "screen-clamp", "clamp-heads", "light-board")
 
 
 def pad_travel():
@@ -47,7 +47,8 @@ def check_pad(report, parts, bought, pad=None):
         common = overlap(pad, solids[name])
         report.add(common <= OVERLAP, f"pad pressed by {travel:.2f} mm / {name}: overlap of {common:.2f} mm3")
     for name in PAD_NEAR:
-        report.gap(f"pad pressed / {name}", pad, solids[name])
+        if name in solids:
+            report.gap(f"pad pressed / {name}", pad, solids[name])
     # Seen from the pressed pad, the case of a switch is all that does not move.
     report.gap("pad pressed / case of the switches", pad, snooze_switches(0), GAP - TAB_ROOM_LEFT)
     area = overlap(Pos(0, 0, -0.1) * pad, parts["snooze-stop"]) / 0.1
@@ -94,26 +95,35 @@ def below(z):
     return box(-FAR, FAR, -FAR, FAR, -FAR, z)
 
 
-def check_control_seats(report, parts, bought):
+def check_pad_seats(report, parts, bought):
     """Each part of a contact again, without what touches."""
     body, pad, stop = (parts[name] for name in ("body", "snooze-pad", "snooze-stop"))
     z = snooze.levels(hull())
     anchors = around(snooze.ANCHORS)
     block = snooze.rounded(PAD["x"] - TOUCH["half_x"], PAD["x"] + TOUCH["half_x"], PAD["y"] - TOUCH["half_y"],
                            PAD["y"] + TOUCH["half_y"], TOUCH["corner"], z["base"], z["roof"] - TOUCH["relief"])
-    plane = controls.heights(hull())["encoder"]
+    # The plug is soldered on the board: only its wires, in front of the housing, must keep clear of it.
+    cable = bought["snooze-plug"] & box(-FAR, FAR, -FAR, PAD["y"] + SNOOZE_PLUG["y"] - SH["out"], -FAR, FAR)
     for label, shape, other, minimum in (
             ("snooze pad in its opening / body", pad - below(z["roof"] + 0.05), body, TOUCH["play"] - 0.01),
             ("block of the snooze pad / body", pad & block, body, GAP / 2),
             ("snooze pad at rest / frame without its columns", pad, stop - anchors, GAP),
             ("snooze frame without its columns / body", stop - anchors, body, GAP),
             ("snooze circuit / body", bought["snooze-circuit"], body, GAP),
+            ("cable of the snooze plug / slot of its board", cable, bought["snooze-circuit"], GAP)):
+        report.gap(label, shape, other, minimum)
+
+
+def check_control_seats(report, parts, bought):
+    """The same for the encoder and the standby button, that every body has."""
+    body, plane = parts["body"], controls.heights(hull())["encoder"]
+    for label, shape, other, minimum in (
             ("standby board away from its bosses / body",
              bought["standby-circuit"] - around(STANDBY_BOARD["screws"]), body, GAP),
             ("standby switch / body", bought["standby-switch"], body, GAP),
             ("encoder in its frame / body", bought["encoder"] & below(plane - ENC_FIT - 0.1), body, ENC_FIT - 0.01)):
         report.gap(label, shape, other, minimum)
-    opened = controls.openings(hull())[1]
+    opened = controls.openings(hull(), "snooze-pad" in parts, "light-board" in bought)[1]
     left = overlap(body, opened)
     report.add(left <= OVERLAP, f"material of the body in the openings of the top: {left:.2f} mm3")
     report.gap("inserts of the standby board / openings of the top", controls.fixings_on_top(hull())[1], opened,
@@ -164,6 +174,8 @@ def check_control_screws(report, parts, bought):
     for name, places, mouth in (
             ("snooze", snooze.ANCHORS, snooze.levels(hull())["boss"]),
             ("standby", STANDBY_BOARD["screws"], bought["standby-circuit"].bounding_box().max.Z)):
+        if f"{name}-screws" not in bought:
+            continue
         tip = bought[f"{name}-screws"].bounding_box().max.Z - mouth
         probes = [cyl_z(x, y, 1, mouth, mouth + PROBE) for x, y in places]
         bottom = min(PROBE * (1 - overlap(probe, parts["body"]) / probe.volume) for probe in probes)
@@ -245,9 +257,13 @@ def check_light(report, parts, bought):
 
 
 def check_controls(report, parts, bought):
-    check_pad(report, parts, bought)
+    """The controls these parts hold: a body may come without the snooze pad or the light sensor."""
+    if "snooze-pad" in parts:
+        check_pad(report, parts, bought)
+        check_switches(report)
+        check_pad_seats(report, parts, bought)
     check_cap(report, parts, bought)
-    check_switches(report)
     check_control_seats(report, parts, bought)
     check_control_screws(report, parts, bought)
-    check_light(report, parts, bought)
+    if "light-board" in bought:
+        check_light(report, parts, bought)
